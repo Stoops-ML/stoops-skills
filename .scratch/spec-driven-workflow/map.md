@@ -43,12 +43,11 @@ A **Spec** (in `.scratch/spec-driven-workflow/spec.md`, written with `/to-spec`)
 
 ## Not yet specified
 
-- **Multi-context repos**: how Requirements areas relate to `GLOSSARY-MAP.md` contexts, and whether each context gets its own `docs/requirements/`.
-- **Requirement layers**: whether to separate stakeholder needs from system requirements, and whether a Spec's user stories count as the stakeholder layer.
-- **Traceability matrix**: for repos that opt in, whether it's generated (from Requirement IDs in Requirements, Specs and test names) or kept by hand, and which skill produces it.
-- **Plugin distribution**: name, versioning, and how others install it (marketplace or not).
-
 ## Out of scope
+
+- Multi-context repos (how Requirements areas relate to `GLOSSARY-MAP.md` contexts, and whether each context gets its own `docs/requirements/`): the first version targets single-context repos. Multi-context support is a separate effort.
+- Requirement layers (separate stakeholder needs from system requirements): the lightweight default already lets a Spec's user stories act as the needs layer, and `Source:` traces each requirement to its Spec. A formal split goes past that default.
+- Generating a traceability matrix: it's already an optional per-repo attribute, and Requirement IDs in Specs, tickets and test names make it possible to build later. Who generates it is a feature for after the first version.
 
 - Rewriting existing tests to Requirement IDs during conform: rewriting tests across a whole repo is a separate job, and tests move to the new IDs as they're touched.
 - Forking or editing mattpocock-skills: the plugin works on top of it so Matt's updates keep arriving.
