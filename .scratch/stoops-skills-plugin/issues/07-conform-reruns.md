@@ -11,16 +11,16 @@ Spec: `.scratch/spec-driven-workflow/spec.md` (`/conform` skill § Re-runs; Wher
 
 **Status:** ready-for-agent
 
-- [ ] Partly conformed: it replaces the `CLAUDE.md` section between its markers, reports progress from `progress.md`, and continues with the next pending Area in the agreed order
-- [ ] On a re-run, pending Areas can be split, merged or extended (including their paths in the pending block and the area table), and reviewed Areas are left unchanged
-- [ ] Fully conformed (the README exists and every Area is reviewed, or there is no progress file): with an equal format version it changes nothing and says so
-- [ ] Fully conformed with an older format version, it:
+- [x] Partly conformed: it replaces the `CLAUDE.md` section between its markers, reports progress from `progress.md`, and continues with the next pending Area in the agreed order
+- [x] On a re-run, pending Areas can be split, merged or extended (including their paths in the pending block and the area table), and reviewed Areas are left unchanged
+- [x] Fully conformed (the README exists and every Area is reviewed, or there is no progress file): with an equal format version it changes nothing and says so
+- [x] Fully conformed with an older format version, it:
   - replaces the README format part and bumps its marker
   - replaces the `CLAUDE.md` section
   - leaves the area table and `## Conventions` untouched
-- [ ] When the format version changed, it shows a diff for `CODING_STANDARDS.md` `## Requirements` and asks before changing it, and never overwrites it silently
-- [ ] There is no coverage sweep on a fully conformed repo
-- [ ] Scripted trial: in the scratch repo from 06, re-run partly conformed (resume, including one split of a pending Area), then fully conformed at the same version, then with the plugin's format version bumped. The output is compared against the spec
+- [x] When the format version changed, it shows a diff for `CODING_STANDARDS.md` `## Requirements` and asks before changing it, and never overwrites it silently
+- [x] There is no coverage sweep on a fully conformed repo
+- [x] Scripted trial: in the scratch repo from 06, re-run partly conformed (resume, including one split of a pending Area), then fully conformed at the same version, then with the plugin's format version bumped. The output is compared against the spec
 
 ## Trial notes
 
