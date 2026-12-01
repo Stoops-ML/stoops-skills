@@ -1,0 +1,19 @@
+{
+  "description": "Drift check: blocks a git commit by Claude that changes source files without changing a Requirements area file or carrying a 'Requirements: unchanged' trailer.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "bash --noprofile --norc \"${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh\"",
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

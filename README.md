@@ -28,6 +28,16 @@ mattpocock-skills comes from the official `claude-plugins-official` marketplace,
 
 The skills are `/conform` and `/whats-next`. Their full names are `/stoops-skills:conform` and `/stoops-skills:whats-next`.
 
+### The drift check
+
+The plugin ships a `PreToolUse` hook that checks each `git commit` Claude runs. A commit that stages a source file must also change a Requirements area file (any `docs/requirements/*.md` other than `README.md`). If observable behaviour doesn't change, the commit message can end with the trailer `Requirements: unchanged — <reason>` instead.
+
+- The check is active only in repos that have `docs/requirements/README.md`. Elsewhere it does nothing.
+- Only `git commit` is checked. `merge`, `rebase`, `cherry-pick` and `revert` pass.
+- Only Claude's commits are checked. The hook is a Claude Code hook, not a git hook, so your own commits are never touched.
+- It needs **Claude Code v2.1.295 or later**, for `onFailure: "block"`. With that setting, a hook that crashes or times out blocks the commit instead of letting it through.
+- It runs in bash using the perl that ships with Git Bash. It doesn't need node, python or jq.
+
 ### Developing the plugin
 
 Load the plugin straight from a checkout, next to mattpocock-skills:
@@ -37,3 +47,9 @@ claude --plugin-dir /path/to/mattpocock-skills --plugin-dir /path/to/stoops-skil
 ```
 
 If mattpocock-skills is already installed and enabled, `claude --plugin-dir /path/to/stoops-skills` is enough.
+
+Run the drift check's tests with Git Bash (they need only bash, perl and git):
+
+```
+bash tests/drift-check.test.sh
+```
