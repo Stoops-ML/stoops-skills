@@ -2,15 +2,20 @@
 # Builds the scratch repo for /conform trials: a few modules, a test, a vendored
 # directory, tracked build output, a stale doc and a few legacy IDs, with Matt's
 # setup already run. Pass --no-setup to leave out his CLAUDE.md section and
-# docs/agents/, for the prerequisite case.
-#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup]
+# docs/agents/, for the prerequisite case. Pass --installed to start from a
+# partly conformed repo (format v1, aut reviewed, bil and cfg pending), for
+# trials of re-runs.
+#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed]
 
 set -eu
-dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup]}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed]}"
 [ ! -e "$dir" ] || { echo "$dir already exists" >&2; exit 1; }
 mkdir -p "$dir"/{src/auth,src/billing,src/config,tests,vendor/lib,dist}
 cd "$dir"
 git init -q -b main
+git config core.autocrlf false   # no CRLF warnings on a Windows checkout
+git config core.safecrlf false
 
 DOC_LIMIT=5   # what the docs and tests claim; the code deliberately differs
 cat > src/auth/login.py <<PY
@@ -55,4 +60,17 @@ fi
 
 git add -A
 git -c user.name=trial -c user.email=trial@example.com commit -q -m "Initial trial repo"
+
+if [ "${2:-}" = "--installed" ]; then
+  T="$ROOT/templates"
+  mkdir -p docs/requirements .scratch/conform
+  { printf '\n'; tr -d '\r' < "$T/claude-md-section.md"; } >> CLAUDE.md
+  rows='| aut | Authentication | authentication.md | Sign-in |\n| bil | Billing | billing.md | Charges |\n| cfg | Configuration | configuration.md | Settings |'
+  tr -d '\r' < "$T/requirements-readme.md" | awk -v rows="$rows" '{ if ($0 == "{{AREA_ROWS}}") { gsub(/\\n/, "\n", rows); print rows } else print }' > docs/requirements/README.md
+  { printf '# Coding standards\n\n'; tr -d '\r' < "$T/coding-standards-requirements.md"; } > CODING_STANDARDS.md
+  printf '# conform: pending areas\n# bil: Billing\n/src/billing/\n# cfg: Configuration\n/src/config/\n' > docs/requirements/.drift-ignore
+  printf '# Conform progress\n\nFormat version: v1\n\n## Areas\n\n1. aut — Authentication — reviewed\n   - paths: /src/auth/\n2. bil — Billing — pending\n   - paths: /src/billing/\n3. cfg — Configuration — pending\n   - paths: /src/config/\n\n## Open items\n\n- none yet\n' > .scratch/conform/progress.md
+  git add -A
+  git -c user.name=trial -c user.email=trial@example.com commit -q -m "Install stoops-skills Requirements conventions"
+fi
 echo "built $dir"
