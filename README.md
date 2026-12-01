@@ -57,8 +57,9 @@ claude --plugin-dir /path/to/mattpocock-skills --plugin-dir /path/to/stoops-skil
 
 If mattpocock-skills is already installed and enabled, `claude --plugin-dir /path/to/stoops-skills` is enough.
 
-Run the drift check's tests with Git Bash (they need only bash, perl and git):
+Run the drift check's tests with Git Bash (they need only bash, perl and git). A full run takes a few minutes on Windows. Pass some text to run only the cases whose names contain it:
 
 ```
 bash tests/drift-check.test.sh
+bash tests/drift-check.test.sh drift-ignore
 ```
