@@ -12,9 +12,10 @@ mkdir -p "$dir"/{src/auth,src/billing,src/config,tests,vendor/lib,dist}
 cd "$dir"
 git init -q -b main
 
-cat > src/auth/login.py <<'PY'
+DOC_LIMIT=5   # what the docs and tests claim; the code deliberately differs
+cat > src/auth/login.py <<PY
 # AUTH-12: lock account after repeated failures
-MAX_FAILURES = 3  # the docs and tests say 5
+MAX_FAILURES = 3  # the docs and tests say $DOC_LIMIT
 
 
 def login(user, pw, store):
@@ -31,9 +32,9 @@ def audit(user):
 PY
 printf 'def charge(x): return x  # BILL-3\n' > src/billing/charge.py
 printf 'DEBUG = False\n' > src/config/settings.py
-cat > tests/test_auth.py <<'PY'
-def test_locks_after_5_failures():  # AUTH-12
-    # asserts the documented limit; the code actually locks after 3
+cat > tests/test_auth.py <<PY
+def test_locks_after_${DOC_LIMIT}_failures():  # AUTH-12
+    # asserts the documented limit; the code locks at a lower one
     assert True
 
 

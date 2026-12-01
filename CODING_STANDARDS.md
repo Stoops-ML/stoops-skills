@@ -10,3 +10,14 @@ Applies to `hooks/drift-check.sh` and `tests/drift-check.test.sh`.
 2. **Same result on every OS.** Path matching is case-sensitive, and no decision depends on the filesystem's case or line-ending behaviour. Flag a new git call that inherits `core.ignoreCase` or similar platform defaults where it matters.
 3. **Runtime.** bash, git, coreutils, and the perl + `JSON::PP` that ship with Git Bash. Flag node, python, jq or any other dependency.
 4. **One test seam.** Tests feed the hook the `PreToolUse` JSON on stdin with a throwaway repo as the working directory, and assert allow or deny plus the full deny message. Flag tests that source the script, call its internals, or assert on anything else.
+
+## Skill files
+
+Applies to `skills/*/SKILL.md` and the files they read.
+
+1. **One place per rule.** Flag a rule, caveat or guard stated in two places (a table and the prose under it, the same stop condition in two steps). Keep it where the agent applies it and point to it from elsewhere.
+2. **Glossary terms.** Flag a term that has a `GLOSSARY.md` entry written another way, or an undefined term (such as "gap list") used as if it were defined.
+3. **Every step ends on a checkable condition.** Flag a step whose end the agent can't tell, such as "until understood".
+4. **Branches stay out of the main flow.** Flag first-run-only or resume-only material in the body of a skill that serves both; it belongs in a sibling file behind a pointer.
+5. **Resumable.** For any state the skill writes before it commits, check that its own guards let a later session pick up from it.
+6. **Positive instructions.** Flag a prohibition that can be written as the behaviour to do instead.

@@ -1,0 +1,63 @@
+# Draft and review one Area
+
+Step 6 of `/conform`, read from `SKILL.md`. Terms (Area, Legacy ID, Pass criterion) are in the plugin's `GLOSSARY.md`; the requirement format is in the repo's `docs/requirements/README.md`. An area file's `Verification` attribute is a method plus a pass criterion.
+
+Stop first if the working tree has uncommitted changes to the Area's source files or to area files and `.drift-ignore` of other Areas, so the Area commit holds only this skill's changes. The Area's own draft file and `progress.md` are expected to be uncommitted when resuming a `drafted` Area: read the draft and carry on with review.
+
+### Draft
+
+Read the Area's code (its paths in `progress.md`), the tests that exercise it, and the docs that mention it. Write `docs/requirements/<file>.md`, using the file name from the README's area table, in the README's format: a header (Area name, code, one-paragraph scope), then `## Requirements`, a flat list in ID order.
+
+- Attributes go in the README's fixed order: Status, Rationale, Verification, Source, Legacy ID.
+- Every requirement is `proposed` while drafting, with a real ID: `req-<code>-<nnn>`, zero-padded, from `001`, unique in the Area.
+- **Code wins.** A requirement states what the code does now. When docs or tests disagree with the code, follow the code and note the conflict for review. Never write the conflict into a requirement.
+- One "shall" and one behaviour per requirement. Error or rejection behaviour is its own requirement.
+- **Source**: `conform (derived from code)`, or the path of the doc the requirement drew on.
+- **Rationale**: write one only when a doc, comment or test name states the reason. Otherwise `unknown (derived from code)`. Never invent a reason.
+- **Verification**: if an existing test covers the behaviour, `test: <path> "<test name exactly as it is>"`. Otherwise `test: TBD`. Never rename a test, and never put the Requirement ID into an existing test.
+- **Legacy ID**: for each pattern in `progress.md`, map the tokens found near this Area's code, tests and docs onto the requirement they describe. One requirement can carry several (comma-separated); one Legacy ID can appear on several requirements when it was split. Don't invent a token.
+
+### Check
+
+Before showing anything, run the checks from the repo's `CODING_STANDARDS.md` `## Requirements` section on the draft, and fix what they find:
+
+- Per requirement: one "shall", one behaviour, a real rationale (not a restatement of the statement).
+- Across the file: contradictions, duplicates, failure behaviour nobody specified (a failure path in the code with no requirement of its own).
+
+### Review
+
+Show the draft requirement by requirement, with its evidence (file and test) and these lists:
+
+- **Conflicts**: where code disagrees with a doc or test, what each says, and that the draft follows the code.
+- **Stale docs**: docs that describe behaviour the code doesn't have.
+- **Suspected bugs**: code that looks wrong rather than just different from its docs or tests.
+- **Unknown rationales.**
+
+The user edits wording, splits, merges, drops, or answers rationales. Iterate until they approve the file. Nothing is written as approved before that. Set `progress.md` to `drafted` once the draft file is written and the review is under way, so a lost session can resume.
+
+### On approval
+
+Set each requirement's status from its evidence:
+
+| Evidence | Status | Verification |
+|---|---|---|
+| a test covers it | `implemented` | `test: <path> "<name as it is>"` |
+| nothing covers it | `approved` | `test: TBD`, or an honest `inspection: <criterion>` when a test isn't the right check. Add it to the gap list |
+| rationale is `unknown (derived from code)` | stays `proposed`, whatever its coverage; if nothing covers it, it still goes on the gap list | as above |
+
+### File issues
+
+Issues go in the tracker `docs/agents/issue-tracker.md` describes, with the role label from `docs/agents/triage-labels.md` for `needs-triage`. In the local-markdown tracker that is a file under `.scratch/conform/issues/` with a `Status: needs-triage` line.
+
+- **One bug issue per suspected bug** the user agrees is one: what the code does, what the doc or test says, and the requirement that follows the code.
+- **One verification-gaps issue for the Area**: the gap list, each as requirement ID, title, and the behaviour a test needs to check. Skip it when there are no gaps.
+
+### Bookkeeping and commit
+
+1. In `.drift-ignore`, remove this Area's `# <code>: <name>` comment and its path lines from the `# conform: pending areas` block. If the block is then empty, remove the block header too.
+2. In `progress.md`, set the Area to `reviewed`. Add the stale docs to a cleanup list under `## Open items`, with the gap issue and bug issues, and any unresolved conflicts.
+3. Commit the area file and `.drift-ignore` in one commit (plus the issue files and `progress.md`, whenever git tracks them; if `.scratch/` is ignored, say so). Stage with `git add` in one command and `git commit -m` in a separate one, no paths and no `-a`. Every file in it is exempt, so no trailer is needed. Message: `Conform <Area name>: requirements reviewed`, with a body counting requirements by status and naming the issues filed.
+
+The commit comes after the issues are filed, so the area file can be corrected if filing shows a mistake.
+
+Then report: the Area, requirement counts by status, gap and bug issues filed, the cleanup list, and the next pending Area.

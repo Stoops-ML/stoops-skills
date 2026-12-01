@@ -35,9 +35,12 @@ grep -q -F 'references/matt-setup.md' "$skill" && ok "conform points at the shar
 grep -q -F 'hooks/drift-check.sh' "$skill" && ok "conform reads the hook's exempt list" || fail "conform must point at the hook's DEFAULT_EXEMPT"
 grep -q -F '__tests__' "$skill" && fail "conform copies the exempt list; point at DEFAULT_EXEMPT instead" || ok "conform doesn't copy the exempt list"
 
-grep -q -E "^## 6. Draft and review one Area" "$skill" && ok "conform has the draft-and-review step" || fail "conform needs step 6"
+draft="$ROOT/skills/conform/draft-area.md"
+grep -q -E '^## 6. Draft and review one Area' "$skill" && ok "conform step 6 exists" || fail "conform needs step 6"
+grep -q -F 'skills/conform/draft-area.md' "$skill" && ok "conform step 6 points at draft-area.md" || fail "step 6 must point at draft-area.md"
+[ -f "$draft" ] && ok "draft-area.md exists" || fail "draft-area.md missing"
 for w in "unknown (derived from code)" "test: TBD" "needs-triage" "conform: pending areas" "conform (derived from code)"; do
-  grep -q -F "$w" "$skill" && ok "conform step 6 mentions $w" || fail "conform step 6 must mention $w"
+  grep -q -F "$w" "$draft" && ok "draft-area.md mentions $w" || fail "draft-area.md must mention $w"
 done
 
 exit "$failed"

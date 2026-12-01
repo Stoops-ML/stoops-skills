@@ -11,3 +11,7 @@ Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Workflow
+
+Running the tests, trying `/conform` in a scratch repo, and the order of `/implement` and `/code-review`: see `docs/agents/workflow.md`.
