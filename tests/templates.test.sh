@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Checks the installed-convention templates and the /conform skill's links to them.
+# These are the files conform copies into a user's repo, so a slip here ships to
+# every install. Runs under bash with grep and coreutils only.
+
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+T="$ROOT/templates"
+failed=0
+
+fail() { echo "FAIL - $1"; failed=1; }
+ok() { echo "ok   - $1"; }
+# The templates may be CRLF in a Windows checkout; match without the carriage return.
+lines() { tr -d '\r' < "$1"; }
+
+section="$T/claude-md-section.md"
+[ "$(lines "$section" | grep -c '')" -le 15 ] && ok "CLAUDE.md section is at most 15 lines" || fail "CLAUDE.md section is over 15 lines"
+[ "$(lines "$section" | head -1)" = "<!-- stoops-skills:requirements -->" ] && ok "CLAUDE.md section opens with its marker" || fail "CLAUDE.md section opening marker"
+[ "$(lines "$section" | tail -1)" = "<!-- /stoops-skills:requirements -->" ] && ok "CLAUDE.md section closes with its marker" || fail "CLAUDE.md section closing marker"
+[ "$(lines "$section" | grep -c -E '^[1-5]\. ')" -eq 5 ] && ok "CLAUDE.md section has the five rules" || fail "CLAUDE.md section needs rules 1 to 5"
+
+readme="$T/requirements-readme.md"
+lines "$readme" | grep -q -E '^<!-- stoops-skills:format v[0-9]+ -->$' && ok "README has a versioned format marker" || fail "README format marker"
+lines "$readme" | grep -q -x '<!-- /stoops-skills:format -->' && ok "README closes the format part" || fail "README format close marker"
+[ "$(lines "$readme" | grep -c -F '{{AREA_ROWS}}')" -eq 1 ] && ok "README has one area-rows placeholder" || fail "README needs exactly one {{AREA_ROWS}}"
+lines "$readme" | grep -q -x '## Conventions' && ok "README has ## Conventions" || fail "README ## Conventions"
+
+[ "$(lines "$T/coding-standards-requirements.md" | head -1)" = "## Requirements" ] && ok "CODING_STANDARDS text starts with ## Requirements" || fail "CODING_STANDARDS text heading"
+
+other="$(grep -rn -F '{{' "$T" | grep -v -F '{{AREA_ROWS}}' || true)"
+[ -z "$other" ] && ok "no other placeholders in templates" || fail "unknown placeholder: $other"
+
+skill="$ROOT/skills/conform/SKILL.md"
+grep -q -F 'references/matt-setup.md' "$skill" && ok "conform points at the shared setup check" || fail "conform must point at references/matt-setup.md"
+grep -q -F 'hooks/drift-check.sh' "$skill" && ok "conform reads the hook's exempt list" || fail "conform must point at the hook's DEFAULT_EXEMPT"
+grep -q -F '__tests__' "$skill" && fail "conform copies the exempt list; point at DEFAULT_EXEMPT instead" || ok "conform doesn't copy the exempt list"
+
+exit "$failed"

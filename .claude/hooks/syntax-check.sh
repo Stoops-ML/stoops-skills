@@ -22,6 +22,15 @@ if [ -n "$errors" ]; then
   exit 2
 fi
 
+# The templates conform installs, and the skill's links to them.
+if [ -f tests/templates.test.sh ] && ! templates="$(bash tests/templates.test.sh 2>&1)"; then
+  {
+    echo "Template checks failed; fix them before committing:"
+    echo "$templates"
+  } >&2
+  exit 2
+fi
+
 # bash -n can't see the Perl inside the drift hook's heredocs, so also run the
 # smoke cases: one per outcome, a few seconds.
 [ -f tests/drift-check.test.sh ] || exit 0
