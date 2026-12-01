@@ -5,11 +5,13 @@
 # sends for a tool_input.command into the hook with that repo as the working
 # directory, and asserts allow or deny plus the deny message.
 #
-# Runs under Git Bash (or any bash) with only bash, perl and git. A full run
-# takes over ten minutes on Windows (run it in the background); pass text to
-# run only the cases whose names contain it:
+# Runs under Git Bash (or any bash) with only bash, perl, git and coreutils.
+# Cases run in parallel shards (-j N, default: the number of cores). Pass text
+# to run only the cases whose names contain any of it:
 #   bash tests/drift-check.test.sh
 #   bash tests/drift-check.test.sh drift-ignore
+#   bash tests/drift-check.test.sh amend: message: -j 4
+# The cases tagged "smoke:" are one per outcome; the pre-commit hook runs them.
 #
 # Each case is `if case_start "<name>"; then … case_end; fi`, so a case the
 # filter skips costs nothing.
@@ -20,7 +22,14 @@
 
 set -u
 
-FILTER="${1:-}"
+FILTERS=()
+JOBS="$(nproc 2>/dev/null || echo 1)"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -j) JOBS="$2"; shift 2 ;;
+    *) FILTERS+=("$1"); shift ;;
+  esac
+done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOK="$ROOT/hooks/drift-check.sh"
@@ -28,26 +37,49 @@ HOOKS_JSON="$ROOT/hooks/hooks.json"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# The parent starts one copy of this script per shard, each running every
+# JOBS-th case, then prints their output and adds up their counts.
+if [ -z "${DRIFT_TEST_SHARD:-}" ] && [ "$JOBS" -gt 1 ]; then
+  for ((shard = 0; shard < JOBS; shard++)); do
+    DRIFT_TEST_SHARD="$shard/$JOBS" bash "${BASH_SOURCE[0]}" "${FILTERS[@]+"${FILTERS[@]}"}" \
+      > "$WORK/shard-$shard.out" 2>&1 &
+  done
+  wait
+  passed=0 failed=0 skipped=0
+  for ((shard = 0; shard < JOBS; shard++)); do
+    grep -v -E '^[0-9]+ passed, [0-9]+ failed, [0-9]+ skipped$' "$WORK/shard-$shard.out"
+    if read -r p f s < <(sed -n -E 's/^([0-9]+) passed, ([0-9]+) failed, ([0-9]+) skipped$/\1 \2 \3/p' "$WORK/shard-$shard.out"); then
+      passed=$((passed + p)) failed=$((failed + f)) skipped=$s
+    else
+      echo "FAIL - shard $shard did not finish"
+      failed=$((failed + 1))
+    fi
+  done
+  echo
+  echo "$passed passed, $failed failed, $skipped skipped"
+  if [ $((passed + failed)) -eq 0 ]; then
+    echo "no case name contains any of: ${FILTERS[*]-}"
+    exit 1
+  fi
+  [ "$failed" -eq 0 ]
+  exit
+fi
+SHARD="${DRIFT_TEST_SHARD:-0/1}"
+
 PASSED=0
 FAILED=0
 SKIPPED=0
+SEEN=0
 CURRENT=""
 CASE_FAILED=0
 
 # --- harness -----------------------------------------------------------------
 
-# Start a case: a fresh repo with one commit, as the current directory.
-# Returns 1, doing nothing, when the name doesn't contain FILTER.
-case_start() {
-  if [[ "$1" != *"$FILTER"* ]]; then
-    SKIPPED=$((SKIPPED + 1))
-    return 1
-  fi
-  CURRENT="$1"
-  CASE_FAILED=0
-  REPO="$WORK/repo-$((PASSED + FAILED))"
-  mkdir -p "$REPO"
-  cd "$REPO" || exit 1
+# One repo with one commit, copied for every case.
+SEED="$WORK/seed"
+mkdir -p "$SEED"
+(
+  cd "$SEED" || exit 1
   git init -q
   git config user.email test@example.com
   git config user.name Test
@@ -56,6 +88,27 @@ case_start() {
   echo seed > seed.txt
   git add seed.txt
   git commit -q -m seed
+) || exit 1
+
+# Start a case: a copy of the seed repo, as the current directory. Returns 1,
+# doing nothing, when the name contains none of FILTERS or the case belongs to
+# another shard.
+case_start() {
+  local filter matches=0
+  for filter in "${FILTERS[@]+"${FILTERS[@]}"}"; do
+    if [[ "$1" == *"$filter"* ]]; then matches=1; fi
+  done
+  if [ "${#FILTERS[@]}" -gt 0 ] && [ "$matches" -eq 0 ]; then
+    SKIPPED=$((SKIPPED + 1))
+    return 1
+  fi
+  SEEN=$((SEEN + 1))
+  if [ $((SEEN % ${SHARD#*/})) -ne "${SHARD%/*}" ]; then return 1; fi
+  CURRENT="$1"
+  CASE_FAILED=0
+  REPO="$WORK/repo-$((PASSED + FAILED))"
+  cp -r "$SEED" "$REPO"
+  cd "$REPO" || exit 1
 }
 
 case_end() {
@@ -172,7 +225,7 @@ for TOOL in Bash PowerShell; do
     case_end
   fi
 
-  if case_start "$TOOL: a source file without an area file is denied with message 1"; then
+  if case_start "smoke: $TOOL: a source file without an area file is denied with message 1"; then
     adopt
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Add app"'
@@ -188,7 +241,7 @@ for TOOL in Bash PowerShell; do
     case_end
   fi
 
-  if case_start "$TOOL: the same commit passes when its message ends with the trailer"; then
+  if case_start "smoke: $TOOL: the same commit passes when its message ends with the trailer"; then
     adopt
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour"'
@@ -280,6 +333,22 @@ Requirements: unchanged — pure rename, no behaviour'"
     fi
   done
 
+  if case_start "smoke: $TOOL: unseeable: \`git commit -am\` is denied with message 2"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -am "Add app"'
+    assert_deny "$DENY_UNSEEABLE"
+    case_end
+  fi
+
+  if case_start "smoke: $TOOL: message: \`git commit\` alone is denied with message 3"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit'
+    assert_deny "$DENY_NO_MESSAGE"
+    case_end
+  fi
+
   if case_start "$TOOL: unseeable: option values aren't taken for paths"; then
     adopt
     stage src/app.ts
@@ -357,7 +426,7 @@ Requirements: unchanged — pure rename, no behaviour'"
     case_end
   fi
 
-  if case_start "$TOOL: message: the tool's own multi-line form is read"; then
+  if case_start "smoke: $TOOL: message: the tool's own multi-line form is read"; then
     adopt
     stage src/app.ts
     if [ "$TOOL" = Bash ]; then
@@ -584,7 +653,7 @@ Requirements: unchanged — pure rename, no behaviour"'
     case_end
   fi
 
-  if case_start "$TOOL: trailer: a reason under three words is denied with message 4"; then
+  if case_start "smoke: $TOOL: trailer: a reason under three words is denied with message 4"; then
     adopt
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename"'
@@ -600,7 +669,7 @@ Requirements: unchanged — pure rename, no behaviour"'
     case_end
   fi
 
-  if case_start "$TOOL: a hook crash exits non-zero instead of allowing"; then
+  if case_start "smoke: $TOOL: a hook crash exits non-zero instead of allowing"; then
     adopt
     stage src/app.ts
     HOOK_STDOUT="$(printf '{"tool_name": "%s", not json' "$TOOL" | bash "$HOOK" 2>/dev/null)"
@@ -755,8 +824,8 @@ fi
 
 echo
 echo "$PASSED passed, $FAILED failed, $SKIPPED skipped"
-if [ $((PASSED + FAILED)) -eq 0 ]; then
-  echo "no case name contains \"$FILTER\""
+if [ $((PASSED + FAILED)) -eq 0 ] && [ -z "${DRIFT_TEST_SHARD:-}" ]; then
+  echo "no case name contains any of: ${FILTERS[*]-}"
   exit 1
 fi
 [ "$FAILED" -eq 0 ]

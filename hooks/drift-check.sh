@@ -455,7 +455,8 @@ LICENSE*'
 # repo's .gitignore files and exclude settings play no part.
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-git init -q "$scratch"
+git init -q --template= "$scratch"   # no sample hooks to copy
+mkdir -p "$scratch/.git/info"
 
 # Prints, NUL-terminated, the sources that match the gitignore patterns in $1.
 matching_sources() {

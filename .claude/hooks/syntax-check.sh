@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook (project settings): before Claude runs a git commit in this
-# repo, syntax-check the plugin's shell scripts. Exit 2 blocks the commit and
-# hands the errors to Claude. Anything that isn't a commit passes untouched.
+# repo, syntax-check the plugin's shell scripts and run the drift check's smoke
+# tests. Exit 2 blocks the commit and hands the errors to Claude. Anything that isn't a commit passes untouched.
 # The match is loose on purpose: a false positive (any input mentioning git
 # and commit) only costs one quick check.
 
@@ -14,9 +14,22 @@ for file in hooks/*.sh tests/*.sh .claude/hooks/*.sh; do
   errors+="$(bash -n "$file" 2>&1)"
 done
 
-[ -z "$errors" ] && exit 0
-{
-  echo "Shell syntax errors; fix them before committing:"
-  echo "$errors"
-} >&2
-exit 2
+if [ -n "$errors" ]; then
+  {
+    echo "Shell syntax errors; fix them before committing:"
+    echo "$errors"
+  } >&2
+  exit 2
+fi
+
+# bash -n can't see the Perl inside the drift hook's heredocs, so also run the
+# smoke cases: one per outcome, a few seconds.
+[ -f tests/drift-check.test.sh ] || exit 0
+if ! smoke="$(bash tests/drift-check.test.sh smoke: 2>&1)"; then
+  {
+    echo "Drift check smoke tests failed; fix them before committing:"
+    echo "$smoke"
+  } >&2
+  exit 2
+fi
+exit 0
