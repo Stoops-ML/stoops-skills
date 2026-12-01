@@ -16,3 +16,4 @@ What exactly does the drift-check hook enforce?
 - What is the hook written in: bash plus perl (works on this machine as-is), or a runtime the user must install?
 - What happens on a repo that hasn't been conformed yet (no `docs/requirements/`)?
 - Should the hook or `/code-review` use requirement statuses, e.g. flag code for a requirement still *proposed*, or an *implemented* requirement whose verification method is "test" but has no test carrying its Requirement ID? Requirements verified by inspection, analysis or demonstration have no test, and that must not count as drift.
+- From "Requirements file format" (03): what exact checks does `/code-review` run on touched area files? Per requirement: missing "shall", compound statement, missing or restating rationale, `TBD` pass criterion on an *implemented* requirement. Across the set: contradictions, duplicates, uncovered failure behaviour.

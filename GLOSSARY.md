@@ -17,8 +17,12 @@ An identifier a requirement carried before the repo adopted Requirement IDs, kep
 _Avoid_: old ID, external ID
 
 **Requirement status**:
-Where a requirement stands in its lifecycle: proposed, approved, implemented, verified, or retired. A retired requirement stays in place and its Requirement ID is never reused.
-_Avoid_: state, deleted requirement
+Where a requirement stands in its lifecycle: proposed, approved, implemented, or retired. A retired requirement stays in place and its Requirement ID is never reused. Whether a requirement is verified is not a status: it is found by checking the requirement's pass criterion, never recorded.
+_Avoid_: state, deleted requirement, verified (as a status)
+
+**Pass criterion**:
+The concrete check that shows a requirement is met: a named test case, or what an inspection, analysis or demonstration must show.
+_Avoid_: acceptance criteria (those belong to a ticket), fit criterion
 
 **Spec**:
 A one-off description of what a single feature will change, written before the work and not maintained afterwards.
