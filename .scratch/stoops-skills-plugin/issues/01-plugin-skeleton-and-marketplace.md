@@ -6,11 +6,18 @@ Spec: `.scratch/spec-driven-workflow/spec.md` (Plugin and packaging; User guide 
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The plugin manifest names the plugin `stoops-skills`, has a semver plugin version, and declares `mattpocock-skills@claude-plugins-official` as an unversioned dependency
-- [ ] The marketplace manifest lists the one plugin and sets `allowCrossMarketplaceDependenciesOn: ["claude-plugins-official"]`
-- [ ] Adding the marketplace from a local path and installing `stoops-skills@stoops-skills` in a fresh Claude Code session succeeds, and mattpocock-skills ends up installed too
-- [ ] `claude --plugin-dir <this repo>` loads the plugin
-- [ ] `/conform` and `/whats-next` both resolve, and so do `/stoops-skills:conform` and `/stoops-skills:whats-next`, with no clash with Matt's skills
-- [ ] The README has the Install section: marketplace add in GitHub `<owner>/<repo>` form and local-path form, the install command, `--plugin-dir` for development, a note that mattpocock-skills is pulled in automatically, and "tested with mattpocock-skills 1.3.1"
+- [x] The plugin manifest names the plugin `stoops-skills`, has a semver plugin version, and declares `mattpocock-skills@claude-plugins-official` as an unversioned dependency
+- [x] The marketplace manifest lists the one plugin and sets `allowCrossMarketplaceDependenciesOn: ["claude-plugins-official"]`
+- [x] Adding the marketplace from a local path and installing `stoops-skills@stoops-skills` in a fresh Claude Code session succeeds, and mattpocock-skills ends up installed too
+- [x] `claude --plugin-dir <this repo>` loads the plugin
+- [x] `/conform` and `/whats-next` both resolve, and so do `/stoops-skills:conform` and `/stoops-skills:whats-next`, with no clash with Matt's skills
+- [x] The README has the Install section: marketplace add in GitHub `<owner>/<repo>` form and local-path form, the install command, `--plugin-dir` for development, a note that mattpocock-skills is pulled in automatically, and "tested with mattpocock-skills 1.3.1"
+
+## Notes from implementation
+
+- Checked with `claude plugin validate` and a fresh `CLAUDE_CONFIG_DIR`. The install pulls in mattpocock-skills 1.3.1 only when the `claude-plugins-official` marketplace is already added. Without it, the install completes but the plugin fails to load, so the README tells users to add that marketplace if the dependency warning appears.
+- The placeholder skills set `disable-model-invocation: true` so Claude doesn't pick a do-nothing skill on its own. Tickets 05–09 should decide whether the real skills stay user-only.
+- The manifest descriptions leave out the drift check until the hook ships (tickets 02–04).
+- `plugin.json` has no `license`, because the repo has no LICENSE file. That only matters for a submission to the official plugin directory.
