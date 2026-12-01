@@ -8,15 +8,15 @@ disable-model-invocation: true
 
 Bring this repo onto the spec-driven workflow: propose its Areas, `.drift-ignore` patterns and Legacy ID patterns, then install the conventions in one commit. That commit switches the drift check on. Terms (Area, Legacy ID, Requirements) are defined in the plugin's `GLOSSARY.md`; the installed text lives in `${CLAUDE_PLUGIN_ROOT}/templates/`.
 
-This version covers the first run: the install commit, then drafting and reviewing Areas one at a time. Re-runs aren't built yet.
+This covers the first run (the install commit, then drafting and reviewing Areas one at a time) and re-runs (step 7).
 
 ## 1. Prerequisite
 
 Apply `${CLAUDE_PLUGIN_ROOT}/references/matt-setup.md`. If Matt's setup hasn't run, say what it says and stop: write nothing, and never write Matt's docs.
 
-If `docs/requirements/README.md` already exists, the install has run. If `.scratch/conform/progress.md` lists a `pending` or `drafted` Area, go straight to step 6 for it (this is also how a later session resumes). Otherwise tell the user re-runs aren't built yet, and stop without changes.
+If `docs/requirements/README.md` already exists, the install has run: this is a re-run, so go to step 7 and skip steps 2 to 5.
 
-Also stop if the working tree has uncommitted changes to files the install would write (the instructions file, `CODING_STANDARDS.md`, anything under `docs/requirements/`), so the install commit holds only this skill's changes. Ask the user to commit or stash them.
+Otherwise, stop if the working tree has uncommitted changes to files the install would write (the instructions file, `CODING_STANDARDS.md`, anything under `docs/requirements/`), so the install commit holds only this skill's changes. Ask the user to commit or stash them.
 
 ## 2. Propose Areas
 
@@ -94,3 +94,7 @@ After the commit, report: the drift check is on; Areas are all pending, so nothi
 ## 6. Draft and review one Area
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/draft-area.md` and follow it for the next `pending` Area in `.scratch/conform/progress.md` (the order the user agreed), or the Area the user names, or the `drafted` one a lost session left behind. One Area per commit.
+
+## 7. Re-runs
+
+Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/rerun.md` and follow it. It covers a partly conformed repo (refresh the conventions, report progress, adjust pending Areas, continue with step 6) and a fully conformed one (upgrade the conventions only when the format version is behind).

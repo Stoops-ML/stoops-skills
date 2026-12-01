@@ -1,0 +1,39 @@
+# Re-runs
+
+Step 7 of `/conform`, read from `SKILL.md` when `docs/requirements/README.md` already exists. Terms are in the plugin's `GLOSSARY.md`; installed text lives in `${CLAUDE_PLUGIN_ROOT}/templates/`.
+
+Stop first if the working tree has uncommitted changes to the instructions file, `CODING_STANDARDS.md`, `docs/requirements/README.md` or `.drift-ignore`, so the re-run commit holds only this skill's changes. A `drafted` Area's own draft file and `progress.md` are expected to be uncommitted; leave them alone.
+
+## Which case
+
+- **Partly conformed**: `.scratch/conform/progress.md` exists and lists at least one Area that is not `reviewed` (`pending` or `drafted`).
+- **Fully conformed**: the README exists and either there is no progress file or every Area in it is `reviewed`.
+
+Compare format versions. The repo's is in the `<!-- stoops-skills:format vN -->` marker of `docs/requirements/README.md`; the plugin's is in the same marker of `${CLAUDE_PLUGIN_ROOT}/templates/requirements-readme.md`. A repo version that is missing or higher than the plugin's: say so and stop without changes.
+
+## Partly conformed
+
+1. **Refresh the conventions.** Replace the `CLAUDE.md` section (instructions file named by the setup check), from the `<!-- stoops-skills:requirements -->` line to the `<!-- /stoops-skills:requirements -->` line inclusive, with `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-section.md`. Match the file's line endings. If the markers are missing, add the section as the install does. If the format version is behind, also do "Upgrade" below.
+2. **Report progress** from `progress.md`: Areas reviewed out of the total, each Area with its state, the gap count (sum of the verification-gaps issues listed under `## Open items`, or the number of requirements still `approved` or `proposed` with `test: TBD` in reviewed area files when the issues aren't listed), and the open items.
+3. **Offer plan changes to pending Areas only.** Ask whether the user wants to split, merge or extend any `pending` Area (or add a new one), and show the Area list again. Reviewed Areas keep their code, name, file and paths; a `drafted` Area is left as it is unless the user asks. For each change, update in the same edit:
+   - `progress.md`: the Area's line, its `paths:` and the order. Splitting gives new codes (`[a-z]{3}`, unique across all Areas, including retired ones); merging keeps one code and retires nothing that was reviewed.
+   - the README area table rows (code, name, file, scope), file names unique and lowercase kebab-case. Don't create area files yet.
+   - the `# conform: pending areas` block in `.drift-ignore`, so each pending Area's `# <code>: <name>` comment and path lines match `progress.md`.
+   - Coverage: every non-exempt tracked path is in exactly one Area or in the ignored list (see step 2 of `SKILL.md`; exempt paths are the `DEFAULT_EXEMPT` in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh`). Show any path matched by none or by two, and fix it. Paths that moved into a pending Area must leave the Area they came from, and paths of a reviewed Area are never given to another.
+4. **Commit** what changed (one commit, stage and commit in separate commands, no paths and no `-a`; every file is exempt, so no trailer). Message: `Refresh conform conventions` or `Re-plan pending conform Areas` as fits, with a body naming what changed. If nothing changed, skip the commit.
+5. **Continue** with step 6 for the next `pending` Area in the agreed order (or the `drafted` one a lost session left), or the Area the user names. The user may stop here and continue in a later session.
+
+## Fully conformed
+
+- **Equal format version**: change nothing, make no commit, and say the repo's conventions are already at the plugin's version (`vN`). Stop. There is no coverage sweep, no Area review and no `CLAUDE.md` rewrite.
+- **Repo version behind**: upgrade (below). Never ask about Areas.
+
+## Upgrade
+
+Do these, then commit once (`Upgrade stoops-skills conventions to vN`, body listing what changed):
+
+1. **README format part.** Replace everything from the `<!-- stoops-skills:format vOLD -->` line to the `<!-- /stoops-skills:format -->` line inclusive with the same span from the plugin's template, which carries the new marker. Leave the area table, `Retired area codes…` line and `## Conventions` exactly as they are, whatever the template says there.
+2. **`CLAUDE.md` section**: replace between its markers as in "Partly conformed", step 1.
+3. **`CODING_STANDARDS.md` `## Requirements`**: never overwrite it. Compare the file's `## Requirements` section (to the next `##` heading or end of file) with `${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md`. If they differ, show the diff, explain what changed, and ask whether to apply the plugin's text, keep the user's, or merge by hand. Apply only on a yes, and only to that section. If they are identical, or the file has no such section, say so (offer the text if it's missing) and write nothing. This file may be changed after the upgrade commit if the user answers later; commit it alone as `Update CODING_STANDARDS Requirements section`.
+
+Report what was replaced, what was left alone, and the answer on `CODING_STANDARDS.md`.

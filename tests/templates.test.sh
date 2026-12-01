@@ -43,4 +43,11 @@ for w in "unknown (derived from code)" "test: TBD" "needs-triage" "conform: pend
   grep -q -F "$w" "$draft" && ok "draft-area.md mentions $w" || fail "draft-area.md must mention $w"
 done
 
+rerun="$ROOT/skills/conform/rerun.md"
+grep -q -E '^## 7. Re-runs' "$skill" && grep -q -F 'skills/conform/rerun.md' "$skill" && ok "conform step 7 points at rerun.md" || fail "step 7 must point at rerun.md"
+[ -f "$rerun" ] && ok "rerun.md exists" || fail "rerun.md missing"
+for w in "stoops-skills:format" "stoops-skills:requirements" "CODING_STANDARDS.md" "never overwrite" "no coverage sweep"; do
+  grep -q -i -F "$w" "$rerun" && ok "rerun.md mentions $w" || fail "rerun.md must mention $w"
+done
+
 exit "$failed"
