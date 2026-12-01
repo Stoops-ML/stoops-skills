@@ -95,12 +95,13 @@ After the commit, report: the drift check is on; Areas are all pending, so nothi
 
 After the install commit, continue straight on with the next `pending` Area from `.scratch/conform/progress.md` (the order the user agreed), unless the user names another. One Area per commit; one or a few small Areas per session. A later session starts here too: read `progress.md` and take the next pending Area (or finish a `drafted` one). Refreshing conventions and changing the Area plan on a re-run aren't built yet.
 
-Stop first if the working tree has uncommitted changes to the Area's files, `docs/requirements/`, or `progress.md`, so the Area commit holds only this skill's changes.
+Stop first if the working tree has uncommitted changes to the Area's source files or to area files and `.drift-ignore` of other Areas, so the Area commit holds only this skill's changes. The Area's own draft file and `progress.md` are expected to be uncommitted when resuming a `drafted` Area: read the draft and carry on with review.
 
 ### Draft
 
 Read the Area's code (its paths in `progress.md`), the tests that exercise it, and the docs that mention it. Write `docs/requirements/<file>.md`, using the file name from the README's area table, in the README's format: a header (Area name, code, one-paragraph scope), then `## Requirements`, a flat list in ID order.
 
+- Attributes go in the README's fixed order: Status, Rationale, Verification, Source, Legacy ID.
 - Every requirement is `proposed` while drafting, with a real ID: `req-<code>-<nnn>`, zero-padded, from `001`, unique in the Area.
 - **Code wins.** A requirement states what the code does now. When docs or tests disagree with the code, follow the code and note the conflict for review. Never write the conflict into a requirement.
 - One "shall" and one behaviour per requirement. Error or rejection behaviour is its own requirement.
@@ -150,7 +151,7 @@ Issues go in the tracker `docs/agents/issue-tracker.md` describes, with the role
 
 1. In `.drift-ignore`, remove this Area's `# <code>: <name>` comment and its path lines from the `# conform: pending areas` block. If the block is then empty, remove the block header too.
 2. In `progress.md`, set the Area to `reviewed`. Add the stale docs to a cleanup list under `## Open items`, with the gap issue and bug issues, and any unresolved conflicts.
-3. Commit the area file and `.drift-ignore` in one commit (plus the issue files and `progress.md` if the tracker and `.scratch/` are tracked). Stage with `git add` in one command and `git commit -m` in a separate one, no paths and no `-a`. Every file in it is exempt, so no trailer is needed. Message: `Conform <Area name>: requirements reviewed`, with a body counting requirements by status and naming the issues filed.
+3. Commit the area file and `.drift-ignore` in one commit (plus the issue files and `progress.md`, whenever git tracks them; if `.scratch/` is ignored, say so). Stage with `git add` in one command and `git commit -m` in a separate one, no paths and no `-a`. Every file in it is exempt, so no trailer is needed. Message: `Conform <Area name>: requirements reviewed`, with a body counting requirements by status and naming the issues filed.
 
 The commit comes after the issues are filed, so the area file can be corrected if filing shows a mistake.
 
