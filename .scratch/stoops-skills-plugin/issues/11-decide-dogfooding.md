@@ -6,8 +6,12 @@ Spec: `.scratch/spec-driven-workflow/spec.md` (Further Notes, open question).
 
 **Blocked by:** 07 (`/conform`: re-runs), 08 (Conventions trial)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] The decision (yes or no) and its reason are recorded in this ticket under `## Comments`
+- [x] The decision (yes or no) and its reason are recorded in this ticket under `## Comments`
 - [ ] If yes: `/conform` has been run on this repo, the install commit and each reviewed Area are committed, and gaps are filed as `needs-triage` issues
-- [ ] If no: nothing in the repo changes beyond this ticket
+- [x] If no: nothing in the repo changes beyond this ticket
+
+## Comments
+
+2026-12-02: Decision: no. This repo doesn't need to conform; the owner said so, giving no further reason. Nothing else changes. `/whats-next` still reports `conformed=no` here, and its row 5 will keep recommending `/conform` until that changes.
