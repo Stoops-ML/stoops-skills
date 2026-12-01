@@ -4,4 +4,89 @@ description: Bring an existing repo onto the stoops-skills spec-driven workflow.
 disable-model-invocation: true
 ---
 
-Not built yet. Tell the user that `/conform` is a placeholder in this version of stoops-skills and does nothing so far. Make no changes.
+# Conform
+
+Bring this repo onto the spec-driven workflow: propose its Areas, `.drift-ignore` patterns and Legacy ID patterns, then install the conventions in one commit. That commit switches the drift check on. Terms (Area, Legacy ID, Requirements) are defined in the plugin's `GLOSSARY.md`; the installed text lives in `${CLAUDE_PLUGIN_ROOT}/templates/`.
+
+This version covers the first run only. Drafting each Area's requirements and re-runs aren't built yet.
+
+## 1. Prerequisite
+
+Apply `${CLAUDE_PLUGIN_ROOT}/references/matt-setup.md`. If Matt's setup hasn't run, say what it says and stop: write nothing, and never write Matt's docs.
+
+If `docs/requirements/README.md` already exists, this repo is already conformed. Tell the user re-runs aren't built yet, and stop without changes.
+
+Also stop if the working tree has uncommitted changes to files the install would write (the instructions file, `CODING_STANDARDS.md`, anything under `docs/requirements/`), so the install commit holds only this skill's changes. Ask the user to commit or stash them.
+
+## 2. Propose Areas
+
+Read the repo: tracked files (`git ls-files`), module layout, `GLOSSARY.md`, the instructions file, and how tests are grouped. Propose Areas, each with:
+
+- a three-letter code, `[a-z]{3}`, mnemonic and unique
+- a name and a one-line scope
+- source paths as gitignore-style patterns anchored at the repo root (`/src/auth/`, `/bin/export.sh`)
+
+Rules:
+
+- Every non-exempt tracked source path is in exactly one Area, or in an explicit "ignored" list the user approves. Exempt paths are those the drift check never counts: the `DEFAULT_EXEMPT` patterns in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh` (read them there; they cover tests, lockfiles, docs and plumbing). Manifests such as `package.json` and `pyproject.toml` are not exempt: give them an Area or ignore them.
+- Prefer a few coherent Areas to many tiny ones. Use glossary terms for names where they fit.
+- Check coverage mechanically: for every tracked, non-exempt path, confirm exactly one Area pattern (or the ignored list) matches it. Show any path matched by none or by two, and fix the proposal.
+
+Show a table (code, name, scope, paths) plus the ignored list. The user edits it; iterate until they approve. Write nothing yet.
+
+## 3. Propose `.drift-ignore` patterns
+
+Look for generated code, vendored directories, fixtures and tracked build output (`dist/`, `vendor/`, `*.min.js`, generated clients, snapshot or fixture directories not already exempt). Propose gitignore-syntax patterns, each under a `#` comment saying why. Only patterns the user approves are written. Paths already in the ignored list from step 2 belong here too.
+
+## 4. Find Legacy IDs
+
+Scan tests, docs and code comments (not commit messages, not tracker references such as issue links or `#123`) for ID-shaped tokens with Grep, using `\b[A-Z]{2,}-\d+\b` (this also covers `REQ-12`, `FR-3`, `US-7`). Group them into patterns (for example `AUTH-\d+`), and show each pattern with its match count and two or three example tokens with file locations. Ask which patterns are requirement IDs. Skip things that are obviously not, such as `UTF-8` or `ISO-8601`. Record only the confirmed ones.
+
+## 5. Install, in one commit
+
+Write these, then commit them together. Use Edit/Write for all files. Write `docs/requirements/README.md` last and commit straight after: the drift check switches on when that file exists, so a half-finished install would block the user's own commits. If anything fails before the commit, delete the files written so far (and revert the instructions file) and tell the user.
+
+1. **Instructions section.** In the instructions file named by the setup check, add `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-section.md` verbatim immediately before the next `##` heading after Matt's `## Agent skills` section, or at the end of the file if there is none, so it never lands inside Matt's `###` subsections. If the stoops markers are already there, stop: this repo was already installed.
+2. **`docs/requirements/README.md`**, written after items 3 to 5, from `${CLAUDE_PLUGIN_ROOT}/templates/requirements-readme.md`. Replace `{{AREA_ROWS}}` with one table row per approved Area: `| aut | Authentication | authentication.md | <scope> |`. Area file names are lowercase kebab-case of the Area name and must be unique (rename on a clash). Scopes are one line, with `|` written as `\|`. Don't create the area files yet.
+3. **`CODING_STANDARDS.md`**: only if it doesn't exist, create it with a `# Coding standards` heading and the text of `${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md`. If it exists, leave it untouched, even if it has no `## Requirements` section, and tell the user the text is in the plugin if they want it.
+4. **`docs/requirements/.drift-ignore`**: the approved patterns from step 3, each under its comment, then a final block in this form (it must stay last, running to the end of the file):
+
+   ```
+   # conform: pending areas
+   # aut: Authentication
+   /src/auth/
+   # cfg: Configuration
+   /src/config/
+   ```
+
+   List every approved Area in the block. The ignored list's paths go above the block, with the approved patterns, not in it. The block is what keeps the drift check quiet in Areas nobody has reviewed yet.
+5. **`.scratch/conform/progress.md`**, in this form:
+
+   ```markdown
+   # Conform progress
+
+   Format version: v1
+
+   ## Areas
+
+   Suggested order, core and well-tested Areas first. The user may change it.
+
+   1. aut — Authentication — pending
+      - paths: /src/auth/
+   2. cfg — Configuration — pending
+      - paths: /src/config/
+
+   ## Legacy ID patterns
+
+   - `AUTH-\d+` (e.g. AUTH-12 in tests/auth.test.ts)
+
+   ## Open items
+
+   - none yet
+   ```
+
+   Suggest the order from how central each Area is (imported by others) and how well tested it is. Show it and let the user change it before writing. States are `pending`, `drafted`, `reviewed`. If `.scratch/` is ignored by git, say so and tell the user the progress file won't be committed.
+
+Then commit: stage with `git add` in one command and run `git commit -m` in a separate one, with no paths and no `-a`, because the drift check denies commits it can't see. Every installed file is exempt, so no trailer is needed. Message: `Install stoops-skills Requirements conventions`, with a body naming the Areas.
+
+After the commit, report: the drift check is on; Areas are all pending, so nothing is blocked until an Area is reviewed; drafting each Area is the next step and comes in a later version of this skill.
