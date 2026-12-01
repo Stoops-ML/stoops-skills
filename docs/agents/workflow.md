@@ -4,6 +4,7 @@
 
 - `tests/drift-check.test.sh`: the drift check hook, at one seam. Slow (about two minutes): run it in the background, or filter by case name (`bash tests/drift-check.test.sh smoke:`).
 - `tests/templates.test.sh`: the installed templates and the `/conform` skill's links to them. Fast.
+- `tests/whats-next-facts.test.sh`: the repo facts `/whats-next` reads (`skills/whats-next/facts.sh`). Fast. The decision table is a prompt, tried by hand like the other skills.
 - A pre-commit hook (`.claude/hooks/syntax-check.sh`) runs the shell syntax check and the `smoke:` cases before every commit Claude makes.
 
 ## Trials

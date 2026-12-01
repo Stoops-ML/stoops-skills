@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Tests skills/whats-next/facts.sh: builds small scratch repos, one per repo
+# fact, and checks the key=value lines it prints. The decision table itself is a
+# prompt, tried by hand (see docs/agents/workflow.md).
+#   bash tests/whats-next-facts.test.sh
+
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+FACTS="$ROOT/skills/whats-next/facts.sh"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+failed=0
+
+new_repo() {   # new_repo <name> [--setup]
+  r="$tmp/$1"; mkdir -p "$r"; cd "$r" || exit 1
+  git init -q -b main; git config core.autocrlf false
+  if [ "${2:-}" = --setup ]; then
+    mkdir -p docs/agents
+    printf '# Issue tracker\n' > docs/agents/issue-tracker.md
+    printf '## Agent skills\n' > CLAUDE.md
+  fi
+  : > .keep; git add -A; git -c user.name=t -c user.email=t@e commit -q -m init
+}
+commit() { git add -A; git -c user.name=t -c user.email=t@e commit -q -m "${1:-c}"; }
+ticket() {   # ticket <dir> <nn> <status> [blocked-by]
+  mkdir -p "$1/issues"
+  printf '# %s\n\n**Blocked by:** %s\n\n**Status:** %s\n' "$2" "${4:-none}" "$3" > "$1/issues/$2-t.md"
+}
+expect() {   # expect <name> <key> <value-regex>
+  got="$(bash "$FACTS" "$r" | grep "^$2=" | head -1)"
+  if printf '%s' "$got" | grep -Eq "^$2=$3\$"; then echo "ok   - $1"; else echo "FAIL - $1: got '$got', want $2=$3"; failed=1; fi
+}
+
+new_repo nosetup;                                   expect "setup: nothing" setup 'no \(missing: instructions section, issue tracker doc\)'
+new_repo setup --setup;                             expect "setup: both signals" setup yes
+new_repo crlf --setup; printf '## Agent skills  \r\n' > CLAUDE.md; expect "setup: CRLF and trailing space" setup yes
+new_repo halfsetup; printf '## Agent skills\n' > CLAUDE.md; expect "setup: tracker doc missing" setup 'no \(missing: issue tracker doc\)'
+new_repo agents; mkdir -p docs/agents; : > docs/agents/issue-tracker.md; printf '## Agent skills\n' > AGENTS.md; expect "setup: AGENTS.md without CLAUDE.md" setup yes
+
+new_repo unconformed --setup;                       expect "conformed: no" conformed no
+mkdir -p docs/requirements; : > docs/requirements/README.md; expect "conformed: yes" conformed yes
+mkdir -p .scratch/conform; printf '1. aut — Auth — reviewed\n2. bil — Billing — pending\n' > .scratch/conform/progress.md
+expect "conform_partial: progress lists a pending Area" conform_partial yes
+printf '1. aut — Auth — reviewed\n' > .scratch/conform/progress.md
+expect "conform_partial: all reviewed" conform_partial no
+printf '# conform: pending areas\n# bil: Billing\n/src/billing/\n' > docs/requirements/.drift-ignore
+expect "conform_partial: pending block alone" conform_partial yes
+
+new_repo claimed --setup; ticket .scratch/f 01 claimed; commit
+expect "claimed: lists the ticket" claimed '\.scratch/f/issues/01-t\.md'
+expect "dirty: clean tree" dirty no
+echo x > code.txt;                                  expect "dirty: other change" dirty yes
+rm code.txt; sed -i 's/claimed/claimed /' .scratch/f/issues/01-t.md; expect "dirty: only the claimed ticket edited" dirty no
+
+new_repo branch --setup;                            expect "ahead: on main" ahead 0
+expect "remote: none" remote no
+git checkout -q -b feat; echo y > a; commit;        expect "ahead: one commit" ahead 1
+git remote add origin /nowhere;                     expect "remote: present" remote yes
+
+new_repo spec --setup; mkdir -p .scratch/f; echo '# Spec' > .scratch/f/spec.md
+expect "spec without tickets" specs_without_tickets 'f'
+ticket .scratch/f 01 ready-for-agent;               expect "spec with a ticket" specs_without_tickets none
+expect "frontier: first open ticket" frontier '\.scratch/f/issues/01-t\.md'
+ticket .scratch/f 02 ready-for-agent "01 (the first)"; expect "frontier: blocked ticket is not it" frontier '\.scratch/f/issues/01-t\.md'
+ticket .scratch/f 01 resolved;                      expect "frontier: unblocked once blocker resolved" frontier '\.scratch/f/issues/02-t\.md'
+ticket .scratch/f 02 claimed "01";                  expect "frontier: claimed ticket is not frontier" frontier none
+ticket .scratch/f 02 resolved "01";                 expect "frontier: all resolved" frontier none
+
+new_repo loose --setup; ticket .scratch/g 01 ready-for-agent; expect "frontier: ticket set with no spec or map" frontier '\.scratch/g/issues/01-t\.md'
+
+new_repo map --setup; mkdir -p .scratch/m; echo '# Map' > .scratch/m/map.md
+ticket .scratch/m 01 ready-for-agent;               expect "map: frontier ticket" maps_frontier 'm: \.scratch/m/issues/01-t\.md'
+expect "map: not clear while a ticket is open" maps_clear none
+ticket .scratch/m 01 resolved;                      expect "map: no open tickets, no spec" maps_clear m
+echo '# Spec' > .scratch/m/spec.md;                 expect "map: with a spec it is not a clear map" maps_clear none
+
+new_repo triage --setup; mkdir -p .scratch/i; printf '# Bug\n\nStatus: needs-triage\n' > .scratch/i/bug.md
+expect "needs_triage" needs_triage '\.scratch/i/bug\.md'
+
+new_repo tbd --setup; mkdir -p docs/requirements
+printf '### req-aut-001: A\n\n- Status: implemented\n- Verification: test: TBD\n\n### req-aut-002: B\n\n- Status: approved\n- Verification: test: TBD\n' > docs/requirements/auth.md
+expect "tbd: implemented with TBD" tbd_implemented 'docs/requirements/auth\.md'
+printf '### req-aut-001: A\n\n- Status: implemented\n- Verification: test: tests/a "x"\n\n### req-aut-002: B\n\n- Status: approved\n- Verification: test: TBD\n' > docs/requirements/auth.md
+expect "tbd: only approved ones say TBD" tbd_implemented none
+
+[ "$failed" = 0 ] && echo "all passed" || { echo "FAILED"; exit 1; }
