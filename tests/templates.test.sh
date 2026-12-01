@@ -35,4 +35,9 @@ grep -q -F 'references/matt-setup.md' "$skill" && ok "conform points at the shar
 grep -q -F 'hooks/drift-check.sh' "$skill" && ok "conform reads the hook's exempt list" || fail "conform must point at the hook's DEFAULT_EXEMPT"
 grep -q -F '__tests__' "$skill" && fail "conform copies the exempt list; point at DEFAULT_EXEMPT instead" || ok "conform doesn't copy the exempt list"
 
+grep -q -E "^## 6. Draft and review one Area" "$skill" && ok "conform has the draft-and-review step" || fail "conform needs step 6"
+for w in "unknown (derived from code)" "test: TBD" "needs-triage" "conform: pending areas" "conform (derived from code)"; do
+  grep -q -F "$w" "$skill" && ok "conform step 6 mentions $w" || fail "conform step 6 must mention $w"
+done
+
 exit "$failed"
