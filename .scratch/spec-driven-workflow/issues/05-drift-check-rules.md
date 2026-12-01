@@ -84,3 +84,5 @@ Requirements in `docs/requirements/` must describe the code as it is. See
 ```
 
 **Glossary.** Added **Drift**. No ADR: these rules are cheap to change and wouldn't surprise a future reader.
+
+**Amended** by "Conform skill flow" (06): check 4's third bullet exempts requirements that conform wrote whose existing test hasn't been touched. The exact wording is in 06's answer.

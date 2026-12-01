@@ -8,6 +8,14 @@ A Claude Code plugin that sits on top of mattpocock-skills and adds a spec-drive
 The living description of what one area of the system does now, kept in step with the code.
 _Avoid_: living spec, spec (for this meaning)
 
+**Area**:
+A part of the system whose behaviour one Requirements file describes, named by a three-letter area code. Each requirement belongs to exactly one area.
+_Avoid_: module, component (for this meaning), section
+
+**Conform**:
+To bring an existing repo onto the spec-driven workflow by drafting its Requirements from the code as it is now, area by area, for a person to review.
+_Avoid_: migrate, onboard, backfill
+
 **Requirement ID**:
 The stable identifier of a single requirement, in the form `req-xxx-nnn`, where `xxx` is a three-letter area code and `nnn` a zero-padded number unique within that area.
 _Avoid_: spec ID, requirement number
