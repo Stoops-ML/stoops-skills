@@ -6,14 +6,22 @@
 - `tests/templates.test.sh`: the installed templates and the `/conform` skill's links to them. Fast.
 - A pre-commit hook (`.claude/hooks/syntax-check.sh`) runs the shell syntax check and the `smoke:` cases before every commit Claude makes.
 
-## Trials of `/conform`
+## Trials
 
-Skills are prompts, so they are tried in a scratch repo, not unit-tested.
+Skills are prompts, so they are tried in a scratch repo, not unit-tested. This section covers `/conform`; the conventions trial is below it.
 
 1. `bash tests/conform-trial-setup.sh <new-directory>` builds the scratch repo (`--no-setup` leaves out Matt's setup; `--installed` starts from a partly conformed repo at format v1, for re-runs).
 2. Run the skill there. A nested `claude -p` run needs the user's approval, and the permission classifier refuses it in auto mode; the fallback is to follow `skills/conform/SKILL.md` by hand in the scratch repo, stating that in the ticket.
 3. `bash tests/conform-trial-check.sh <repo> <code> <area-file> <reviewed-source> <pending-source>` checks the mechanical facts. Comparing the requirements and their statuses against the spec stays manual.
 4. For re-runs, `bash tests/conform-rerun-check.sh <repo> <before-commit> <same|upgrade|resume>` checks the mechanical facts of each case.
+
+## Conventions trial
+
+Matt's `/to-spec`, `/to-tickets` and `/implement` can only be started by the user, so the fallback is to follow his `SKILL.md` files by hand in a scratch repo and say so in the ticket. `/code-review` can be followed as written.
+
+1. Build a conformed scratch repo: `conform-trial-setup.sh <dir> --installed`, then write the `aut` area file by hand.
+2. Check each commit against the drift check before making it: `git add`, then `bash tests/hook-try.sh <repo> 'git commit -m "…"'` prints `allow` or the deny reason.
+3. Seed the review: `bash tests/conventions-trial-seed.sh <repo>` adds one fault per commit on a branch `seeded`. Review `<old HEAD>..seeded` and expect every fault to be raised.
 
 ## `/implement` then review
 
