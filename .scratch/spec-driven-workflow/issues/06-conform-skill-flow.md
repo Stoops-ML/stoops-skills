@@ -1,0 +1,15 @@
+# 06: Conform skill flow
+
+Type: grilling
+Status: open
+Blocked by: 03, 04
+
+## Question
+
+How does the conform skill take an existing repo onto the spec-driven workflow?
+
+- How does it divide the repo into areas, and does the user approve the area list before any drafting?
+- In what order does it draft and review areas, and how does it fit across several sessions on a large repo (does it leave a progress file)?
+- How does it find existing IDs to keep as Legacy IDs (tests, docs, commit messages, tracker references)?
+- What does it do when the code and the existing docs or tests disagree about behaviour?
+- What happens when it's run again on a repo that's already partly or fully conformed?

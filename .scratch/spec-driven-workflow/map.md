@@ -1,0 +1,48 @@
+# Map: Spec-driven workflow for stoops-skills
+
+Label: wayfinder:map
+
+## Destination
+
+A **Spec** (in `.scratch/spec-driven-workflow/spec.md`, written with `/to-spec`) for a stoops-skills Claude Code plugin that sits on top of mattpocock-skills. It should be ready for `/to-tickets` and covers four parts: the spec-driven workflow (each ticket updates the **Requirements** first, then the code), a conform skill for existing repos, a what's-next skill, and a user guide with a mermaid diagram.
+
+## Notes
+
+- Domain: Claude Code skills, plugins and hooks, layered on mattpocock-skills 1.3.1 (`~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1/skills/`).
+- Vocabulary: `GLOSSARY.md` (Spec vs Requirements, Requirement ID, Legacy ID). Grilling tickets call the Skill tool for `grilling` and `domain-modeling`.
+- Audience: mainly the author, but written so others can install it. The guide assumes the reader knows Claude Code but not Matt's skills.
+- No git remote yet, so research branches stay local.
+
+### Settled while charting
+
+- Stoops-skills is a separate Claude Code plugin installed next to mattpocock-skills. It doesn't fork Matt's skills.
+- Enforcement steers Matt's skills through convention docs first (`docs/agents/*.md`, `CLAUDE.md`). We write wrapper skills only where those docs aren't enough.
+- Requirements live in `docs/requirements/<area>.md`, with an index at `docs/requirements/README.md`.
+- Each requirement has a Requirement ID `req-xxx-nnn` (`xxx` = three-letter area code, `nnn` = zero-padded number). Tests written by `/tdd` include the ID in their names.
+- Drift check: a Claude Code hook on `git commit` that blocks commits made by Claude when they change source files without touching `docs/requirements/`. It has a path allowlist (tests, lockfiles, config) and a `Requirements: unchanged — <reason>` trailer to get past it. `/code-review` checks that the reason is true. Human commits are never checked.
+- Conform: runs `/setup-matt-pocock-skills` if needed, installs the conventions, then drafts Requirements from the code and tests, one area at a time for the user to review. Existing IDs in another format get a new Requirement ID, with the old one kept as a Legacy ID alias.
+- What's-next: reads both the repo (specs, ticket `Status:` lines, git) and the conversation. Either the user or Claude can invoke it. There's no Stop hook.
+- Requirements follow common requirements-engineering practice, at a lightweight level by default: EARS-style "shall" statements with ID, rationale, verification method and status. Priority, source, stakeholder, FR/NFR typing and a traceability matrix are optional, per repo. The research ticket "Requirements engineering practice" (08) compares the standards and recommends the exact subset.
+- Each requirement has a status the workflow moves along: proposed → approved → implemented → verified → retired. Retired requirements stay in the file and their IDs are never reused. A ticket's requirements-first step adds or changes a requirement as *approved*.
+- Guide: the repo `README.md`. One mermaid flowchart of the full idea → ship flow (Matt's main flow and on-ramps plus our additions, with the Requirements step highlighted), and a section on conforming an existing repo. Matt's standalone skills get a link to his docs.
+
+## Decisions so far
+
+<!-- one line per closed ticket -->
+
+- [How Matt's skills read repo conventions](issues/01-how-matts-skills-read-conventions.md): the rules reach Matt's skills through `CLAUDE.md` (in our own section), `CODING_STANDARDS.md` (where `/code-review` finds them) and the ticket text, not `docs/agents/*.md`. `/to-tickets` may need a wrapper. Most of Matt's skills can only be started by the user.
+
+## Not yet specified
+
+- **User guide structure and diagram content**: the sections and what the mermaid diagram shows depend on the workflow shape (tickets 04, 06, 07). Revisit once those close.
+- **What's-next reading the conversation**: how it combines what just happened in the session with repo state, and what it says when the two disagree (e.g. the conversation says a ticket is done but its `Status:` line doesn't).
+- **Multi-context repos**: how Requirements areas relate to `GLOSSARY-MAP.md` contexts, and whether each context gets its own `docs/requirements/`.
+- **Requirement layers**: whether to separate stakeholder needs from system requirements, and whether a Spec's user stories count as the stakeholder layer.
+- **Traceability matrix**: for repos that opt in, whether it's generated (from Requirement IDs in Requirements, Specs and test names) or kept by hand, and which skill produces it.
+- **Plugin distribution**: name, versioning, and how others install it (marketplace or not).
+
+## Out of scope
+
+- Rewriting existing tests to Requirement IDs during conform: rewriting tests across a whole repo is a separate job, and tests move to the new IDs as they're touched.
+- Forking or editing mattpocock-skills: the plugin works on top of it so Matt's updates keep arriving.
+- A git pre-commit hook for human commits: drift comes from agents, and human refactors shouldn't be slowed down.
