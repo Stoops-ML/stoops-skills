@@ -28,6 +28,10 @@ _Avoid_: spec update, docs step
 The concrete check that shows a requirement is met: a named test case, or what an inspection, analysis or demonstration must show.
 _Avoid_: acceptance criteria (those belong to a ticket), fit criterion
 
+**Drift**:
+A change to what the code observably does that its Requirements don't reflect.
+_Avoid_: spec drift, docs lag
+
 **Spec**:
 A one-off description of what a single feature will change, written before the work and not maintained afterwards.
 _Avoid_: requirements, PRD
