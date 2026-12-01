@@ -28,6 +28,105 @@ mattpocock-skills comes from the official `claude-plugins-official` marketplace,
 
 The skills are `/conform` and `/whats-next`. Their full names are `/stoops-skills:conform` and `/stoops-skills:whats-next`.
 
+### Developing the plugin
+
+Load the plugin straight from a checkout, next to mattpocock-skills:
+
+```
+claude --plugin-dir /path/to/mattpocock-skills --plugin-dir /path/to/stoops-skills
+```
+
+If mattpocock-skills is already installed and enabled, `claude --plugin-dir /path/to/stoops-skills` is enough.
+
+Run the drift check's tests with Git Bash (they need only bash, perl and git). A full run takes a few minutes on Windows. Pass some text to run only the cases whose names contain it:
+
+```
+bash tests/drift-check.test.sh
+bash tests/drift-check.test.sh drift-ignore
+```
+
+## The flow, idea to ship
+
+```mermaid
+flowchart TD
+    setup["/setup-matt-pocock-skills"] --> conform["/conform<br/>(existing repo only)"]
+    conform --> idea((Idea))
+    setup -. new repo .-> idea
+
+    idea --> grill["/grill-with-docs"]
+    bug([Something's broken]) --> diag["/diagnosing-bugs"]
+    issues([Issue backlog]) --> triage["/triage"]
+    fog([Big foggy effort]) --> way["/wayfinder"]
+
+    way --> spec
+    grill --> spec
+    triage -- "requirement written as approved" --> impl
+    diag -- "requirement written as approved" --> impl
+
+    subgraph REQ ["Requirements first"]
+        spec["/to-spec<br/>writes requirements as proposed"]
+        tickets["/to-tickets<br/>first criterion: approve them"]
+        impl["/implement<br/>requirements → implemented, then code"]
+        spec --> tickets --> impl
+    end
+
+    impl --> review["/code-review"]
+    review --> ship["/pr or merge"]
+    ship --> retro["/retro"] --> clear["/clear"]
+    clear -. next idea .-> idea
+
+    hook{{drift hook on every<br/>git commit by Claude}} -.-> impl
+
+    next["/whats-next<br/>ask at any point"]
+
+    classDef req fill:#fde68a,stroke:#b45309,color:#000
+    class spec,tickets,impl req
+```
+
+Walking through it:
+
+1. **Set up.** Run `/setup-matt-pocock-skills` once per repo. In a repo that already has code, run `/conform` next (see [Conforming an existing repo](#conforming-an-existing-repo)). A new repo goes straight to its first idea.
+2. **Shape the idea.** A scoped idea goes through `/grill-with-docs`. A big, foggy effort goes through `/wayfinder` first, which charts a map and then joins the flow at `/to-spec`.
+3. **Write the Spec and tickets.** `/to-spec` writes the Spec and the new requirements as *proposed*. `/to-tickets` splits it into tickets; each ticket's first criterion is the requirements-first step.
+4. **Implement.** `/implement` works a ticket: requirement, then tests, then code. Bugs and backlog issues skip the Spec: `/diagnosing-bugs` and `/triage` lead to `/implement` with the requirement written straight in as *approved*.
+5. **Review and ship.** `/code-review` checks the range, then `/pr` or a merge lands it.
+6. **Close out.** `/retro`, then `/clear` for a fresh context and the next idea.
+
+Which skills you type yourself: `/setup-matt-pocock-skills`, `/conform`, `/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/wayfinder`, `/triage`, `/retro` and `/clear` are user-only, so Claude can't start them and will tell you to type them. Claude can run `/diagnosing-bugs`, `/code-review`, `/prototype` and `/pr` itself. `/whats-next` can be started by either of you.
+
+## The requirements-first step
+
+**Requirements** describe what each part of the system does *now*, one Area at a time, in `docs/requirements/<area>.md`. The README in that folder holds the area table and the file format. A **Spec** is different: it is the plan for one change, and lives in `.scratch/` or your tracker. A Spec says what to change; Requirements say what is true.
+
+One requirement:
+
+```markdown
+### req-aut-003: Lock after repeated failures
+
+When a user fails sign-in 5 times within 15 minutes, the system shall lock the account for 30 minutes.
+
+- Status: implemented
+- Rationale: Slows password guessing without permanent lockouts that need support.
+- Verification: test: tests/auth.test.ts "req-aut-003 locks after 5 failures"
+- Source: .scratch/login-hardening/spec.md
+- Legacy ID: AUTH-12
+```
+
+### Status lifecycle
+
+| Status | Set by |
+|---|---|
+| *proposed* | `/to-spec`, when it writes the Spec. The pass criterion is `TBD`. Also what `/conform` leaves a requirement at when its rationale is unknown. |
+| *approved* | `/implement`, as the ticket's first criterion says (`Requirements first: req-aut-003 (add: proposed → approved)`). Bug fixes with no Spec write the requirement straight in as *approved*. |
+| *implemented* | `/implement`, in the same commit that lands the code, with the pass criterion filled in. |
+| *retired* | `/implement`, in the commit that removes the code and the tests carrying the requirement's ID. |
+
+Whether a requirement is verified is never stored. It is found by checking its pass criterion.
+
+### The rules live in `CLAUDE.md`
+
+There is no requirements skill. `/conform` installs a section into your `CLAUDE.md` (between `stoops-skills:requirements` markers), and `/to-spec`, `/to-tickets` and `/implement` follow it because they read that file. `/conform` also adds a `## Requirements` section to `CODING_STANDARDS.md` for `/code-review`. Don't edit the marked text; `/conform` replaces it whole on every run.
+
 ### The drift check
 
 The plugin ships a `PreToolUse` hook that checks each `git commit` Claude runs. A commit that stages a source file must also change a Requirements area file (any `docs/requirements/*.md` other than `README.md`). If observable behaviour doesn't change, the commit message can end with the trailer `Requirements: unchanged — <reason>` instead.
@@ -47,19 +146,65 @@ The plugin ships a `PreToolUse` hook that checks each `git commit` Claude runs. 
 - It needs **Claude Code v2.1.295 or later**, for `onFailure: "block"`. With that setting, a hook that crashes or times out blocks the commit instead of letting it through.
 - It runs in bash using the perl that ships with Git Bash. It doesn't need node, python or jq.
 
-### Developing the plugin
+### What `/code-review` checks
 
-Load the plugin straight from a checkout, next to mattpocock-skills:
+The `## Requirements` section of `CODING_STANDARDS.md` tells `/code-review` to:
 
-```
-claude --plugin-dir /path/to/mattpocock-skills --plugin-dir /path/to/stoops-skills
-```
+- read every commit message in the range, and read the diff of each commit with a `Requirements: unchanged` trailer, flagging it if the diff changes described behaviour or adds behaviour no requirement covers;
+- check that each behaviour-changing commit added, changed or retired the matching requirement, in the right area file;
+- flag status problems: code landing for a *proposed* requirement, a requirement *approved* in the range but not *implemented* by its end, an *implemented* `test` requirement with no test whose name contains its ID, and an *implemented* requirement whose pass criterion is still `TBD`;
+- flag requirement quality in each touched area file: no "shall", several behaviours in one statement, missing or restated rationale, contradictions, duplicates and unspecified failure behaviour.
 
-If mattpocock-skills is already installed and enabled, `claude --plugin-dir /path/to/stoops-skills` is enough.
+## Conforming an existing repo
 
-Run the drift check's tests with Git Bash (they need only bash, perl and git). A full run takes a few minutes on Windows. Pass some text to run only the cases whose names contain it:
+1. **Run `/setup-matt-pocock-skills`.** You start it; Claude can't. `/conform` stops with that instruction if Matt's setup hasn't run.
+2. **Run `/conform` and approve the Areas.** It proposes Areas, `.drift-ignore` patterns and Legacy ID patterns, and you edit them until you approve. It then installs the conventions in one commit, which switches the drift check on. Until you review an Area, the drift check ignores its files.
+3. **Review each Area.** `/conform` drafts that Area's requirements from the code, shows them with the conflicts, stale docs and suspected bugs it found, and commits them once you approve. One Area per commit; you can stop and carry on in a later session.
+4. **Re-run `/conform`** to resume the next pending Area, or to upgrade the installed conventions when the plugin's format version has moved on. If nothing has changed it says so and does nothing.
 
-```
-bash tests/drift-check.test.sh
-bash tests/drift-check.test.sh drift-ignore
-```
+Along the way:
+
+- **Code wins.** A requirement states what the code does now. Where docs or tests disagree, the requirement follows the code.
+- **Conflicts become issues.** Suspected bugs are filed as `needs-triage` issues, and each Area's untested requirements go into one verification-gaps issue.
+- **Existing tests keep their names.** `/conform` never renames a test or adds an ID to one; it records the test's name as it is.
+- **Old IDs become Legacy IDs.** Tokens such as `AUTH-12` that you confirm as requirement IDs are carried on the matching requirement as `Legacy ID`.
+
+## Not sure what's next?
+
+`/whats-next` reads the repo and the conversation, and recommends exactly one next step, naming whether you or Claude starts it. It changes nothing. Some common answers (it walks 20 rules top to bottom and the first match wins; if the repo and the conversation disagree it warns first):
+
+| When | It recommends |
+|---|---|
+| Matt's setup hasn't run | `/setup-matt-pocock-skills` |
+| An existing repo isn't conformed | `/conform` |
+| You're describing something broken | `/diagnosing-bugs` |
+| A branch is ahead of `main` and hasn't been reviewed | `/code-review main` |
+| It's been reviewed | `/pr`, or merge to main when there's no remote |
+| A build just finished | `/retro`, then `/clear` |
+| A grilling just finished | `/to-spec` |
+| A Spec has no tickets | `/to-tickets` |
+| Tickets are ready | `/clear`, then `/implement` the first one |
+| A big, foggy effort | `/wayfinder` |
+| A scoped idea | `/grill-with-docs` |
+| Nothing in flight | `/ask-matt` |
+
+It forgets the conversation after `/clear`. The repo's state survives, but facts like "I just reviewed this branch" don't, so a branch ahead of `main` gets `/code-review` again.
+
+## Matt's other skills
+
+These aren't in the diagram. Each is documented in [Matt's repo](https://github.com/mattpocock/skills).
+
+- `/ask-matt`: asks which skill or flow fits your situation.
+- `/implement-spec`: implements the result of `/to-spec` and `/to-tickets` in code.
+- `/prototype`: builds a throwaway prototype to answer a design question.
+- `/tdd`: test-driven development, red-green-refactor.
+- `/research`: investigates a question against primary sources and saves the findings.
+- `/domain-modeling`: builds and sharpens `GLOSSARY.md` and ADRs.
+- `/codebase-design`: shared vocabulary for designing deep modules.
+- `/improve-codebase-architecture`: scans a codebase for deepening opportunities and reports them.
+- `/grilling`, `/grill-me`: relentless interviews that sharpen a plan or design.
+- `/handoff`: compacts the conversation into a handoff document for another agent.
+- `/teach`: teaches you a new skill or concept within the workspace.
+- `/wizard`: a guided script for steps only a human can do.
+- `/writing-for-agents`: how to write skills and `CLAUDE.md`.
+
