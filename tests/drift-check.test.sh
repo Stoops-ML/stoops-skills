@@ -6,8 +6,8 @@
 # directory, and asserts allow or deny plus the deny message.
 #
 # Runs under Git Bash (or any bash) with only bash, perl and git. A full run
-# takes a few minutes on Windows; pass text to run only the cases whose names
-# contain it:
+# takes over ten minutes on Windows (run it in the background); pass text to
+# run only the cases whose names contain it:
 #   bash tests/drift-check.test.sh
 #   bash tests/drift-check.test.sh drift-ignore
 #
@@ -150,6 +150,9 @@ assert_deny() {
 deny_1() {
   echo "Drift check: this commit changes source files ($1) but no Requirements area file in docs/requirements/. Update the affected requirement in this same commit, or, if observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged — <reason>\"."
 }
+DENY_UNSEEABLE='Drift check can'\''t see what this commit will include. Stage files with git add in a separate command, then run git commit -m "…" with no paths and no -a.'
+DENY_NO_MESSAGE='Drift check needs the commit message up front. Pass it with -m or -F (or -C / --no-edit).'
+DENY_TRAILER='The Requirements trailer must be in the message'\''s final trailer block and give a reason of at least three words: "Requirements: unchanged — <reason>".'
 
 # Write docs/requirements/.drift-ignore with the lines given, and commit it.
 drift_ignore() {
@@ -228,6 +231,372 @@ Requirements: unchanged — pure rename, no behaviour'"
     cd "$WORK" || exit 1
     run_hook "$TOOL" "git -C '$REPO_DIR' commit -m \"Add app\""
     assert_deny "$(deny_1 'src/app.ts')"
+    case_end
+  fi
+
+  # --- commits the hook can't fully see ---
+
+  for COMMAND in 'git add src/app.ts && git commit -m "Add app"' 'git add . ; git commit -m "Add app"' \
+    'git commit -a -m "Add app"' 'git commit -am "Add app"' 'git commit --all -m "Add app"' \
+    'git commit -m "Add app" src/app.ts' 'git commit -m "Add app" -- src/app.ts' \
+    'git commit --pathspec-from-file=paths.txt -m "Add app"'; do
+    if case_start "$TOOL: unseeable: \`$COMMAND\` is denied with message 2"; then
+      adopt
+      stage src/app.ts
+      run_hook "$TOOL" "$COMMAND"
+      assert_deny "$DENY_UNSEEABLE"
+      case_end
+    fi
+  done
+
+  if [ "$TOOL" = Bash ]; then
+    WRAPPED=('if true; then git commit -m "Add app"; fi' '{ git commit -m "Add app"; }' '(git commit -m "Add app")')
+    STAGE_THEN_COMMIT='git add src/app.ts && if true; then git commit -m "Add app"; fi'
+  else
+    WRAPPED=('if ($?) { git commit -m "Add app" }' 'if (Test-Path x) { echo hi } else { git commit -m "Add app" }' '& git commit -m "Add app"')
+    STAGE_THEN_COMMIT='git add src/app.ts; if ($?) { git commit -m "Add app" }'
+  fi
+  for COMMAND in "${WRAPPED[@]}"; do
+    if case_start "$TOOL: wrapped: a commit inside \`$COMMAND\` is still checked"; then
+      adopt
+      stage src/app.ts
+      run_hook "$TOOL" "$COMMAND"
+      assert_deny "$(deny_1 'src/app.ts')"
+      case_end
+    fi
+  done
+
+  for COMMAND in "$STAGE_THEN_COMMIT" \
+    'git stash push -- docs/requirements/auth.md; git commit -m "Add app"' \
+    'GIT_INDEX_FILE=other.index git commit -m "Add app"' \
+    'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour"; git commit -m "Add app"' \
+    'git commit --amen --no-edit' 'git commit --pathspec-from=paths.txt -m "Add app"' 'git commit -p -m "Add app"'; do
+    if case_start "$TOOL: unseeable: \`$COMMAND\` is denied with message 2"; then
+      adopt
+      stage src/app.ts
+      run_hook "$TOOL" "$COMMAND"
+      assert_deny "$DENY_UNSEEABLE"
+      case_end
+    fi
+  done
+
+  if case_start "$TOOL: unseeable: option values aren't taken for paths"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit --author "A U Thor <a@example.com>" --date now --cleanup strip -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour"'
+    assert_allow
+    case_end
+  fi
+
+  # --- where the message comes from ---
+
+  for COMMAND in 'git commit' 'git commit -v' 'git commit -c HEAD'; do
+    if case_start "$TOOL: message: \`$COMMAND\` is denied with message 3"; then
+      adopt
+      stage tests/a.py
+      run_hook "$TOOL" "$COMMAND"
+      assert_deny "$DENY_NO_MESSAGE"
+      case_end
+    fi
+  done
+
+  if case_start "$TOOL: message: -F reads the message from that file"; then
+    adopt
+    stage src/app.ts
+    printf 'Rename helper\n\nRequirements: unchanged — pure rename, no behaviour\n' > msg.txt
+    run_hook "$TOOL" 'git commit -F msg.txt'
+    assert_allow
+    printf 'Rename helper\n' > msg.txt
+    run_hook "$TOOL" 'git commit --file=msg.txt'
+    assert_deny "$(deny_1 'src/app.ts')"
+    case_end
+  fi
+
+  if case_start "$TOOL: message: -F with CRLF line endings reads the same"; then
+    adopt
+    stage src/app.ts
+    printf 'Rename helper\r\n\r\nRequirements: unchanged — pure rename, no behaviour\r\n' > msg.txt
+    run_hook "$TOOL" 'git commit -F msg.txt'
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: message: -F - (stdin) is denied with message 3"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -F -'
+    assert_deny "$DENY_NO_MESSAGE"
+    case_end
+  fi
+
+  if case_start "$TOOL: message: -C reads that commit's message"; then
+    adopt
+    git commit -q --allow-empty -m 'Earlier' -m 'Requirements: unchanged — pure rename, no behaviour'
+    git commit -q --allow-empty -m 'Latest'
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -C HEAD~1'
+    assert_allow
+    run_hook "$TOOL" 'git commit -C HEAD'
+    assert_deny "$(deny_1 'src/app.ts')"
+    case_end
+  fi
+
+  if case_start "$TOOL: message: --no-edit counts as having the message"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit --no-edit'
+    assert_deny "$(deny_1 'src/app.ts')"
+    case_end
+  fi
+
+  if case_start "$TOOL: message: --trailer adds to the message"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "Rename helper" --trailer "Requirements: unchanged — pure rename, no behaviour"'
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: message: the tool's own multi-line form is read"; then
+    adopt
+    stage src/app.ts
+    if [ "$TOOL" = Bash ]; then
+      run_hook "$TOOL" 'git commit -m "$(cat <<'\''EOF'\''
+Rename helper
+
+Says "why" with quotes and $dollars.
+
+Requirements: unchanged — pure rename, no behaviour
+Co-Authored-By: Someone <someone@example.com>
+EOF
+)"'
+    else
+      run_hook "$TOOL" "git commit -m @'
+Rename helper
+
+Says \"why\" with quotes and \$dollars.
+
+Requirements: unchanged — pure rename, no behaviour
+Co-Authored-By: Someone <someone@example.com>
+'@"
+    fi
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: message: the multi-line form with the trailer outside the final block is denied"; then
+    adopt
+    stage src/app.ts
+    if [ "$TOOL" = Bash ]; then
+      run_hook "$TOOL" 'git commit -m "$(cat <<'\''EOF'\''
+Add app
+
+Requirements: unchanged — pure rename, no behaviour
+
+Co-Authored-By: Someone <someone@example.com>
+EOF
+)" && git log -1'
+    else
+      run_hook "$TOOL" "git commit -m @'
+Add app
+
+Requirements: unchanged — pure rename, no behaviour
+
+Co-Authored-By: Someone <someone@example.com>
+'@; git log -1"
+    fi
+    assert_deny "$DENY_TRAILER"
+    case_end
+  fi
+
+  if case_start "$TOOL: message: a variable the shell would expand is denied with message 3"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — $a $b $c"'
+    assert_deny "$DENY_NO_MESSAGE"
+    case_end
+  fi
+
+  if case_start "$TOOL: message: a -C value can't smuggle in an option"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -C --output=written.txt'
+    if [ "$HOOK_STATUS" -eq 0 ]; then fail "expected the hook to fail on a bad -C value"; fi
+    if [ -e written.txt ]; then fail "the -C value ran as an option"; fi
+    case_end
+  fi
+
+  if case_start "$TOOL: message: --trailer joins an existing final trailer block"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour" --trailer "Co-Authored-By: Someone <s@example.com>"'
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: message: a 'Requirements:' line that isn't the trailer gets message 1"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "Fix" -m "Requirements: none of the above apply here"'
+    assert_deny "$(deny_1 'src/app.ts')"
+    case_end
+  fi
+
+  if [ "$TOOL" = Bash ]; then
+    if case_start "$TOOL: message: an unquoted heredoc with nothing to expand is read"; then
+      adopt
+      stage src/app.ts
+      run_hook "$TOOL" 'git commit -m "$(cat <<EOF
+Rename helper
+
+Says "why".
+
+Requirements: unchanged — pure rename, no behaviour
+EOF
+)"'
+      assert_allow
+      run_hook "$TOOL" 'git commit -m "$(cat <<EOF
+Rename helper in $dir
+
+Requirements: unchanged — pure rename, no behaviour
+EOF
+)"'
+      assert_deny "$DENY_NO_MESSAGE"
+      case_end
+    fi
+
+    if case_start "$TOOL: message: a heredoc with CRLF line endings is read"; then
+      adopt
+      stage src/app.ts
+      run_hook "$TOOL" $'git commit -m "$(cat <<\'EOF\'\r\nRename helper\r\n\r\nRequirements: unchanged \xe2\x80\x94 pure rename, no behaviour\r\nEOF\r\n)"'
+      assert_allow
+      case_end
+    fi
+  else
+    if case_start "$TOOL: message: PowerShell quoting: '' and backtick escapes"; then
+      adopt
+      stage src/app.ts
+      run_hook "$TOOL" "git commit -m 'Rename helper' -m 'Requirements: unchanged — it''s a pure rename'"
+      assert_allow
+      run_hook "$TOOL" 'git commit -m "Rename helper`n`nRequirements: unchanged — pure rename, no behaviour"'
+      assert_allow
+      case_end
+    fi
+  fi
+
+  # --- amend ---
+
+  if case_start "$TOOL: amend: checks HEAD~1..index, not just what's newly staged"; then
+    adopt
+    stage src/app.ts
+    git commit -q -m 'Add app'
+    run_hook "$TOOL" 'git commit --amend --no-edit'
+    assert_deny "$(deny_1 'src/app.ts')"
+    case_end
+  fi
+
+  if case_start "$TOOL: amend: without a new message, HEAD's message is used"; then
+    adopt
+    stage src/app.ts
+    git commit -q -m 'Rename helper' -m 'Requirements: unchanged — pure rename, no behaviour'
+    stage src/util.ts
+    run_hook "$TOOL" 'git commit --amend --no-edit'
+    assert_allow
+    run_hook "$TOOL" 'git commit --amend'
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: amend: a new message replaces HEAD's"; then
+    adopt
+    stage src/app.ts
+    git commit -q -m 'Rename helper' -m 'Requirements: unchanged — pure rename, no behaviour'
+    run_hook "$TOOL" 'git commit --amend -m "Rename helper"'
+    assert_deny "$(deny_1 'src/app.ts')"
+    case_end
+  fi
+
+  if case_start "$TOOL: amend: an area file in HEAD counts"; then
+    adopt
+    stage src/app.ts docs/requirements/auth.md
+    git commit -q -m 'Add login'
+    stage src/util.ts
+    run_hook "$TOOL" 'git commit --amend --no-edit'
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: amend: the root commit is checked against the empty tree"; then
+    git checkout -q --orphan fresh
+    git rm -q -r --cached .
+    mkdir -p docs/requirements
+    echo '# Requirements' > docs/requirements/README.md
+    stage src/app.ts docs/requirements/README.md
+    git commit -q -m 'Start'
+    run_hook "$TOOL" 'git commit --amend --no-edit'
+    assert_deny "$(deny_1 'src/app.ts')"
+    case_end
+  fi
+
+  # --- trailer ---
+
+  if case_start "$TOOL: trailer: other trailers after it in the final block still count"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour
+Co-Authored-By: Someone <someone@example.com>"'
+    assert_allow
+    case_end
+  fi
+
+  for DASH in '-' '--'; do
+    if case_start "$TOOL: trailer: \`$DASH\` is accepted in place of the em dash"; then
+      adopt
+      stage src/app.ts
+      run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"Requirements: unchanged $DASH pure rename, no behaviour\""
+      assert_allow
+      case_end
+    fi
+  done
+
+  if case_start "$TOOL: trailer: a mention earlier in the body is denied with message 4"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour" -m "More notes here." -m "Co-Authored-By: Someone <someone@example.com>"'
+    assert_deny "$DENY_TRAILER"
+    case_end
+  fi
+
+  if case_start "$TOOL: trailer: one in a final paragraph that also holds prose is denied with message 4"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "Rename helper" -m "Some closing prose.
+Requirements: unchanged — pure rename, no behaviour"'
+    assert_deny "$DENY_TRAILER"
+    case_end
+  fi
+
+  if case_start "$TOOL: trailer: as the subject line alone it is not a trailer block, message 4"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "Requirements: unchanged — pure rename, no behaviour"'
+    assert_deny "$DENY_TRAILER"
+    case_end
+  fi
+
+  if case_start "$TOOL: trailer: a reason under three words is denied with message 4"; then
+    adopt
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename"'
+    assert_deny "$DENY_TRAILER"
+    case_end
+  fi
+
+  if case_start "$TOOL: trailer: an area file makes a bad trailer irrelevant"; then
+    adopt
+    stage src/app.ts docs/requirements/auth.md
+    run_hook "$TOOL" 'git commit -m "Add login" -m "Requirements: unchanged — no"'
+    assert_allow
     case_end
   fi
 

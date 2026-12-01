@@ -3,9 +3,11 @@
 #
 # A `git commit` by Claude that stages a source file must also change a
 # Requirements area file (docs/requirements/*.md other than README.md), or its
-# message must end with the trailer "Requirements: unchanged — <reason>".
+# message's final trailer block must hold "Requirements: unchanged — <reason>".
 # Files that can't change behaviour (tests, lockfiles, docs, plumbing, and the
 # repo's own docs/requirements/.drift-ignore patterns) don't count as source.
+# Commits the hook can't fully see (-a, paths, staging in the same command, or
+# a message only an editor would supply) are denied with the fix.
 #
 # Active only in repos that have docs/requirements/README.md. Everything else
 # passes silently: non-commit commands, other git subcommands, other repos.
@@ -19,7 +21,12 @@ set -euo pipefail
 # Reads the PreToolUse JSON on stdin and finds the first `git … commit` in
 # tool_input.command, tokenizing it with bash or PowerShell quoting rules.
 # Prints NUL-terminated key/value pairs: "cwd" once, then for a commit "commit"
-# once, "dir" per `git -C <dir>`, and "arg" per argument after `commit`.
+# once, "dir" per `git -C <dir>`, and what the commit's arguments say:
+# "message" per -m, "file" per -F, "reuse" per -C, "trailer" per --trailer,
+# "amend", "no_edit", "unreadable" when a message value holds a shell
+# expansion, and "unseeable" when the staged files aren't the whole story (-a,
+# paths, an unknown option, another git command before the commit or a second
+# commit after it, or a redirected index).
 PARSE_INPUT=$(cat <<'PERL'
 use strict;
 use warnings;
@@ -38,17 +45,66 @@ sub out { print encode('UTF-8', "$_[0]\0$_[1]\0") }
 out('cwd', $in->{cwd} // '.');
 exit 0 unless defined $command && !ref $command;
 
-# Split into segments (lists of words) at && || ; | & and newlines.
+# Split into segments at && || ; | & ( ) { } and newlines. Each segment is a
+# list of words; a word is [text, expands], where expands means the shell would
+# substitute a variable or command into it, so its text isn't what git gets.
 my @segments = ([]);
-my ($word, $in_word) = ('', 0);
+my ($word, $in_word, $expands, $nesting) = ('', 0, 0, 0);
 my $end_word = sub {
-  push @{ $segments[-1] }, $word if $in_word;
-  ($word, $in_word) = ('', 0);
+  push @{ $segments[-1] }, [$word, $expands] if $in_word;
+  ($word, $in_word, $expands, $nesting) = ('', 0, 0, 0);
 };
+my %ps_escapes = (n => "\n", t => "\t", r => "\r", 0 => "\0");
+
+# Whether the shell would expand a `$` at position $_[0] of $_[1].
+sub expansion_at {
+  my ($at, $text) = @_;
+  my $next = substr $text, $at + 1, 1;
+  return $powershell ? $next =~ /[A-Za-z0-9_{(?\$^:]/ : $next =~ /[A-Za-z0-9_{(?!@#*\$-]/;
+}
+
+# The multi-line message forms the tools use, matched at position $_[0]; on a
+# match, returns the message, the length matched and whether it expands. Bash:
+# a heredoc in a command substitution, "$(cat <<'EOF' … EOF )", whose body is
+# literal when the delimiter is quoted. PowerShell: a here-string, @' … '@
+# (literal) or @" … "@ (backtick escapes and variables).
+sub multiline_message {
+  my ($at) = @_;
+  my $rest = substr $command, $at;
+  if (!$powershell && $rest =~ /^\$\(\s*cat\s+<<(-?)\s*(['"]?)(\w+)\2[ \t]*\r?\n(.*?)\r?\n\t*\3[ \t]*\r?\n\s*\)/s) {
+    my ($strip, $quoted, $body, $length) = ($1, $2, $4, $+[0]);
+    $body =~ s/^\t+//mg if $strip;
+    my $expands = !$quoted && ($body =~ /[`\\]/ || grep { expansion_at($_, $body) } indexes($body));
+    return ($body, $length, $expands);
+  }
+  if ($powershell && $rest =~ /^@(['"])[ \t]*\r?\n(.*?)\r?\n\1@/s) {
+    my ($quote, $body, $length) = ($1, $2, $+[0]);
+    my $expands = 0;
+    if ($quote eq '"') {
+      $expands = grep { expansion_at($_, $body) } indexes($body);
+      $body =~ s/`(.)/$ps_escapes{$1} \/\/ $1/ge;
+    }
+    return ($body, $length, $expands);
+  }
+  return;
+}
+
+# Positions of every `$` in $_[0].
+sub indexes {
+  my ($text) = @_;
+  my @at;
+  push @at, $-[0] while $text =~ /\$/g;
+  return @at;
+}
+
 my @c = split //, $command;
 for (my $i = 0; $i < @c; $i++) {
   my $ch = $c[$i];
-  if ($ch eq "'") {
+  if ($powershell && $ch eq '@' and my ($body, $length, $body_expands) = multiline_message($i)) {
+    ($word, $in_word) = ($word . $body, 1);
+    $expands ||= $body_expands;
+    $i += $length - 1;
+  } elsif ($ch eq "'") {
     $in_word = 1;
     while (++$i < @c) {
       if ($c[$i] eq "'") {
@@ -63,6 +119,13 @@ for (my $i = 0; $i < @c; $i++) {
       my $d = $c[$i];
       last if $d eq '"' && !($powershell && $i + 1 < @c && $c[$i + 1] eq '"');
       if ($d eq '"') { $word .= '"'; $i++; next }
+      if (!$powershell && $d eq '$' and my ($body, $length, $body_expands) = multiline_message($i)) {
+        $word .= $body;
+        $expands ||= $body_expands;
+        $i += $length - 1;
+        next;
+      }
+      $expands = 1 if ($d eq '$' && expansion_at($i, $command)) || (!$powershell && $d eq '`');
       if (!$powershell && $d eq '\\' && $i + 1 < @c && $c[$i + 1] =~ /[\\"\$`\n]/) {
         $i++;
         $word .= $c[$i] unless $c[$i] eq "\n";
@@ -70,8 +133,7 @@ for (my $i = 0; $i < @c; $i++) {
       }
       if ($powershell && $d eq '`' && $i + 1 < @c) {
         $i++;
-        my %esc = (n => "\n", t => "\t", r => "\r", 0 => "\0");
-        $word .= $esc{ $c[$i] } // $c[$i];
+        $word .= $ps_escapes{ $c[$i] } // $c[$i];
         next;
       }
       $word .= $d;
@@ -80,7 +142,12 @@ for (my $i = 0; $i < @c; $i++) {
     $in_word = 1;
     $i++;
     $word .= $c[$i] if $i < @c && $c[$i] ne "\n";
-  } elsif ($ch =~ /[;&|\n]/) {
+  } elsif ($ch =~ /[({]/ && $word =~ /[\$\@]$/ || $nesting && $ch =~ /[(){}]/) {
+    # ${var}, $(cmd), HEAD@{1}: part of the word, not a separator.
+    $nesting += $ch =~ /[({]/ ? 1 : -1;
+    $expands = 1 if $word =~ /\$$/ && $ch =~ /[({]/;
+    $word .= $ch;
+  } elsif ($ch =~ /[;&|\n(){}]/) {
     $end_word->();
     $i++ if $i + 1 < @c && $c[$i + 1] eq $ch && $ch =~ /[&|]/;
     push @segments, [];
@@ -88,39 +155,147 @@ for (my $i = 0; $i < @c; $i++) {
     $end_word->();
   } else {
     $in_word = 1;
+    $expands = 1 if ($ch eq '$' && expansion_at($i, $command)) || (!$powershell && $ch eq '`');
     $word .= $ch;
   }
 }
 $end_word->();
 
+# git commit's options, by full name (git also accepts abbreviations; the hook
+# doesn't, so an abbreviation counts as unknown). Each maps to what it means
+# for the check: a key to emit with its value, "unseeable", or "" (no effect).
+# Unknown options are unseeable: the hook can't tell what they'd change.
+my %long_value = (message => 'message', file => 'file', 'reuse-message' => 'reuse',
+  trailer => 'trailer', 'pathspec-from-file' => 'unseeable', 'reedit-message' => '',
+  fixup => '', squash => '', author => '', date => '', template => '', cleanup => '');
+my %long_flag = (all => 'unseeable', include => 'unseeable', only => 'unseeable',
+  interactive => 'unseeable', patch => 'unseeable', amend => 'amend', 'no-edit' => 'no_edit',
+  map { $_ => '' } qw(edit signoff no-signoff verify no-verify allow-empty
+    allow-empty-message quiet verbose dry-run status no-status short branch
+    porcelain long null reset-author no-post-rewrite gpg-sign no-gpg-sign
+    untracked-files pathspec-file-nul));
+my %short_value = (m => 'message', F => 'file', C => 'reuse', c => '', t => '');
+my %short_flag = (a => 'unseeable', i => 'unseeable', o => 'unseeable', p => 'unseeable',
+  map { $_ => '' } qw(e s n q v z h));
+
+# Emits what one option means. A value the shell would expand can't be read.
+sub commit_option {
+  my ($meaning, $value) = @_;
+  return if $meaning eq '';
+  return out('unseeable', '') if $meaning eq 'unseeable';
+  return out('unreadable', '') if $value && $value->[1];
+  out($meaning, $value ? $value->[0] : '');
+}
+
+# Emits what the commit's arguments mean for the check.
+sub parse_commit_args {
+  my @w = @_;
+  while (@w) {
+    my $arg = shift(@w)->[0];
+    if ($arg eq '--') { out('unseeable', '') if @w; last }
+    if ($arg =~ /^--([^=]+)(?:=(.*))?$/s) {
+      my ($name, $attached) = ($1, $2);
+      if (exists $long_value{$name}) {
+        commit_option($long_value{$name}, defined $attached ? [$attached, 0] : shift @w);
+      } elsif (exists $long_flag{$name}) {
+        commit_option($long_flag{$name});
+      } else {
+        out('unseeable', '');
+      }
+    } elsif ($arg =~ /^-(.+)$/s) {
+      my @flags = split //, $1;   # a cluster such as -am "msg"
+      while (defined(my $flag = shift @flags)) {
+        if (exists $short_value{$flag}) {
+          commit_option($short_value{$flag}, @flags ? [join('', @flags), 0] : shift @w);
+          last;
+        }
+        last if $flag eq 'S' || $flag eq 'u';   # optional value, attached only
+        exists $short_flag{$flag} ? commit_option($short_flag{$flag}) : out('unseeable', '');
+      }
+    } else {
+      out('unseeable', '');   # a pathspec
+    }
+  }
+}
+
+# Words that can come before a command without being it: shell keywords, and
+# what's left of a PowerShell block once ( ) { } have split the segments.
+my %leading = map { $_ => 1 } qw(if then else elif do while until time ! fi done);
+
+# git subcommands that leave the index alone. Any other git command in the same
+# tool call, before the commit, may change what the commit includes.
+my %read_only = map { $_ => 1 } qw(status diff log show rev-parse ls-files
+  branch fetch remote config describe blame grep shortlog cat-file help
+  version reflog);
+
+my ($found, $changed_earlier) = (0, 0);
 for my $seg (@segments) {
   my @w = @$seg;
-  shift @w while @w && $w[0] =~ /^[A-Za-z_][A-Za-z0-9_]*=/;   # VAR=value prefixes
-  next unless @w && $w[0] =~ m{(?:^|[/\\])git(?:\.exe)?$}i;
+  shift @w while @w && $leading{ $w[0][0] };
+  my $redirected = 0;   # GIT_INDEX_FILE=…, GIT_DIR=… and the like
+  while (@w && $w[0][0] =~ /^([A-Za-z_][A-Za-z0-9_]*)=/) {
+    $redirected = 1 if $1 =~ /^GIT_(?:INDEX_FILE|DIR|WORK_TREE|COMMON_DIR|OBJECT_DIRECTORY)$/;
+    shift @w;
+  }
+  next unless @w && $w[0][0] =~ m{(?:^|[/\\])git(?:\.exe)?$}i;
   shift @w;
   my @dirs;
-  while (@w && $w[0] =~ /^-/) {
-    my $opt = shift @w;
-    if ($opt eq '-C') { push @dirs, shift(@w) // '' }
-    elsif ($opt =~ /^(?:-c|--git-dir|--work-tree|--namespace|--config-env)$/) { shift @w }
+  while (@w && $w[0][0] =~ /^-/) {
+    my $opt = shift(@w)->[0];
+    if ($opt eq '-C') { push @dirs, (shift(@w) // [''])->[0] }
+    elsif ($opt =~ /^--(?:git-dir|work-tree|index-file)(=?)/) { $redirected = 1; shift @w unless $1 }
+    elsif ($opt =~ /^(?:-c|--namespace|--config-env)$/) { shift @w }
   }
-  next unless @w && $w[0] eq 'commit';
-  shift @w;
+  next unless @w;
+  my $subcommand = shift(@w)->[0];
+  if ($found) {
+    out('unseeable', '') if $subcommand eq 'commit';   # a second commit goes unchecked
+    next;
+  }
+  if ($subcommand ne 'commit') { $changed_earlier = 1 unless $read_only{$subcommand}; next }
+  $found = 1;
   out('commit', '');
   out('dir', $_) for @dirs;
-  out('arg', $_) for @w;
-  last;
+  out('unseeable', '') if $changed_earlier || $redirected;
+  parse_commit_args(@w);
 }
 PERL
 )
 
-# Reads a commit message on stdin. Exits 0 if its last non-blank line is the
-# "Requirements: unchanged — <reason>" trailer, 1 otherwise.
-HAS_TRAILER=$(cat <<'PERL'
+# Reads a commit message on stdin, adds the --trailer values given as arguments
+# the way git does, and looks for the trailer
+# "Requirements: unchanged — <reason>" (`-` or `--` in place of the em dash).
+# Exits 0 if it sits in the final trailer block with a reason of at least three
+# words, 2 if a "Requirements: unchanged" line appears anywhere else or
+# malformed, and 1 if there's none. The final trailer block is the last
+# paragraph, when it isn't the subject paragraph and every line in it is
+# "Token: value" or a folded continuation of one.
+TRAILER_CHECK=$(cat <<'PERL'
 binmode STDIN;
 my $msg = do { local $/; <STDIN> };
-my @lines = grep { /\S/ } split /\r?\n/, $msg;
-exit(@lines && $lines[-1] =~ /^Requirements:[ \t]*unchanged[ \t]+\xE2\x80\x94[ \t]+\S/ ? 0 : 1);
+my (@paragraphs, $current);
+for (split /\r?\n/, $msg) {
+  if (/^\s*$/) { undef $current; next }
+  push @paragraphs, ($current = []) unless $current;
+  push @$current, $_;
+}
+my $trailer_line = qr/^[A-Za-z0-9-]+[ \t]*:/;
+my $is_block = sub {
+  my @block = @_;
+  @block && $block[0] =~ $trailer_line && !grep { $_ !~ $trailer_line && !/^[ \t]+\S/ } @block;
+};
+my $has_block = @paragraphs >= 2 && $is_block->(@{ $paragraphs[-1] });
+if (@ARGV) {
+  if ($has_block) { push @{ $paragraphs[-1] }, @ARGV }
+  else { push @paragraphs, [@ARGV] }
+  $has_block = @paragraphs >= 2 && $is_block->(@{ $paragraphs[-1] });
+}
+for ($has_block ? @{ $paragraphs[-1] } : ()) {
+  next unless /^Requirements:[ \t]*unchanged[ \t]+(?:\xE2\x80\x94|--?)[ \t]+(.*)$/;
+  my @words = split ' ', $1;
+  exit 0 if @words >= 3;
+}
+exit(grep(/^[ \t]*Requirements[ \t]*:[ \t]*unchanged\b/i, map { @$_ } @paragraphs) ? 2 : 1);
 PERL
 )
 
@@ -147,13 +322,27 @@ deny() {
 cwd=""
 is_commit=0
 dirs=()
-args=()
+messages=()
+files=()
+reuses=()
+trailers=()
+amend=0
+no_edit=0
+unseeable=0
+unreadable=0
 while IFS= read -r -d '' key && IFS= read -r -d '' value; do
   case "$key" in
     cwd) cwd="$value" ;;
     commit) is_commit=1 ;;
     dir) dirs+=("$value") ;;
-    arg) args+=("$value") ;;
+    message) messages+=("$value") ;;
+    file) files+=("$value") ;;
+    reuse) reuses+=("$value") ;;
+    trailer) trailers+=("$value") ;;
+    amend) amend=1 ;;
+    no_edit) no_edit=1 ;;
+    unseeable) unseeable=1 ;;
+    unreadable) unreadable=1 ;;
   esac
 done < <(perl -e "$PARSE_INPUT")
 wait $!   # a parse failure must fail the hook, not read as "no commit"
@@ -173,23 +362,50 @@ done
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 [ -f "$repo_root/docs/requirements/README.md" ] || exit 0
 
-# The commit message, from -m / --message (several are joined as paragraphs).
-message=""
-add_paragraph() {
-  if [ -n "$message" ]; then message+=$'\n\n'; fi
-  message+="$1"
+if [ "$unseeable" -eq 1 ]; then
+  deny "Drift check can't see what this commit will include. Stage files with git add in a separate command, then run git commit -m \"…\" with no paths and no -a."
+fi
+
+deny_no_message() {
+  deny "Drift check needs the commit message up front. Pass it with -m or -F (or -C / --no-edit)."
 }
-for ((i = 0; i < ${#args[@]}; i++)); do
-  arg="${args[$i]}"
-  case "$arg" in
-    -m | --message)
-      i=$((i + 1))
-      add_paragraph "${args[$i]-}"
-      ;;
-    --message=*) add_paragraph "${arg#--message=}" ;;
-    -m*) add_paragraph "${arg#-m}" ;;
-  esac
-done
+[ "$unreadable" -eq 0 ] || deny_no_message
+
+# The commit message, from where git takes it: -m (several are joined as
+# paragraphs), else -F, else -C, else HEAD's when amending. --no-edit alone
+# has no message to read here. Anything else would open an editor, and
+# Claude's Bash tool sets GIT_EDITOR=true, so the hook can't see the message.
+# A file or commit that can't be read fails the hook, blocking the commit.
+message=""
+if [ "${#messages[@]}" -gt 0 ]; then
+  for paragraph in "${messages[@]}"; do
+    if [ -n "$message" ]; then message+=$'\n\n'; fi
+    message+="$paragraph"
+  done
+elif [ "${#files[@]}" -gt 0 ]; then
+  message_file="${files[-1]}"
+  [ "$message_file" != - ] || deny_no_message
+  message="$(cat -- "$(to_posix "$message_file")")"
+elif [ "${#reuses[@]}" -gt 0 ]; then
+  reuse="${reuses[-1]}"
+  case "$reuse" in -*) exit 1 ;; esac   # a revision, never an option
+  message="$(git log -1 --format=%B "$reuse" --)"
+elif [ "$amend" -eq 1 ]; then
+  message="$(git log -1 --format=%B HEAD --)"
+elif [ "$no_edit" -eq 0 ]; then
+  deny_no_message
+fi
+
+# An amend replaces HEAD, so it's checked from HEAD's parent (or, for a root
+# commit, the empty tree) to the index.
+diff_base=()
+if [ "$amend" -eq 1 ]; then
+  if parent="$(git rev-parse -q --verify 'HEAD~1^{commit}')"; then
+    diff_base=("$parent")
+  else
+    diff_base=("$(git hash-object -t tree /dev/null)")
+  fi
+fi
 
 # Sort the staged files into area files and source files.
 area_changed=0
@@ -201,7 +417,7 @@ while IFS= read -r -d '' path; do
     docs/requirements/*.md) area_changed=1 ;;
     *) sources+=("$path") ;;
   esac
-done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z)
+done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z "${diff_base[@]+"${diff_base[@]}"}" --)
 wait $!
 
 [ "$area_changed" -eq 0 ] || exit 0
@@ -273,9 +489,14 @@ for path in "${sources[@]}"; do
 done
 
 [ "${#checked_sources[@]}" -gt 0 ] || exit 0
-if printf '%s' "$message" | perl -e "$HAS_TRAILER"; then
-  exit 0
-fi
+trailer_status=0
+printf '%s' "$message" | perl -e "$TRAILER_CHECK" -- "${trailers[@]+"${trailers[@]}"}" || trailer_status=$?
+case "$trailer_status" in
+  0) exit 0 ;;
+  1) ;;
+  2) deny "The Requirements trailer must be in the message's final trailer block and give a reason of at least three words: \"Requirements: unchanged — <reason>\"." ;;
+  *) exit 1 ;;
+esac
 
 source_summary="${checked_sources[0]}"
 if [ "${#checked_sources[@]}" -ge 2 ]; then source_summary+=", ${checked_sources[1]}"; fi
