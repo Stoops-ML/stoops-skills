@@ -15,5 +15,5 @@ out=$(printf '%s' "$json" | bash "$ROOT/hooks/drift-check.sh") || { echo "hook f
 if [ -z "$out" ]; then
   echo "allow"
 else
-  printf '%s\n' "$out" | perl -MJSON::PP -e 'my $d = decode_json(join "", <STDIN>); print "deny: $d->{hookSpecificOutput}{permissionDecisionReason}\n"'
+  printf '%s\n' "$out" | perl -MJSON::PP -e 'binmode STDOUT, ":utf8"; my $d = decode_json(join "", <STDIN>); print "deny: $d->{hookSpecificOutput}{permissionDecisionReason}\n"'
 fi
