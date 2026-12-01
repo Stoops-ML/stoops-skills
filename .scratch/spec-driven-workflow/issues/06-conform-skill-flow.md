@@ -13,3 +13,4 @@ How does the conform skill take an existing repo onto the spec-driven workflow?
 - How does it find existing IDs to keep as Legacy IDs (tests, docs, commit messages, tracker references)?
 - What does it do when the code and the existing docs or tests disagree about behaviour?
 - What happens when it's run again on a repo that's already partly or fully conformed?
+- How does it install the conventions from "How a ticket carries the requirements-first step" (04): the `## Stoops skills: Requirements` section in `CLAUDE.md`, the format in `docs/requirements/README.md`, and the `## Requirements` section in `CODING_STANDARDS.md` (creating the file if it's missing, merging if one exists)? How does it update them when the plugin's versions change?

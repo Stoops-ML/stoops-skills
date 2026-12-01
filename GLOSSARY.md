@@ -20,6 +20,10 @@ _Avoid_: old ID, external ID
 Where a requirement stands in its lifecycle: proposed, approved, implemented, or retired. A retired requirement stays in place and its Requirement ID is never reused. Whether a requirement is verified is not a status: it is found by checking the requirement's pass criterion, never recorded.
 _Avoid_: state, deleted requirement, verified (as a status)
 
+**Requirements-first step**:
+The part of a ticket that updates the affected requirements before any tests or code are written, recorded as the ticket's first acceptance criterion.
+_Avoid_: spec update, docs step
+
 **Pass criterion**:
 The concrete check that shows a requirement is met: a named test case, or what an inspection, analysis or demonstration must show.
 _Avoid_: acceptance criteria (those belong to a ticket), fit criterion
