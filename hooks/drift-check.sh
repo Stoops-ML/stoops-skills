@@ -4,11 +4,13 @@
 # A `git commit` by Claude that stages a source file must also change a
 # Requirements area file (docs/requirements/*.md other than README.md), or its
 # message must end with the trailer "Requirements: unchanged — <reason>".
+# Files that can't change behaviour (tests, lockfiles, docs, plumbing, and the
+# repo's own docs/requirements/.drift-ignore patterns) don't count as source.
 #
 # Active only in repos that have docs/requirements/README.md. Everything else
 # passes silently: non-commit commands, other git subcommands, other repos.
 #
-# Needs only bash, git and the perl + JSON::PP that ship with Git Bash. Any
+# Needs only bash, git, coreutils and the perl + JSON::PP that ship with Git Bash. Any
 # unexpected failure exits non-zero, and hooks.json sets onFailure: "block", so
 # a broken hook blocks the commit instead of letting drift through.
 
@@ -202,14 +204,81 @@ while IFS= read -r -d '' path; do
 done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z)
 wait $!
 
-[ "${#sources[@]}" -gt 0 ] || exit 0
 [ "$area_changed" -eq 0 ] || exit 0
+[ "${#sources[@]}" -gt 0 ] || exit 0
+
+# Drop exempt files: ones that can't change behaviour.
+DEFAULT_EXEMPT='# Tests
+test/
+tests/
+__tests__/
+*.test.*
+*.spec.*
+*_test.*
+test_*.*
+# Lockfiles
+*.lock
+package-lock.json
+pnpm-lock.yaml
+uv.lock
+Cargo.lock
+go.sum
+# Docs
+*.md
+/docs/**
+/.scratch/**
+# Plumbing
+.gitignore
+.gitattributes
+.editorconfig
+/.github/**
+/.claude/**
+LICENSE*'
+
+# git's own gitignore matcher, in an empty scratch repo so that the checked
+# repo's .gitignore files and exclude settings play no part.
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+git init -q "$scratch"
+
+# Prints, NUL-terminated, the sources that match the gitignore patterns in $1.
+matching_sources() {
+  printf '%s\n' "$1" > "$scratch/.git/info/exclude"
+  local status=0
+  printf '%s\0' "${sources[@]}" |
+    git -C "$scratch" -c core.excludesFile= -c core.ignoreCase=false \
+      check-ignore --no-index --stdin -z || status=$?
+  [ "$status" -le 1 ]   # 1 just means nothing matched
+}
+
+declare -A exempt=()
+add_exempt() {
+  while IFS= read -r -d '' path; do
+    exempt["$path"]=1
+  done < <(matching_sources "$1")
+  wait $!
+}
+add_exempt "$DEFAULT_EXEMPT"
+
+# The repo's own patterns, matched separately so that a negation there can't
+# re-include a default: they add to the defaults, never replace them. Read from
+# HEAD, not the index, so a commit can't exempt its own files.
+if drift_ignore="$(git -C "$repo_root" show HEAD:docs/requirements/.drift-ignore 2>/dev/null)"; then
+  add_exempt "$drift_ignore"
+fi
+
+checked_sources=()
+for path in "${sources[@]}"; do
+  [ -n "${exempt["$path"]+set}" ] || checked_sources+=("$path")
+done
+
+[ "${#checked_sources[@]}" -gt 0 ] || exit 0
 if printf '%s' "$message" | perl -e "$HAS_TRAILER"; then
   exit 0
 fi
 
-source_summary="${sources[0]}"
-if [ "${#sources[@]}" -ge 2 ]; then source_summary+=", ${sources[1]}"; fi
-if [ "${#sources[@]}" -gt 2 ]; then source_summary+=", +$((${#sources[@]} - 2)) more"; fi
+source_summary="${checked_sources[0]}"
+if [ "${#checked_sources[@]}" -ge 2 ]; then source_summary+=", ${checked_sources[1]}"; fi
+if [ "${#checked_sources[@]}" -gt 2 ]; then source_summary+=", +$((${#checked_sources[@]} - 2)) more"; fi
 
 deny "Drift check: this commit changes source files ($source_summary) but no Requirements area file in docs/requirements/. Update the affected requirement in this same commit, or, if observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged — <reason>\"."

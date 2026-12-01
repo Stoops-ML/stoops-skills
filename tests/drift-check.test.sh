@@ -133,6 +133,13 @@ deny_1() {
   echo "Drift check: this commit changes source files ($1) but no Requirements area file in docs/requirements/. Update the affected requirement in this same commit, or, if observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged — <reason>\"."
 }
 
+# Write docs/requirements/.drift-ignore with the lines given, and commit it.
+drift_ignore() {
+  printf '%s\n' "$@" > docs/requirements/.drift-ignore
+  git add docs/requirements/.drift-ignore
+  git commit -q -m 'Add .drift-ignore'
+}
+
 # --- cases -------------------------------------------------------------------
 
 for TOOL in Bash PowerShell; do
@@ -177,7 +184,7 @@ Requirements: unchanged — pure rename, no behaviour'"
   adopt
   stage src/app.ts docs/requirements/README.md
   run_hook "$TOOL" 'git commit -m "Add app"'
-  assert_deny "$(deny_1 'docs/requirements/README.md, src/app.ts')"
+  assert_deny "$(deny_1 'src/app.ts')"
   case_end
 
   for COMMAND in 'git merge feature' 'git rebase main' 'git cherry-pick abc123' 'git revert HEAD' 'git status' 'ls -la' 'echo git commit'; do
@@ -207,6 +214,108 @@ Requirements: unchanged — pure rename, no behaviour'"
   case_end
 
 done
+
+# Each default exempt pattern group: a commit staging only these passes.
+EXEMPT_TESTS=(test/a.py tests/a.py src/__tests__/a.ts src/a.test.ts src/a.spec.js pkg/a_test.go src/test_a.py)
+EXEMPT_LOCKFILES=(Gemfile.lock package-lock.json pnpm-lock.yaml uv.lock Cargo.lock go.sum)
+EXEMPT_DOCS=(README.md src/notes.md docs/guide.html docs/img/a.png .scratch/x/issue.txt)
+EXEMPT_PLUMBING=(.gitignore src/.gitignore .gitattributes .editorconfig .github/workflows/ci.yml .claude/settings.json LICENSE LICENSE-MIT)
+for GROUP in TESTS LOCKFILES DOCS PLUMBING; do
+  declare -n FILES="EXEMPT_$GROUP"
+  case_start "exempt ${GROUP,,}: a commit staging only ${FILES[*]} passes without a trailer"
+  adopt
+  stage "${FILES[@]}"
+  run_hook Bash 'git commit -m "Tidy"'
+  assert_allow
+  case_end
+  unset -n FILES
+done
+
+case_start "exempt files are left out of the deny message"
+adopt
+stage src/app.ts tests/app.test.ts README.md
+run_hook Bash 'git commit -m "Add app"'
+assert_deny "$(deny_1 'src/app.ts')"
+case_end
+
+case_start "anchored defaults only match at the root: src/docs/ and src/.github/ are checked"
+adopt
+stage src/docs/a.ts src/.github/b.ts
+run_hook Bash 'git commit -m "Add app"'
+assert_deny "$(deny_1 'src/.github/b.ts, src/docs/a.ts')"
+case_end
+
+case_start "manifests are not exempt: package.json and pyproject.toml are checked"
+adopt
+stage package.json pyproject.toml
+run_hook Bash 'git commit -m "Bump deps"'
+assert_deny "$(deny_1 'package.json, pyproject.toml')"
+case_end
+
+case_start ".drift-ignore patterns exempt more files"
+adopt
+drift_ignore '# Generated' '' 'src/generated/' '*.pb.go' 'vendor/**'
+stage src/generated/api.ts pkg/api.pb.go vendor/lib/a.js
+run_hook Bash 'git commit -m "Regenerate"'
+assert_allow
+case_end
+
+case_start ".drift-ignore negation re-includes a file its own patterns exempted"
+adopt
+drift_ignore 'vendor/*' '!vendor/patched.js'
+stage vendor/a.js vendor/patched.js
+run_hook Bash 'git commit -m "Patch vendor"'
+assert_deny "$(deny_1 'vendor/patched.js')"
+case_end
+
+case_start ".drift-ignore can't replace the defaults: a negated default stays exempt"
+adopt
+drift_ignore '!tests/' '!*.md' '!*.lock'
+stage tests/a.py src/notes.md Gemfile.lock
+run_hook Bash 'git commit -m "Tidy"'
+assert_allow
+case_end
+
+case_start "a missing .drift-ignore means defaults only"
+adopt
+stage tests/a.py src/generated/api.ts
+run_hook Bash 'git commit -m "Regenerate"'
+assert_deny "$(deny_1 'src/generated/api.ts')"
+case_end
+
+case_start "paths in the conform pending-areas block don't trigger the check"
+adopt
+drift_ignore '# Generated' 'src/generated/' '' '# conform: pending areas' 'src/billing/' 'src/reports/'
+stage src/billing/invoice.ts src/reports/monthly.ts
+run_hook Bash 'git commit -m "Fix invoice"'
+assert_allow
+stage src/auth/login.ts
+run_hook Bash 'git commit -m "Fix invoice and login"'
+assert_deny "$(deny_1 'src/auth/login.ts')"
+case_end
+
+case_start "the deny message names at most two files, then +N more"
+adopt
+stage src/a.ts src/b.ts src/c.ts src/d.ts src/e.ts tests/a.test.ts
+run_hook Bash 'git commit -m "Add app"'
+assert_deny "$(deny_1 'src/a.ts, src/b.ts, +3 more')"
+case_end
+
+case_start "a commit can't exempt its own files: .drift-ignore is read from HEAD"
+adopt
+printf '*\n' > docs/requirements/.drift-ignore
+git add docs/requirements/.drift-ignore
+stage src/app.ts
+run_hook Bash 'git commit -m "Add app"'
+assert_deny "$(deny_1 'src/app.ts')"
+case_end
+
+case_start "exempt patterns match case-sensitively on every OS"
+adopt
+stage Tests/a.py license.ts src/NOTES.MD
+run_hook Bash 'git commit -m "Add handler"'
+assert_deny "$(deny_1 'Tests/a.py, license.ts, +1 more')"
+case_end
 
 case_start "hooks.json registers the hook for Bash|PowerShell and blocks on failure"
 HOOK_ENTRY="$(perl -MJSON::PP -e '
