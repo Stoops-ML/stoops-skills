@@ -54,8 +54,7 @@ First match wins.
 Notes:
 
 - **Started by.** A skill with `disable-model-invocation` can't be started by Claude: for those, say the user must type it. The column is the default; a skill that appears in the session's skill list for the Skill tool can be started by Claude, and one that doesn't can't. `/clear` and merging are the user's or Claude's by what they are: `/clear` is the user's, a merge is a command Claude can run once the user agrees.
-- **Row 6 with a branch.** On `main` itself, `ahead` is 0: row 6 then fires only on "implementation just finished", and its range is the commit before the work began.
-- **Row 14.** The first frontier ticket is the first line of `frontier`; open, unblocked, unclaimed, first by number. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
+- **Row 14.** The first frontier ticket is the first entry of `frontier` (space-separated): open, unblocked, unclaimed, first by number within a feature. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
 - **Row 18 vs row 19.** A foggy effort is too big for one session; a scoped idea fits in one.
 
 ## 3. Warn on disagreement
@@ -64,8 +63,6 @@ Before the recommendation, show a warning line for each disagreement between rep
 
 - The conversation says a ticket is done, but its `Status:` isn't `resolved`: "You said ticket NN is done, but its `Status:` is `<status>`. Resolve the ticket file, or say what's left."
 - A grilling just finished while `specs_without_tickets` is not `none`: "A Spec without tickets already exists (`<feature>`). Check this grilling isn't the same feature before writing a second Spec."
-- The conversation says nothing is built or reviewed, but `ahead` is above 0 with work the conversation doesn't know about: say the branch has commits this conversation didn't make.
-
 A warning doesn't change which row wins; it sits above the recommendation.
 
 ## 4. Answer

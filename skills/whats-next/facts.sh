@@ -66,7 +66,7 @@ if [ -f docs/requirements/.drift-ignore ] && tr -d '\r' < docs/requirements/.dri
 echo "conform_partial=$partial"
 
 # --- tickets ---
-claimed=""; claimed_files=""
+claimed=""
 for f in .scratch/*/issues/*.md; do
   [ -f "$f" ] || continue
   [ "$(status_of "$f")" = claimed ] && { claimed="$claimed${claimed:+ }$f"; }
