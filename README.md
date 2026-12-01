@@ -7,11 +7,11 @@ A Claude Code plugin that adds a spec-driven workflow, where the documented Requ
 Add this repo as a marketplace, then install the plugin from it:
 
 ```
-/plugin marketplace add <owner>/<repo>
+/plugin marketplace add Stoops-ML/stoops-skills
 /plugin install stoops-skills@stoops-skills
 ```
 
-Before the repo is on GitHub, add the marketplace from a local clone instead:
+To use a local clone instead, for example while developing:
 
 ```
 /plugin marketplace add /path/to/stoops-skills
