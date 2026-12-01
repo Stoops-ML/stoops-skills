@@ -31,6 +31,8 @@ A **Spec** (in `.scratch/spec-driven-workflow/spec.md`, written with `/to-spec`)
 <!-- one line per closed ticket -->
 
 - [How Matt's skills read repo conventions](issues/01-how-matts-skills-read-conventions.md): the rules reach Matt's skills through `CLAUDE.md` (in our own section), `CODING_STANDARDS.md` (where `/code-review` finds them) and the ticket text, not `docs/agents/*.md`. `/to-tickets` may need a wrapper. Most of Matt's skills can only be started by the user.
+- [Claude Code plugin and hook mechanics](issues/02-plugin-and-hook-mechanics.md): the drift hook must cover `Bash|PowerShell`, set `onFailure: "block"`, parse the command itself, and can't see unstaged files or editor messages at PreToolUse time. With no node/python/jq here, bash plus perl is the portable choice. Depending on Matt's plugin needs `allowCrossMarketplaceDependenciesOn`.
+- [Requirements engineering practice](issues/08-requirements-engineering-practice.md): the lightweight default holds, but the sources argue for a pass criterion on verification and for tracing each requirement to its source by default. They also split lifecycle status from verification status, which our single status list doesn't. Open points go to "Requirements file format".
 
 ## Not yet specified
 
