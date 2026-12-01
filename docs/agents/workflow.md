@@ -31,5 +31,8 @@ Matt's `/to-spec`, `/to-tickets` and `/implement` can only be started by the use
 1. Note the base before starting: `git rev-parse HEAD`.
 2. Implement and run the tests.
 3. Tick the ticket's criteria and add its trial notes (saying so when a trial was followed by hand), then commit the work.
-4. Review with the base as the fixed point: `/code-review <base>`.
+4. Review with the base as the fixed point: `/code-review <base>`. Run its Standards and Spec sub-agents in parallel; sub-agents are authorised for this step in this repo.
 5. Fix what the review finds in a follow-up commit.
+6. Set the ticket's `Status: resolved` in that commit. `/whats-next` reads the `Status:` lines, so a finished ticket left at `ready-for-agent` gets recommended again.
+
+In Git Bash, read a file from another branch with `MSYS_NO_PATHCONV=1 git show <branch>:<path>`; without it `<branch>:<path>` is mangled as a Windows path.

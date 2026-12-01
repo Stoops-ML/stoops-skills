@@ -6,7 +6,7 @@ Spec: `.scratch/spec-driven-workflow/spec.md` (Where the rules live; Status thro
 
 **Blocked by:** 04 (Drift check: commit forms and trailer strictness), 06 (`/conform`: draft and review one Area)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] In a scratch repo conformed with `/conform`, a small feature runs through `/to-spec`, `/to-tickets`, `/implement` and `/code-review`, all unmodified (done by hand, see Comments)
 - [x] `/to-spec` writes new requirements into their area file as *proposed* with real IDs and `test: TBD`, keeps changes and retirements in the Spec, splits error behaviour into its own requirement, and adds `## Requirements changes` mapping every behaviour-changing story or decision

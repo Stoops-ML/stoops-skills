@@ -6,7 +6,7 @@ Spec: `.scratch/spec-driven-workflow/spec.md` (`/whats-next` skill; user stories
 
 **Blocked by:** 05 (`/conform`: prerequisite and install commit)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The skill is invocable by both the user and Claude (not `disable-model-invocation`). There is no Stop hook
 - [x] It implements all 20 rows of the spec's table in order, first match wins

@@ -9,7 +9,7 @@ Spec: `.scratch/spec-driven-workflow/spec.md` (`/conform` skill § Re-runs; Wher
 
 **Blocked by:** 06 (`/conform`: draft and review one Area)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Partly conformed: it replaces the `CLAUDE.md` section between its markers, reports progress from `progress.md`, and continues with the next pending Area in the agreed order
 - [x] On a re-run, pending Areas can be split, merged or extended (including their paths in the pending block and the area table), and reviewed Areas are left unchanged

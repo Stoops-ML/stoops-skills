@@ -50,4 +50,10 @@ for w in "stoops-skills:format" "stoops-skills:requirements" "CODING_STANDARDS.m
   grep -q -i -F "$w" "$rerun" && ok "rerun.md mentions $w" || fail "rerun.md must mention $w"
 done
 
+wn="$ROOT/skills/whats-next/SKILL.md"
+grep -q -F 'references/matt-setup.md' "$wn" && ok "whats-next points at the shared setup check" || fail "whats-next must point at references/matt-setup.md"
+grep -q -F 'skills/whats-next/facts.sh' "$wn" && [ -f "$ROOT/skills/whats-next/facts.sh" ] && ok "whats-next points at an existing facts.sh" || fail "whats-next must point at skills/whats-next/facts.sh, which must exist"
+rows="$(grep -c -E '^\| ([1-9]|1[0-9]|20) \|' "$wn")"
+[ "$rows" = 20 ] && ok "whats-next table has rows 1 to 20" || fail "whats-next table has $rows numbered rows, want 20"
+
 exit "$failed"
