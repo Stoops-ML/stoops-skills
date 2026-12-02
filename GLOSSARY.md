@@ -51,3 +51,19 @@ _Avoid_: requirement, need
 **Stories file**:
 The file in `docs/stories/` holding a Spec's user stories, copied exactly as written and never edited afterwards. A requirement written from a Spec names it as its `Source:`.
 _Avoid_: story store, backlog
+
+**Ticket**:
+One unit of work to be done for a feature, written as its own file and carrying a ticket status.
+_Avoid_: issue (for this meaning), task
+
+**Ticket status**:
+Where a ticket stands: needs-triage, needs-info, ready-for-agent, ready-for-human, claimed, resolved, or wontfix. Whether a ticket is blocked is not a status: it is found from the tickets it waits on, never recorded.
+_Avoid_: state, label, blocked (as a status)
+
+**Open ticket**:
+A ticket whose status is neither resolved nor wontfix.
+_Avoid_: unresolved ticket, active ticket
+
+**Ticket board**:
+The view of every feature's tickets and their statuses, showing open tickets unless asked for all.
+_Avoid_: dashboard, backlog
