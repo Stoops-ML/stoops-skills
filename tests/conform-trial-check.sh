@@ -7,16 +7,39 @@
 #   bash tests/conform-trial-check.sh <trial-repo> <code> <area-file> <reviewed-source> <pending-source>
 # For example, after reviewing aut in a repo built by conform-trial-setup.sh:
 #   bash tests/conform-trial-check.sh ../stoops-trial-06 aut authentication.md src/auth/login.py src/billing/charge.py
+# For the no-source install (repo built with `conform-trial-setup.sh <dir> --empty`):
+#   bash tests/conform-trial-check.sh <trial-repo> --empty
+# The "re-run changes nothing" fact is checked here only as a clean tree; the
+# re-run itself is followed by hand (the skill reads the repo as fully conformed).
 
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="${1:?usage: conform-trial-check.sh <trial-repo> <code> <area-file> <reviewed-source> <pending-source>}"
-code="${2:?area code}"; file="${3:?area file}"; reviewed_src="${4:?reviewed source file}"; pending_src="${5:?pending source file}"
+code="${2:?area code (or --empty)}"; file="${3:-}"; reviewed_src="${4:-}"; pending_src="${5:-}"
+if [ "$code" != "--empty" ]; then : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}"; fi
 failed=0
 fail() { echo "FAIL - $1"; failed=1; }
 ok() { echo "ok   - $1"; }
 
 cd "$repo" || exit 1
+
+# --empty: the no-source install. Run it right after /conform in a repo built
+# with `conform-trial-setup.sh <dir> --empty`; it also re-runs /conform's
+# read-only test (no area files, nothing pending) by checking the tree is clean.
+if [ "$code" = "--empty" ]; then
+  installs="$(git log --format=%s | grep -c -x 'Install stoops-skills Requirements conventions')"
+  [ "$installs" = 1 ] && ok "exactly one install commit" || fail "install commits: $installs"
+  readme="$(tr -d '\r' < docs/requirements/README.md 2>/dev/null)"
+  [ -n "$readme" ] || fail "docs/requirements/README.md is missing"
+  rows="$(printf '%s\n' "$readme" | grep -c -E '^\|' || true)"
+  [ "$rows" = 2 ] && ok "Area table is header-only" || fail "Area table has $rows rows (want header + separator)"
+  printf '%s\n' "$readme" | grep -q '{{' && fail "README has an unreplaced placeholder" || ok "README has no placeholder"
+  tr -d '\r' < docs/requirements/.drift-ignore | grep -q '^# conform: pending areas' && fail ".drift-ignore has a pending-areas block" || ok ".drift-ignore has no pending-areas block"
+  [ ! -e .scratch/conform/progress.md ] && ok "no progress.md" || fail "progress.md exists"
+  [ -z "$(git status --porcelain)" ] && ok "working tree is clean (a re-run changes nothing)" || fail "working tree is dirty"
+  exit "$failed"
+fi
+
 area="docs/requirements/$file"
 [ -f "$area" ] || { fail "$area is missing"; exit 1; }
 text="$(tr -d '\r' < "$area")"

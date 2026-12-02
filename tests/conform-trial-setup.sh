@@ -4,19 +4,22 @@
 # setup already run. Pass --no-setup to leave out his CLAUDE.md section and
 # docs/agents/, for the prerequisite case. Pass --installed to start from a
 # partly conformed repo (format v1, aut reviewed, bil and cfg pending), for
-# trials of re-runs.
-#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed]
+# trials of re-runs. Pass --empty for a repo with no source (docs and Matt's
+# setup only), for the no-source path.
+#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --empty]
 
 set -eu
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed]}"
+dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --empty]}"
 [ ! -e "$dir" ] || { echo "$dir already exists" >&2; exit 1; }
-mkdir -p "$dir"/{src/auth,src/billing,src/config,tests,vendor/lib,dist}
+mkdir -p "$dir"
 cd "$dir"
 git init -q -b main
 git config core.autocrlf false   # no CRLF warnings on a Windows checkout
 git config core.safecrlf false
 
+if [ "${2:-}" != "--empty" ]; then
+mkdir -p src/auth src/billing src/config tests vendor/lib dist
 DOC_LIMIT=5   # what the docs and tests claim; the code deliberately differs
 cat > src/auth/login.py <<PY
 # AUTH-12: lock account after repeated failures
@@ -50,6 +53,10 @@ printf 'x = 1\n' > vendor/lib/v.py
 printf 'built\n' > dist/app.js
 printf '# Notes\n\nThe system emails receipts (removed in v2). See REQ-77.\nAccounts lock after 5 failed sign-ins (AUTH-12).\n' > docs-notes.md
 mkdir -p docs && mv docs-notes.md docs/notes.md
+else
+mkdir -p docs
+printf '# Notes\n\nNothing built yet.\n' > docs/notes.md
+fi
 printf '# Trial\n\n## Language\n\n**Account**:\nA user login.\n' > GLOSSARY.md
 
 if [ "${2:-}" != "--no-setup" ]; then
