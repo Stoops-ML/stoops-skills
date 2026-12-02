@@ -41,7 +41,7 @@ First match wins.
 | 9 | `/retro` just ran in this session | `/clear` |
 | 10 | `tbd_implemented` isn't `none` | fill in the `TBD` pass criterion in that file |
 | 11 | An open question needs a runnable answer | `/prototype` |
-| 12 | A grilling just finished in this session | `/to-spec` |
+| 12 | A grilling just finished in this session, other than one run inside `/triage` (its agent brief is already the issue's contract) | `/to-spec` |
 | 13 | `specs_without_tickets` isn't `none` | `/to-tickets` |
 | 14 | `frontier` isn't `none` | `/clear`, then `/implement <first frontier ticket>` (or `/implement-spec`) |
 | 15 | `maps_clear` isn't `none` | `/to-spec` from that map |
@@ -54,7 +54,7 @@ First match wins.
 Notes:
 
 - **Who starts it.** Claude can start a skill only if it appears in the session's skill list for the Skill tool; one with `disable-model-invocation` doesn't, so the user types it. `/clear` is always the user's. A merge is a command Claude can run once the user agrees.
-- **Row 14.** The first frontier ticket is the first entry of `frontier` (space-separated): open, unblocked, unclaimed, first by number within a feature. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
+- **Row 14.** The first frontier ticket is the first entry of `frontier` (space-separated): `ready-for-agent` or with no triage role, unblocked, unclaimed, first by number within a feature. Issues still at `needs-triage`, `needs-info` or `ready-for-human` are not frontier; triaged `/conform` issues are. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
 - **Row 18 vs row 19.** A foggy effort is too big for one session; a scoped idea fits in one.
 
 ## 3. Warn on disagreement

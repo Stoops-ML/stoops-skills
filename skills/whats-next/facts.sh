@@ -15,7 +15,9 @@
 #   ahead                <n>                             commits on this branch that main lacks
 #   remote               yes|no
 #   specs_without_tickets <features> | none              spec.md present, no tickets
-#   frontier             <ticket files, first by number> | none   (tickets of a Spec or loose ticket set)
+#   frontier             <ticket files, first by number> | none   (tickets of a Spec or loose ticket set,
+#                                                        triaged /conform issues included; only Status
+#                                                        ready-for-agent or no triage role counts)
 #   maps_clear           <efforts> | none                map, no spec, no open tickets
 #   maps_frontier        <efforts: first frontier ticket> | none
 #   needs_triage         <files> | none                  Status: needs-triage anywhere under .scratch
@@ -33,12 +35,14 @@ blockers_of() {
 num_of() { basename "$1" | sed 's/^\([0-9][0-9]*\).*/\1/'; }
 is_open() { case "$(status_of "$1")" in resolved|wontfix) return 1 ;; *) return 0 ;; esac; }
 
-# Echo the first frontier ticket of an issues directory: open, not claimed, every blocker resolved.
+# Echo the first frontier ticket of an issues directory: Status is ready-for-agent or carries no
+# triage role (a /to-tickets ticket); not resolved, wontfix, claimed, needs-triage, needs-info or
+# ready-for-human; every blocker resolved.
 frontier_of() {
   local dir="$1" f n b st ok
   for f in $(ls "$dir"/*.md 2>/dev/null | sort); do
     st="$(status_of "$f")"
-    case "$st" in resolved|wontfix|claimed) continue ;; esac
+    case "$st" in resolved|wontfix|claimed|needs-triage|needs-info|ready-for-human) continue ;; esac
     ok=1
     for b in $(blockers_of "$f"); do
       for g in "$dir"/*.md; do
@@ -94,7 +98,6 @@ if [ -n "$(git remote 2>/dev/null)" ]; then echo "remote=yes"; else echo "remote
 nospectickets=""; frontier=""; mapsclear=""; mapsfrontier=""
 for d in .scratch/*/; do
   d="${d%/}"; feat="$(basename "$d")"
-  [ "$feat" = conform ] && continue
   has_tickets=no; ls "$d"/issues/*.md >/dev/null 2>&1 && has_tickets=yes
   if [ -f "$d/map.md" ] && [ ! -f "$d/spec.md" ]; then
     anyopen=no

@@ -67,6 +67,14 @@ ticket .scratch/f 02 resolved "01";                 expect "frontier: all resolv
 
 new_repo loose --setup; ticket .scratch/g 01 ready-for-agent; expect "frontier: ticket set with no spec or map" frontier '\.scratch/g/issues/01-t\.md'
 
+ticket .scratch/g 01 needs-triage;                  expect "frontier: needs-triage is not frontier" frontier none
+ticket .scratch/g 01 needs-info;                    expect "frontier: needs-info is not frontier" frontier none
+ticket .scratch/g 01 ready-for-human;               expect "frontier: ready-for-human is not frontier" frontier none
+ticket .scratch/g 01 open;                          expect "frontier: no triage role counts" frontier '\.scratch/g/issues/01-t\.md'
+
+new_repo conform --setup; ticket .scratch/conform 01 needs-triage; ticket .scratch/conform 02 ready-for-agent
+expect "frontier: triaged conform issue" frontier '\.scratch/conform/issues/02-t\.md'
+
 new_repo map --setup; mkdir -p .scratch/m; echo '# Map' > .scratch/m/map.md
 ticket .scratch/m 01 ready-for-agent;               expect "map: frontier ticket" maps_frontier 'm: \.scratch/m/issues/01-t\.md'
 expect "map: not clear while a ticket is open" maps_clear none
