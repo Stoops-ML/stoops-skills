@@ -6,7 +6,7 @@ Step 8 of `/conform`, read from `SKILL.md` (and from `rerun.md` and `no-source.m
 
 **Never edit** an ADR's decision, reasoning or options. Change only the filename and a missing `# Title` line. Add no Status line.
 
-Stop first if the working tree has uncommitted changes under `docs/adr/` or to a tracked file that links to an ADR, so the ADR commit holds only this skill's changes.
+Stop first if the working tree has uncommitted changes under `docs/adr/` or to a tracked file that links to an ADR, so the ADR commit holds only this skill's changes. When `progress.md` says `State: drafted`, a lost session may have left renames half applied: show the list again from `progress.md`, finish it after approval, and commit.
 
 ## 1. Find
 
@@ -17,7 +17,7 @@ List the tracked files in `docs/adr/` (`git ls-files docs/adr`), top level only.
 - **Untitled**: the first non-blank line is not a `# ` heading. It needs a title, numbered or not.
 - **Duplicate number**: two or more files share a four-digit prefix. Report it; never fix it.
 
-If nothing is numberless or untitled, there is nothing to change: say so, make no commit, and, when `.scratch/conform/progress.md` has an `## ADRs` entry, set its state to `reviewed`. Duplicates still go to "Open items".
+If nothing is numberless or untitled, there is nothing to change: say so, make no commit, and, when `.scratch/conform/progress.md` exists, set its `## ADRs` state to `reviewed` (adding the section if it is missing). Duplicates still go to "Open items".
 
 ## 2. Propose
 
@@ -36,7 +36,7 @@ When `.scratch/conform/progress.md` exists, record it as the approval list is sh
 
 After approval: rename with `git mv`, add the titles with Edit, update the links. Check that each ADR's text below its title line is byte-identical to before (`git diff -M` shows renames and added title lines only).
 
-Commit on its own, after the install commit: stage with `git add` in one command and run `git commit -m` in a separate one, no paths and no `-a`. Every file in it is exempt (`docs/**`), so no `Requirements:` trailer is needed. Message: `Conform ADRs: fix filenames and titles`, with a body listing the renames and titles added.
+Commit on its own, after the install commit, staging and committing as in step 5 of `SKILL.md`. Every file in it is exempt (`docs/**`), so it needs no `Requirements:` trailer. Message: `Conform ADRs: fix filenames and titles`, with a body listing the renames and titles added.
 
 Then set `## ADRs` to `State: reviewed` in `progress.md` (uncommitted, like the rest of that file) and report the renames, titles added, links updated and any duplicate numbers left for the user.
 
