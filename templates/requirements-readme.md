@@ -1,6 +1,6 @@
 # Requirements
 
-<!-- stoops-skills:format v1 -->
+<!-- stoops-skills:format v2 -->
 Each Area has one file in this directory describing what that part of the system does now. Requirements describe the code as it is; when behaviour changes, the requirement changes in the same commit.
 
 ## File format

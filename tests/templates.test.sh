@@ -17,10 +17,15 @@ section="$T/claude-md-section.md"
 [ "$(lines "$section" | grep -c '')" -le 15 ] && ok "CLAUDE.md section is at most 15 lines" || fail "CLAUDE.md section is over 15 lines"
 [ "$(lines "$section" | head -1)" = "<!-- stoops-skills:requirements -->" ] && ok "CLAUDE.md section opens with its marker" || fail "CLAUDE.md section opening marker"
 [ "$(lines "$section" | tail -1)" = "<!-- /stoops-skills:requirements -->" ] && ok "CLAUDE.md section closes with its marker" || fail "CLAUDE.md section closing marker"
-[ "$(lines "$section" | grep -c -E '^[1-5]\. ')" -eq 5 ] && ok "CLAUDE.md section has the five rules" || fail "CLAUDE.md section needs rules 1 to 5"
+[ "$(lines "$section" | grep -c -E '^[1-6]\. ')" -eq 6 ] && ok "CLAUDE.md section has the six rules" || fail "CLAUDE.md section needs rules 1 to 6"
+rule6="$(lines "$section" | grep -E '^6\. ')"
+for w in '/to-spec' '/implement' 'no Spec' 'same message' 'only after the user approves' 'docs/requirements/README.md' 'area file' 'same commit'; do
+  echo "$rule6" | grep -q -F "$w" && ok "Area-creation rule mentions '$w'" || fail "Area-creation rule must mention '$w'"
+done
 
 readme="$T/requirements-readme.md"
 lines "$readme" | grep -q -E '^<!-- stoops-skills:format v[0-9]+ -->$' && ok "README has a versioned format marker" || fail "README format marker"
+lines "$readme" | grep -q -x '<!-- stoops-skills:format v2 -->' && ok "README format version is v2" || fail "README format version should be v2 (the Area-creation rule)"
 lines "$readme" | grep -q -x '<!-- /stoops-skills:format -->' && ok "README closes the format part" || fail "README format close marker"
 [ "$(lines "$readme" | grep -c -F '{{AREA_ROWS}}')" -eq 1 ] && ok "README has one area-rows placeholder" || fail "README needs exactly one {{AREA_ROWS}}"
 lines "$readme" | grep -q -x '## Conventions' && ok "README has ## Conventions" || fail "README ## Conventions"

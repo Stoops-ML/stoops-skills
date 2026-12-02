@@ -10,4 +10,5 @@ Replaced whole by `/conform` on every run; don't edit between the markers.
    - `- [ ] Requirements first: no change — <reason>`
 4. When implementing: requirement, then tests named with its ID, then code. Set *approved* first and *implemented* (pass criterion filled in) in the commit that lands the code; append the source. A retirement lands in the commit that removes the code and deletes the tests carrying its ID. Work with no Spec (a bug fix) writes its requirement straight in as *approved*.
 5. A commit that changes non-exempt files without changing observable behaviour ends with the trailer `Requirements: unchanged — <reason>`.
+6. When a new requirement fits no existing Area, `/to-spec` (and `/implement` for work with no Spec) proposes an Area (three-letter code, name, one-line scope) in the same message as the requirements, and creates it only after the user approves. Creating it means adding a row to the Area table in `docs/requirements/README.md` and creating the area file, in the same commit as the first requirement written into it.
 <!-- /stoops-skills:requirements -->
