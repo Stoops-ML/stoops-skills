@@ -38,6 +38,8 @@ The trial repos are sibling directories, `C:\Users\tavai\Documents\stoops-trial-
 
 ## Writing tickets
 
+Before a spec or ticket calls an attribute or term new, grep `templates/requirements-readme.md` and `GLOSSARY.md` for it. A name that already exists there is an extension of it, and the spec says how.
+
 For each trial criterion, say which script checks it, or mark it manual; a criterion with no mechanical form (such as "a re-run changes nothing") invites a weaker stand-in. In a docs-only ticket the README structure check is `bash tests/templates.test.sh`; mark prose and diagram criteria (such as "the flowchart still renders") manual.
 
 Commit a glossary or doc edit that a ticket relies on before the ticket is worked, and in its own commit when the file also holds unrelated changes. A criterion such as "no term the glossary doesn't define" names the terms it covers, so each one can be checked against the committed glossary.
@@ -55,6 +57,6 @@ Name a skill in an acceptance criterion by its name ("the `conform` skill has…
 3. Tick the ticket's criteria and add its trial notes (saying so when a trial was followed by hand, and giving the `drift-check.test.sh` pass count when it was run), then commit the work.
 4. Review with the base as the fixed point: `/code-review <base>`. Run its Standards and Spec sub-agents in parallel; sub-agents are authorised for this step in this repo.
 5. Fix what the review finds in a follow-up commit.
-6. Set the ticket's `Status: resolved` in that commit. `/whats-next` reads the `Status:` lines, so a finished ticket left at `ready-for-agent` gets recommended again.
+6. Set the ticket's `Status: resolved` in that commit. `/whats-next` reads the `Status:` lines, so a finished ticket left at `ready-for-agent` gets recommended again. When the input was a spec with no tickets, set `Status: resolved` on the spec file itself and tick nothing.
 
 In Git Bash, read a file from another branch with `MSYS_NO_PATHCONV=1 git show <branch>:<path>`; without it `<branch>:<path>` is mangled as a Windows path.
