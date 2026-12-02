@@ -6,7 +6,7 @@ Stop first if the working tree has uncommitted changes to the Area's source file
 
 ### Draft
 
-Read the Area's code (its paths in `progress.md`), the tests that exercise it, and the docs that mention it. Write `docs/requirements/<file>.md`, using the file name from the README's area table, in the README's format: a header (Area name, code, one-paragraph scope), then `## Requirements`, a flat list in ID order.
+Read the Area's code (its paths in `progress.md`), the tests that exercise it, and the docs that mention it. Write `docs/requirements/<file>.md`, using the file name from the README's area table, in the README's format: a header (Area name, code, one-paragraph scope), then `## Requirements`, a flat list in ID order. Once the file is written, set the Area to `drafted` in `progress.md`, so a lost session can resume.
 
 - Attributes go in the README's fixed order: Status, Rationale, Verification, Source, Legacy ID.
 - Every requirement is `proposed` while drafting, with a real ID: `req-<code>-<nnn>`, zero-padded, from `001`, unique in the Area.
@@ -24,6 +24,12 @@ Before showing anything, run the checks from the repo's `CODING_STANDARDS.md` `#
 - Per requirement: one "shall", one behaviour, a real rationale (not a restatement of the statement).
 - Across the file: contradictions, duplicates, failure behaviour nobody specified (a failure path in the code with no requirement of its own).
 
+Done when:
+
+- every failure path in the Area's code has a requirement of its own;
+- every test that exercises the Area is on a requirement's Verification, or listed as **Tests with no requirement** for review;
+- every token matching a `progress.md` Legacy ID pattern near the Area is on a requirement, or listed as **Unmapped Legacy IDs** for review.
+
 ### Review
 
 Show the draft requirement by requirement, with its evidence (file and test) and these lists:
@@ -32,8 +38,9 @@ Show the draft requirement by requirement, with its evidence (file and test) and
 - **Stale docs**: docs that describe behaviour the code doesn't have.
 - **Suspected bugs**: code that looks wrong rather than just different from its docs or tests.
 - **Unknown rationales.**
+- **Tests with no requirement** and **Unmapped Legacy IDs**, from the Check.
 
-The user edits wording, splits, merges, drops, or answers rationales. Iterate until they approve the file. Nothing is written as approved before that. Set `progress.md` to `drafted` once the draft file is written and the review is under way, so a lost session can resume.
+The user edits wording, splits, merges, drops, or answers rationales. Iterate until they approve the file. Nothing is written as approved before that.
 
 ### On approval
 
@@ -43,7 +50,7 @@ Set each requirement's status from its evidence:
 |---|---|---|
 | a test covers it | `implemented` | `test: <path> "<name as it is>"` |
 | nothing covers it | `approved` | `test: TBD`, or an honest `inspection: <criterion>` when a test isn't the right check. Add it to the gap list |
-| rationale is `unknown (derived from code)` | stays `proposed`, whatever its coverage; if nothing covers it, it still goes on the gap list | as above |
+| rationale is `unknown (derived from code)` | stays `proposed`, whatever its coverage; if nothing covers it, it still goes on the gap list | the covering test as in row 1, else `test: TBD` |
 
 ### File issues
 

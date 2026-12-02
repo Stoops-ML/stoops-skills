@@ -46,12 +46,11 @@ Scan tests, docs and code comments (not commit messages, not tracker references 
 
 ## 5. Install, in one commit
 
-Write these, then commit them together. Use Edit/Write for all files. Write `docs/requirements/README.md` last and commit straight after: the drift check switches on when that file exists, so a half-finished install would block the user's own commits. If anything fails before the commit, delete the files written so far (and revert the instructions file) and tell the user.
+Write these in order, then commit them together. Use Edit/Write for all files. Commit straight after writing `docs/requirements/README.md` (item 5): the drift check switches on when that file exists, so a half-finished install would block the user's own commits. If anything fails before the commit, delete the files written so far (and revert the instructions file) and tell the user.
 
 1. **Instructions section.** In the instructions file named by the setup check, add `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-section.md` verbatim immediately before the next `##` heading after Matt's `## Agent skills` section, or at the end of the file if there is none, so it never lands inside Matt's `###` subsections. Match the file's line endings: if it uses CRLF, write the section with CRLF too, so the file doesn't end up mixed. If the stoops markers are already there, stop: this repo was already installed.
-2. **`docs/requirements/README.md`**, written after items 3 to 5, from `${CLAUDE_PLUGIN_ROOT}/templates/requirements-readme.md`. Replace `{{AREA_ROWS}}` with one table row per approved Area: `| aut | Authentication | authentication.md | <scope> |`. Area file names are lowercase kebab-case of the Area name and must be unique (rename on a clash). Scopes are one line, with `|` written as `\|`. Don't create the area files yet.
-3. **`CODING_STANDARDS.md`**: only if it doesn't exist, create it with a `# Coding standards` heading and the text of `${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md`. If it exists, leave it untouched, even if it has no `## Requirements` section, and tell the user the text is in the plugin if they want it.
-4. **`docs/requirements/.drift-ignore`**: the approved patterns from step 3, each under its comment, then a final block in this form (it must stay last, running to the end of the file):
+2. **`CODING_STANDARDS.md`**: only if it doesn't exist, create it with a `# Coding standards` heading and the text of `${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md`. If it exists, leave it untouched, even if it has no `## Requirements` section, and tell the user the text is in the plugin if they want it.
+3. **`docs/requirements/.drift-ignore`**: the approved patterns from step 3, each under its comment, then a final block in this form (it must stay last, running to the end of the file):
 
    ```
    # conform: pending areas
@@ -62,7 +61,7 @@ Write these, then commit them together. Use Edit/Write for all files. Write `doc
    ```
 
    List every approved Area in the block. The ignored list's paths go above the block, with the approved patterns, not in it. The block is what keeps the drift check quiet in Areas nobody has reviewed yet.
-5. **`.scratch/conform/progress.md`**, in this form:
+4. **`.scratch/conform/progress.md`**, in this form:
 
    ```markdown
    # Conform progress
@@ -88,6 +87,7 @@ Write these, then commit them together. Use Edit/Write for all files. Write `doc
    ```
 
    Suggest the order from how central each Area is (imported by others) and how well tested it is. Show it and let the user change it before writing. States are `pending`, `drafted`, `reviewed`. If `.scratch/` is ignored by git, say so and tell the user the progress file won't be committed.
+5. **`docs/requirements/README.md`**, last, from `${CLAUDE_PLUGIN_ROOT}/templates/requirements-readme.md`. Replace `{{AREA_ROWS}}` with one table row per approved Area: `| aut | Authentication | authentication.md | <scope> |`. Area file names are lowercase kebab-case of the Area name and must be unique (rename on a clash). Scopes are one line, with `|` written as `\|`. Don't create the area files yet.
 
 Then commit: stage with `git add` in one command and run `git commit -m` in a separate one, with no paths and no `-a`, because the drift check denies commits it can't see. Every installed file is exempt, so no trailer is needed. Message: `Install stoops-skills Requirements conventions`, with a body naming the Areas.
 

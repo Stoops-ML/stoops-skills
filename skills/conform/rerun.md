@@ -6,8 +6,10 @@ Stop first if the working tree has uncommitted changes to the instructions file,
 
 ## Which case
 
-- **Partly conformed**: `.scratch/conform/progress.md` exists and lists at least one Area that is not `reviewed` (`pending` or `drafted`).
-- **Fully conformed**: the README exists and either there is no progress file or every Area in it is `reviewed`.
+- **Partly conformed**: either `.scratch/conform/progress.md` lists at least one Area that is not `reviewed` (`pending` or `drafted`), or `docs/requirements/.drift-ignore` still has a `# conform: pending areas` block with an Area comment (`# <code>: <name>`). `whats-next`'s `facts.sh` (`conform_partial`) uses the same two tests.
+- **Fully conformed**: the README exists, and neither test above holds.
+
+**Lost progress file.** If the pending block has Areas but `progress.md` is missing, rebuild it first: one `pending` line per Area in the block (code, name and `paths:` from its comment and path lines), `Format version:` from the README marker, no Legacy ID patterns, and `## Open items` saying "progress file rebuilt from .drift-ignore; Legacy ID patterns need re-asking". Ask the user for the order and for the Legacy ID patterns (step 4 of `SKILL.md`), then continue as partly conformed. Area files already in `docs/requirements/` for a listed Area mean it was drafted: mark it `drafted`.
 
 Compare format versions. The repo's is in the `<!-- stoops-skills:format vN -->` marker of `docs/requirements/README.md`; the plugin's is in the same marker of `${CLAUDE_PLUGIN_ROOT}/templates/requirements-readme.md`. A repo version that is missing or higher than the plugin's: say so and stop without changes.
 

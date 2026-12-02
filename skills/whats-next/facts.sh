@@ -8,6 +8,7 @@
 #   conformed            yes|no                          docs/requirements/README.md exists
 #   conform_partial      yes|no                          progress.md has an Area not `reviewed`,
 #                                                        or .drift-ignore has pending-area lines
+#                                                        (same two tests as skills/conform/rerun.md)
 #   claimed              <ticket files> | none           tickets with Status: claimed
 #   dirty                yes|no                          uncommitted changes outside the claimed tickets
 #   branch               <name>
