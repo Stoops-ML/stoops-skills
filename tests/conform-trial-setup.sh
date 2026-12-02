@@ -6,11 +6,12 @@
 # partly conformed repo (format v1, aut reviewed, bil and cfg pending), for
 # trials of re-runs. Pass --empty for a repo with no source (docs and Matt's
 # setup only), for the no-source path.
-#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --empty]
+# Add --adrs (after the first option, or alone) to include docs/adr/ for the ADR pass.
+#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --empty] [--adrs]
 
 set -eu
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --empty]}"
+dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --empty] [--adrs]}"
 [ ! -e "$dir" ] || { echo "$dir already exists" >&2; exit 1; }
 mkdir -p "$dir"
 cd "$dir"
@@ -58,6 +59,19 @@ mkdir -p docs
 printf '# Notes\n\nNothing built yet.\n' > docs/notes.md
 fi
 printf '# Trial\n\n## Language\n\n**Account**:\nA user login.\n' > GLOSSARY.md
+
+# --adrs (with any other option) adds docs/adr/: one numbered ADR, one numberless
+# (retry-policy.md, linked from docs/notes.md), one with no title, and a pair
+# sharing number 0003. The highest number is 0003, so the numberless one gets 0004.
+case " $* " in *" --adrs "*)
+  mkdir -p docs/adr
+  printf '# Use Postgres\n\nWe store accounts in Postgres.\n' > docs/adr/0001-use-postgres.md
+  printf 'We log JSON lines to stdout.\n\nConsequence: no log files to rotate.\n' > docs/adr/0002-logging.md
+  printf '# Use a queue\n\nJobs go through a queue.\n' > docs/adr/0003-queue-choice.md
+  printf '# Use a cache\n\nReads go through a cache.\n' > docs/adr/0003-cache-choice.md
+  printf '# Retry policy\n\nFailed jobs retry three times.\n' > docs/adr/retry-policy.md
+  printf '\nSee [the retry policy](adr/retry-policy.md).\n' >> docs/notes.md ;;
+esac
 
 if [ "${2:-}" != "--no-setup" ]; then
   mkdir -p docs/agents

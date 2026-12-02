@@ -16,6 +16,7 @@ Skip steps 2, 3, 4 and 6 (no Areas, `.drift-ignore` patterns or Legacy IDs to pr
 - `docs/requirements/.drift-ignore`: a header comment only (what the file is for: gitignore-syntax patterns the drift check skips). No `# conform: pending areas` block.
 - No `.scratch/conform/progress.md`. A re-run then reads the repo as fully conformed and, at an equal format version, says there is nothing to do (step 7).
 - Commit message body: `No source yet; no Areas.`
+- The ADR pass (step 8) still runs after the install commit, so decisions recorded before code are conformed. With no `progress.md` it records nothing; it lists duplicate numbers in its report instead.
 
 ## Report
 

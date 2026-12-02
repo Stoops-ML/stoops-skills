@@ -37,7 +37,9 @@ tpl_v="$(lines "$readme" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 
 skill_v="$(lines "$ROOT/skills/conform/SKILL.md" | grep -o -m1 'Format version: v[0-9]*' | grep -o 'v[0-9]*$')"
 fixture_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v1.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
 [ -n "$tpl_v" ] && [ "$tpl_v" = "$skill_v" ] && ok "SKILL.md progress example version matches the README template ($tpl_v)" || fail "format version: template '$tpl_v', SKILL.md progress example '$skill_v'"
-[ "$tpl_v" = v3 ] && ok "format version is v3" || fail "format version is '$tpl_v', want v3"
+[ "$tpl_v" = v4 ] && ok "format version is v4" || fail "format version is '$tpl_v', want v4"
+lines "$readme" | grep -F -- '- **Rationale**' | grep -q -F 'docs/adr/' && ok "README says a Rationale may link to an ADR" || fail "README Rationale must describe the ADR link"
+lines "$readme" | grep -F -- '- **Rationale**' | grep -q -F 'drift check ignores it' && ok "README says the drift check ignores the ADR link" || fail "README must say the drift check ignores the ADR link"
 stories_mentions="$(grep -rn -F 'docs/stories' "$ROOT/skills/conform" || true)"
 [ -z "$stories_mentions" ] && ok "conform creates no docs/stories directory (never mentions it)" || fail "conform must not mention docs/stories: $stories_mentions"
 [ "$fixture_v" = v1 ] && [ "$tpl_v" != v1 ] && ok "frozen v1 fixture is older than the template" || fail "tests/fixtures must stay v1 and the template must be past it"
@@ -87,6 +89,16 @@ grep -q -E '^## 7. Re-runs' "$skill" && grep -q -F 'skills/conform/rerun.md' "$s
 for w in "stoops-skills:format" "stoops-skills:requirements" "CODING_STANDARDS.md" "never overwrite" "no coverage sweep"; do
   grep -q -i -F "$w" "$rerun" && ok "rerun.md mentions $w" || fail "rerun.md must mention $w"
 done
+
+adr="$ROOT/skills/conform/adr-pass.md"
+grep -q -E '^## 8. ADR pass' "$skill" && grep -q -F 'skills/conform/adr-pass.md' "$skill" && [ -f "$adr" ] && ok "conform step 8 points at an existing adr-pass.md" || fail "step 8 must point at skills/conform/adr-pass.md, which must exist"
+for w in 'docs/adr/' 'never create it' 'git mv' 'commit-date order' 'Never edit' 'no `Requirements:` trailer' 'duplicate' 'Open items' 'State: drafted' 'State: reviewed'; do
+  grep -q -F "$w" "$adr" && ok "adr-pass.md mentions '$w'" || fail "adr-pass.md must mention '$w'"
+done
+grep -q -F 'ADR pass' "$rerun" && ok "rerun.md runs the ADR pass" || fail "rerun.md must mention the ADR pass"
+grep -q -F 'ADR pass' "$nosrc" && ok "no-source.md runs the ADR pass" || fail "no-source.md must mention the ADR pass"
+grep -q -F 'docs/adr/' "$draft" && grep -q -F 'once per Area' "$draft" && ok "draft-area.md reads docs/adr/ once per Area" || fail "draft-area.md must read docs/adr/ once per Area"
+grep -q -F '## ADRs' "$skill" && ok "progress.md form has an ## ADRs section" || fail "SKILL.md progress form needs ## ADRs"
 
 wn="$ROOT/skills/whats-next/SKILL.md"
 grep -q -F 'references/matt-setup.md' "$wn" && ok "whats-next points at the shared setup check" || fail "whats-next must point at references/matt-setup.md"

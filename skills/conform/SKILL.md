@@ -12,7 +12,7 @@ This covers the first run (the install commit, then drafting and reviewing Areas
 
 ## 1. Prerequisite
 
-Apply `${CLAUDE_PLUGIN_ROOT}/references/matt-setup.md`. If Matt's setup hasn't run, say what it says and stop: write nothing, and never write Matt's docs.
+Apply `${CLAUDE_PLUGIN_ROOT}/references/matt-setup.md`. If Matt's setup hasn't run, say what it says and stop: write nothing, and never write Matt's docs. (The one exception is the ADR pass, step 8, which fixes filenames and titles under `docs/adr/` after the user approves the list.)
 
 If `docs/requirements/README.md` already exists, the install has run: this is a re-run, so go to step 7 and skip steps 2 to 5.
 
@@ -66,7 +66,7 @@ Write these in order, then commit them together. Use Edit/Write for all files. C
    ```markdown
    # Conform progress
 
-   Format version: v3
+   Format version: v4
 
    ## Areas
 
@@ -81,17 +81,21 @@ Write these in order, then commit them together. Use Edit/Write for all files. C
 
    - `AUTH-\d+` (e.g. AUTH-12 in tests/auth.test.ts)
 
+   ## ADRs
+
+   State: pending
+
    ## Open items
 
    - none yet
    ```
 
-   Suggest the order from how central each Area is (imported by others) and how well tested it is. Show it and let the user change it before writing. States are `pending`, `drafted`, `reviewed`. If `.scratch/` is ignored by git, say so and tell the user the progress file won't be committed.
+   Write the `## ADRs` section only when `docs/adr/` exists; the ADR pass (step 8) keeps it up to date. Suggest the order from how central each Area is (imported by others) and how well tested it is. Show it and let the user change it before writing. States are `pending`, `drafted`, `reviewed`. If `.scratch/` is ignored by git, say so and tell the user the progress file won't be committed.
 5. **`docs/requirements/README.md`**, last, from `${CLAUDE_PLUGIN_ROOT}/templates/requirements-readme.md`. Replace `{{AREA_ROWS}}` with one table row per approved Area: `| aut | Authentication | authentication.md | <scope> |`. Area file names are lowercase kebab-case of the Area name and must be unique (rename on a clash). Scopes are one line, with `|` written as `\|`. Don't create the area files yet.
 
 Then commit: stage with `git add` in one command and run `git commit -m` in a separate one, with no paths and no `-a`, because the drift check denies commits it can't see. Every installed file is exempt, so no trailer is needed. Message: `Install stoops-skills Requirements conventions`, with a body naming the Areas.
 
-After the commit, for a repo with source, report: the drift check is on; Areas are all pending, so nothing is blocked until an Area is reviewed; the next step is drafting the first Area (step 6), which the user can start now or in a later session.
+After the commit, run the ADR pass (step 8), then for a repo with source, report: the drift check is on; Areas are all pending, so nothing is blocked until an Area is reviewed; the next step is drafting the first Area (step 6), which the user can start now or in a later session.
 
 ## 6. Draft and review one Area
 
@@ -99,4 +103,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/draft-area.md` and follow it for the 
 
 ## 7. Re-runs
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/rerun.md` and follow it. It covers a partly conformed repo (refresh the conventions, report progress, adjust pending Areas, continue with step 6) and a fully conformed one (upgrade the conventions only when the format version is behind).
+Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/rerun.md` and follow it. It covers a partly conformed repo (refresh the conventions, report progress, adjust pending Areas, continue with step 6) and a fully conformed one (upgrade the conventions only when the format version is behind). Both end with the ADR pass (step 8).
+
+## 8. ADR pass
+
+Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/adr-pass.md` and follow it: it fixes the filenames and titles of existing ADRs in `docs/adr/`, in its own commit after the install commit, and skips quietly when that directory doesn't exist. On a first run it comes right after the install commit, before step 6, so drafting can link requirements to the ADRs.

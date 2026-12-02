@@ -1,6 +1,6 @@
 # Requirements
 
-<!-- stoops-skills:format v3 -->
+<!-- stoops-skills:format v4 -->
 Each Area has one file in this directory describing what that part of the system does now. Requirements describe the code as it is; when behaviour changes, the requirement changes in the same commit.
 
 ## File format
@@ -22,7 +22,7 @@ When a user fails sign-in 5 times within 15 minutes, the system shall lock the a
 - **Requirement ID**: `req-xxx-nnn`. `xxx` is the Area's three-letter code from the table below; `nnn` is zero-padded and unique within the Area. IDs are never reused and never encode type.
 - **Attributes**, in this order: Status, Rationale, Verification, Source, Legacy ID (only when one exists; comma-separated if several), then any optional attributes listed under Conventions.
 - **Status** is lifecycle only: `proposed`, `approved`, `implemented`, `retired`. Whether a requirement is verified is never stored; it's found by checking its pass criterion.
-- **Rationale** is required in every status. `unknown (derived from code)` keeps a requirement *proposed* until someone writes the reason or confirms it's arbitrary ("historical; no known constraint").
+- **Rationale** is required in every status. `unknown (derived from code)` keeps a requirement *proposed* until someone writes the reason or confirms it's arbitrary ("historical; no known constraint"). When an ADR clearly states the reason, the value may end with a link to it, such as `See docs/adr/0003-slug.md`. The link is optional and the drift check ignores it.
 - **Verification**: method (`test`, `inspection`, `analysis`, `demonstration`) plus pass criterion. `TBD` is allowed only before *implemented*.
 - **Source** is required and append-only: the stories file (`docs/stories/<slug>.md`) of the Spec that wrote the requirement, or the ticket when there was no Spec, or `conform (derived from code)`. Entries written before the stories files existed stay as written.
 - **Retired**: the heading becomes `### ~~req-aut-002~~: <title> (retired)` with a `Retired:` attribute giving the reason and the Spec or issue.

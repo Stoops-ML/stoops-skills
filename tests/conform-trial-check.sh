@@ -12,6 +12,9 @@
 # It checks: one install commit; header-only Area table, no placeholder; a
 # header-comment-only .drift-ignore with no pending-areas block; no progress.md;
 # a clean tree.
+# For the ADR pass (repo built with `conform-trial-setup.sh <dir> --adrs`, after /conform):
+#   bash tests/conform-trial-check.sh <trial-repo> --adrs <install-commit>
+#   bash tests/conform-trial-check.sh <trial-repo> --adrs-absent   (a repo with no docs/adr/)
 # The "re-run changes nothing" fact is checked here only as a clean tree; the
 # re-run itself is followed by hand (the skill reads the repo as fully conformed).
 
@@ -19,12 +22,47 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="${1:?usage: conform-trial-check.sh <trial-repo> (--empty | <code> <area-file> <reviewed-source> <pending-source>)}"
 code="${2:?area code (or --empty)}"; file="${3:-}"; reviewed_src="${4:-}"; pending_src="${5:-}"
-if [ "$code" != "--empty" ]; then : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}"; fi
+if [ "$code" != "--empty" ] && [ "$code" != "--adrs" ] && [ "$code" != "--adrs-absent" ]; then : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}"; fi
 failed=0
 fail() { echo "FAIL - $1"; failed=1; }
 ok() { echo "ok   - $1"; }
 
 cd "$repo" || exit 1
+
+# --adrs-absent: a repo with no docs/adr/ must get none and no ADR commit.
+if [ "$code" = "--adrs-absent" ]; then
+  [ ! -e docs/adr ] && ok "no docs/adr directory was created" || fail "docs/adr exists"
+  git log --format=%s | grep -q '^Conform ADRs' && fail "an ADR commit was made" || ok "no ADR commit"
+  exit "$failed"
+fi
+
+# --adrs <base>: the ADR pass on a repo built with `conform-trial-setup.sh <dir> --adrs`,
+# <base> being the commit before the ADR pass (the install commit).
+if [ "$code" = "--adrs" ]; then
+  base="${file:?base commit (the install commit)}"
+  n="$(git log --format=%s "$base..HEAD" | grep -c -x 'Conform ADRs: fix filenames and titles')"
+  [ "$n" = 1 ] && ok "exactly one ADR commit after the install commit" || fail "ADR commits: $n"
+  adr_commit="$(git log --format=%H --grep='^Conform ADRs: fix filenames and titles$' "$base..HEAD" | head -1)"
+  [ -n "$adr_commit" ] && [ -z "$(git diff --name-only "$adr_commit^" "$adr_commit" | grep -v -E '^docs/')" ] && ok "the ADR commit touches only docs/" || fail "the ADR commit touches files outside docs/"
+  for f in 0001-use-postgres 0002-logging 0003-queue-choice 0003-cache-choice 0004-retry-policy; do
+    [ -f "docs/adr/$f.md" ] && ok "docs/adr/$f.md exists" || fail "docs/adr/$f.md is missing"
+  done
+  [ ! -e docs/adr/retry-policy.md ] && ok "the numberless file was renamed" || fail "retry-policy.md still exists"
+  [ "$(ls docs/adr | wc -l)" = 5 ] && ok "no other ADR was added or renamed" || fail "docs/adr has $(ls docs/adr | wc -l) files, want 5"
+  [ "$(git diff -M --name-status "$base" HEAD -- docs/adr | tr '\t' ' ' | sort | paste -sd'|' -)" = "M docs/adr/0002-logging.md|R100 docs/adr/retry-policy.md docs/adr/0004-retry-policy.md" ] && ok "only a rename (100% similar) and one title edit" || fail "unexpected ADR changes: $(git diff -M --name-status "$base" HEAD -- docs/adr | tr '\n' ';')"
+  [ "$(git diff --numstat "$base" HEAD -- docs/adr/0002-logging.md | cut -f2)" = 0 ] && ok "the untitled ADR lost no lines (decision text identical)" || fail "the untitled ADR had lines removed"
+  [ "$(tr -d '\r' < docs/adr/0002-logging.md | head -1)" = "# Logging" ] && ok "the title was derived from the filename" || fail "0002-logging.md first line is not '# Logging'"
+  grep -q -F 'adr/0004-retry-policy.md' docs/notes.md && ! grep -q -F 'adr/retry-policy.md' docs/notes.md && ok "the link to the old name was updated" || fail "docs/notes.md still links the old name"
+  if [ -f .scratch/conform/progress.md ]; then
+    p="$(tr -d '\r' < .scratch/conform/progress.md)"
+    printf '%s\n' "$p" | sed -n '/^## ADRs/,/^## /p' | grep -q -x 'State: reviewed' && ok "progress.md ADRs state is reviewed" || fail "progress.md ADRs state is not reviewed"
+    printf '%s\n' "$p" | sed -n '/^## Open items/,$p' | grep -q '0003' && ok "the duplicate 0003 is under Open items" || fail "the duplicate 0003 is not under Open items"
+  else
+    fail "progress.md is missing (the trial repo has Areas)"
+  fi
+  [ -z "$(git status --porcelain -- docs)" ] && ok "docs/ is clean" || fail "docs/ has uncommitted changes"
+  exit "$failed"
+fi
 
 # --empty: the no-source install. Run it right after /conform in a repo built
 # with `conform-trial-setup.sh <dir> --empty`. A clean tree stands in for "a
