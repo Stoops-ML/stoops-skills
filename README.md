@@ -107,9 +107,17 @@ When a user fails sign-in 5 times within 15 minutes, the system shall lock the a
 - Status: implemented
 - Rationale: Slows password guessing without permanent lockouts that need support.
 - Verification: test: tests/auth.test.ts "req-aut-003 locks after 5 failures"
-- Source: .scratch/login-hardening/spec.md
+- Source: docs/stories/login-hardening.md
 - Legacy ID: AUTH-12
 ```
+
+### Where user stories are kept
+
+A Spec opens with user stories: who wants a behaviour, and why. When `/to-spec` writes a Spec, the installed `CLAUDE.md` rules also have Claude copy those stories, exactly as written, into `docs/stories/<slug>.md`, where `<slug>` is the name of the Spec's directory. The file's first line, `Spec: <path>`, points back to the Spec. The `docs/stories/` directory is tracked, and appears with the first stories file; `/conform` doesn't create it.
+
+A stories file is written once and never maintained. It has no IDs and no status, and it is not a requirement: the Requirements stay the only record of what the system does, and a story never overrides one. A requirement written from a Spec names the stories file as its `Source:`, as in the example above. A bug fix with no Spec names its ticket instead.
+
+A repo that doesn't keep `.scratch/` loses nothing: the trace goes through the stories file, so `Source:` never points at a file that isn't kept. Only the stories file's `Spec:` line may dangle. Existing `Source:` entries are left as written; the convention applies to Specs written from now on.
 
 ### Status lifecycle
 

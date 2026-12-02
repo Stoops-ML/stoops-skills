@@ -9,7 +9,13 @@ A reader of the README learns where user stories are saved after `/to-spec` and 
 
 ## Acceptance criteria
 
-- [ ] The README says where stories are saved, that the file is written once and never maintained, and that it is not a requirement.
-- [ ] The README's worked example uses a stories file as `Source:`.
-- [ ] The README's structure check passes, and its links resolve.
-- [ ] No new term is used that `GLOSSARY.md` doesn't define.
+- [x] The README says where stories are saved, that the file is written once and never maintained, and that it is not a requirement.
+- [x] The README's worked example uses a stories file as `Source:`.
+- [x] The README's structure check passes, and its links resolve.
+- [x] No new term is used that `GLOSSARY.md` doesn't define.
+
+## Trial notes
+
+- Added a `### Where user stories are kept` subsection under the requirements-first step (not a new `##`, so the six-section check holds) and changed the worked example's `Source:` to `docs/stories/login-hardening.md`.
+- `bash tests/templates.test.sh` passes, including the README section-order and skill-name checks. The only README link, `#conforming-an-existing-repo`, still resolves. Prose reads correctly (manual).
+- The README uses only terms `GLOSSARY.md` defines (Spec, Requirements, User story). The User story entry is an uncommitted edit in the working tree and was left unstaged.
