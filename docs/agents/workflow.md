@@ -2,8 +2,9 @@
 
 ## Tests
 
-- `tests/drift-check.test.sh`: the drift check hook, at one seam. Slow (about two minutes): run it with `run_in_background` and wait for the completion notice (a shell `&` subshell loses the output), or filter by case name (`bash tests/drift-check.test.sh smoke:`).
+- `tests/drift-check.test.sh`: the drift check hook, at one seam. Slow (about two minutes): run the bare command with `run_in_background` and wait for the completion notice (wrapping it in a subshell or redirecting its output hides the results until the end), or filter by case name (`bash tests/drift-check.test.sh smoke:`).
 - `tests/templates.test.sh`: the installed templates and the `/conform` skill's links to them. Fast.
+- `tests/hook-try.test.sh`: `hook-try.sh`, including a non-ASCII (em dash) trailer. Fast.
 - `tests/whats-next-facts.test.sh`: the repo facts `/whats-next` reads (`skills/whats-next/facts.sh`). Fast. The decision table is a prompt, tried by hand like the other skills.
 - A pre-commit hook (`.claude/hooks/syntax-check.sh`) runs the shell syntax check and the `smoke:` cases before every commit Claude makes.
 
@@ -14,7 +15,7 @@ Skills are prompts, so they are tried in a scratch repo, not unit-tested. This s
 1. `bash tests/conform-trial-setup.sh <new-directory>` builds the scratch repo (`--no-setup` leaves out Matt's setup; `--installed` starts from a partly conformed repo at format v1, built from the frozen copies in `tests/fixtures/`, for re-runs).
 2. Run the skill there. A nested `claude -p` run needs the user's approval, and the permission classifier refuses it in auto mode; the fallback is to follow `skills/conform/SKILL.md` by hand in the scratch repo, stating that in the ticket.
 3. `bash tests/conform-trial-check.sh <repo> <code> <area-file> <reviewed-source> <pending-source>` checks the mechanical facts. Comparing the requirements and their statuses against the spec stays manual.
-   For the no-source path, `bash tests/conform-trial-setup.sh <new-directory> --empty` builds a repo with Matt's setup and no source, and `bash tests/conform-trial-check.sh <repo> --empty` checks the install's mechanical facts (listed in its header). Then add one source file with an approved Area and try commits with `tests/hook-try.sh`: source alone is denied, a requirements change or the `Requirements: unchanged — <reason>` trailer is allowed.
+   For the no-source path, `bash tests/conform-trial-setup.sh <new-directory> --empty` builds a repo with Matt's setup and no source, and `bash tests/conform-trial-check.sh <repo> --empty` checks the install's mechanical facts (listed in its header); run it before the second case, since added source makes the tree dirty. Then add one source file with an approved Area and try commits with `tests/hook-try.sh`: source alone is denied, a requirements change or the `Requirements: unchanged — <reason>` trailer is allowed.
 4. For re-runs, `bash tests/conform-rerun-check.sh <repo> <before-commit> <same|upgrade|resume>` checks the mechanical facts of each case.
 
 ## Conventions trial
@@ -26,6 +27,8 @@ Matt's `/to-spec`, `/to-tickets` and `/implement` can only be started by the use
 3. Seed the review: `bash tests/conventions-trial-seed.sh <repo>` adds one fault per commit on a branch `seeded`. Review `<old HEAD>..seeded` and expect every fault to be raised.
 
 ## Writing tickets
+
+For each trial criterion, say which script checks it, or mark it manual; a criterion with no mechanical form (such as "a re-run changes nothing") invites a weaker stand-in.
 
 Name a skill in an acceptance criterion by its name ("the `conform` skill has…"), not by `SKILL.md`. Where its text goes (inline, or a sibling file behind a pointer) is the implementer's call under `CODING_STANDARDS.md`.
 
