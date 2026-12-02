@@ -49,9 +49,8 @@ bash tests/drift-check.test.sh drift-ignore
 
 ```mermaid
 flowchart TD
-    setup["/setup-matt-pocock-skills"] --> conform["/conform<br/>(existing repo only)"]
+    setup["/setup-matt-pocock-skills"] --> conform["/conform"]
     conform --> idea((Idea))
-    setup -. new repo .-> idea
 
     idea --> grill["/grill-with-docs"]
     bug([Something's broken]) --> diag["/diagnosing-bugs"]
@@ -85,7 +84,7 @@ flowchart TD
 
 Walking through it:
 
-1. **Set up.** Run `/setup-matt-pocock-skills` once per repo. In a repo that already has code, run `/conform` next (see [Conforming an existing repo](#conforming-an-existing-repo)). A new repo goes straight to its first idea.
+1. **Set up.** Run `/setup-matt-pocock-skills` once per repo, then run `/conform` in every repo, new or existing (see [Conforming an existing repo](#conforming-an-existing-repo)). It installs the Requirements conventions; without it nothing enforces them.
 2. **Shape the idea.** A scoped idea goes through `/grill-with-docs`. A big, foggy effort goes through `/wayfinder` first, which charts a map and then joins the flow at `/to-spec`.
 3. **Write the Spec and tickets.** `/to-spec` writes the Spec and the new requirements as *proposed*. `/to-tickets` splits it into tickets; each ticket's first criterion is the requirements-first step.
 4. **Implement.** `/implement` works a ticket: requirement, then tests, then code. Bugs and backlog issues skip the Spec: `/diagnosing-bugs` and `/triage` lead to `/implement` with the requirement written straight in as *approved*.
@@ -129,7 +128,7 @@ There is no requirements skill. `/conform` installs a section into your `CLAUDE.
 
 ### The drift check
 
-The plugin ships a `PreToolUse` hook that checks each `git commit` Claude runs. A commit that stages a source file must also change a Requirements area file (any `docs/requirements/*.md` other than `README.md`). If observable behaviour doesn't change, the commit message can end with the trailer `Requirements: unchanged — <reason>` instead.
+The plugin ships a `PreToolUse` hook that checks each `git commit` Claude runs. A commit that stages a source file must also change a Requirements area file (any `docs/requirements/*.md` other than `README.md`). If observable behaviour doesn't change, the commit message can end with the trailer `Requirements: unchanged — <reason>` instead. A scaffold commit made before any idea (such as one from `npm init`) passes the same way, with that trailer; there is no separate exemption for scaffolds.
 
 - Files that can't change behaviour are exempt, so a commit of only these passes:
   - tests: `test/`, `tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `*_test.*`, `test_*.*`
@@ -162,6 +161,8 @@ The `## Requirements` section of `CODING_STANDARDS.md` tells `/code-review` to:
 3. **Review each Area.** `/conform` drafts that Area's requirements from the code, shows them with the conflicts, stale docs and suspected bugs it found, and commits them once you approve. One Area per commit; you can stop and carry on in a later session.
 4. **Re-run `/conform`** to resume the next pending Area, or to upgrade the installed conventions when the plugin's format version has moved on. If nothing has changed it says so and does nothing.
 
+A repo with no source (nothing tracked outside the drift check's exempt patterns) has nothing to propose: `/conform` skips steps 2 and 3 and just installs the conventions in one commit, with an empty Area table. `/to-spec` proposes the first Area when your first idea reaches it.
+
 Along the way:
 
 - **Code wins.** A requirement states what the code does now. Where docs or tests disagree, the requirement follows the code.
@@ -176,7 +177,7 @@ Along the way:
 | When | It recommends |
 |---|---|
 | Matt's setup hasn't run | `/setup-matt-pocock-skills` |
-| An existing repo isn't conformed | `/conform` |
+| The repo isn't conformed | `/conform` |
 | You're describing something broken | `/diagnosing-bugs` |
 | A branch is ahead of `main` and hasn't been reviewed | `/code-review main` |
 | It's been reviewed | `/pr`, or merge to main when there's no remote |
