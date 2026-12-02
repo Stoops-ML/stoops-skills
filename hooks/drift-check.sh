@@ -3,7 +3,9 @@
 #
 # A `git commit` by Claude that stages a source file must also change a
 # Requirements area file (docs/requirements/*.md other than README.md), or its
-# message's final trailer block must hold "Requirements: unchanged — <reason>".
+# message's final trailer block must hold "Requirements: unchanged — <reason>"
+# (no observable change) or "Requirements: restored — req-xxx-nnn" (a fix that
+# brings the code back in line with that active, unchanged requirement).
 # Files that can't change behaviour (tests, lockfiles, docs, plumbing, and the
 # repo's own docs/requirements/.drift-ignore patterns) don't count as source.
 # Commits the hook can't fully see (-a, paths, staging in the same command, or
@@ -267,7 +269,11 @@ PERL
 # "Requirements: unchanged — <reason>" (`-` or `--` in place of the em dash).
 # Exits 0 if it sits in the final trailer block with a reason of at least three
 # words, 2 if a "Requirements: unchanged" line appears anywhere else or
-# malformed, and 1 if there's none. The final trailer block is the last
+# malformed, and 1 if there's none. Failing that it looks for
+# "Requirements: restored — req-xxx-nnn" in the final trailer block: it prints
+# each such ID and exits 10 (the caller checks the IDs name active
+# requirements), or exits 3 if a "Requirements: restored" line appears anywhere
+# else or malformed. The final trailer block is the last
 # paragraph, when it isn't the subject paragraph and every line in it is
 # "Token: value" or a folded continuation of one.
 TRAILER_CHECK=$(cat <<'PERL'
@@ -295,7 +301,14 @@ for ($has_block ? @{ $paragraphs[-1] } : ()) {
   my @words = split ' ', $1;
   exit 0 if @words >= 3;
 }
-exit(grep(/^[ \t]*Requirements[ \t]*:[ \t]*unchanged\b/i, map { @$_ } @paragraphs) ? 2 : 1);
+my @restored;
+for ($has_block ? @{ $paragraphs[-1] } : ()) {
+  push @restored, $1 if /^Requirements:[ \t]*restored[ \t]+(?:\xE2\x80\x94|--?)[ \t]+(req-[a-z]{3}-[0-9]{3})[ \t]*$/;
+}
+my @lines = map { @$_ } @paragraphs;
+exit 2 if grep { /^[ \t]*Requirements[ \t]*:[ \t]*unchanged\b/i } @lines;
+if (@restored) { print "$_\n" for @restored; exit 10 }
+exit(grep(/^[ \t]*Requirements[ \t]*:[ \t]*restored\b/i, @lines) ? 3 : 1);
 PERL
 )
 
@@ -491,11 +504,22 @@ done
 
 [ "${#checked_sources[@]}" -gt 0 ] || exit 0
 trailer_status=0
-printf '%s' "$message" | perl -e "$TRAILER_CHECK" -- "${trailers[@]+"${trailers[@]}"}" || trailer_status=$?
+restored_ids="$(printf '%s' "$message" | perl -e "$TRAILER_CHECK" -- "${trailers[@]+"${trailers[@]}"}")" || trailer_status=$?
 case "$trailer_status" in
   0) exit 0 ;;
   1) ;;
   2) deny "The Requirements trailer must be in the message's final trailer block and give a reason of at least three words: \"Requirements: unchanged — <reason>\"." ;;
+  3) deny "The restored trailer must be in the message's final trailer block and name one Requirement ID: \"Requirements: restored — req-xxx-nnn\"." ;;
+  10)
+    # Each ID must head an active (not retired) requirement in an area file at
+    # HEAD, so a commit can't vouch for a requirement it adds itself.
+    while IFS= read -r id; do
+      if ! git -C "$repo_root" grep -q -E "^### $id\\b" HEAD -- ':(glob)docs/requirements/*.md' ':!docs/requirements/README.md' 2>/dev/null; then
+        deny "The restored trailer names $id, which is not an active requirement in docs/requirements/. Name the requirement the fix restores."
+      fi
+    done <<< "$restored_ids"
+    exit 0
+    ;;
   *) exit 1 ;;
 esac
 
@@ -503,4 +527,4 @@ source_summary="${checked_sources[0]}"
 if [ "${#checked_sources[@]}" -ge 2 ]; then source_summary+=", ${checked_sources[1]}"; fi
 if [ "${#checked_sources[@]}" -gt 2 ]; then source_summary+=", +$((${#checked_sources[@]} - 2)) more"; fi
 
-deny "Drift check: this commit changes source files ($source_summary) but no Requirements area file in docs/requirements/. Update the affected requirement in this same commit, or, if observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged — <reason>\"."
+deny "Drift check: this commit changes source files ($source_summary) but no Requirements area file in docs/requirements/. Update the affected requirement in this same commit, or, if observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged — <reason>\"; if it fixes code to match an existing requirement, \"Requirements: restored — req-xxx-nnn\"."

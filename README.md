@@ -136,7 +136,7 @@ There is no requirements skill. `/conform` installs a section into your `CLAUDE.
 
 ### The drift check
 
-The plugin ships a `PreToolUse` hook that checks each `git commit` Claude runs. A commit that stages a source file must also change a Requirements area file (any `docs/requirements/*.md` other than `README.md`). If observable behaviour doesn't change, the commit message can end with the trailer `Requirements: unchanged — <reason>` instead. A scaffold commit made before any idea (such as one from `npm init`) passes the same way, with that trailer; there is no separate exemption for scaffolds.
+The plugin ships a `PreToolUse` hook that checks each `git commit` Claude runs. A commit that stages a source file must also change a Requirements area file (any `docs/requirements/*.md` other than `README.md`). If observable behaviour doesn't change, the commit message can end with the trailer `Requirements: unchanged — <reason>` instead. A fix that brings the code back in line with an existing, unchanged requirement ends with `Requirements: restored — req-xxx-nnn` instead; the ID must head an active (not retired) requirement in an area file at `HEAD`. A scaffold commit made before any idea (such as one from `npm init`) passes the same way, with that trailer; there is no separate exemption for scaffolds.
 
 - Files that can't change behaviour are exempt, so a commit of only these passes:
   - tests: `test/`, `tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `*_test.*`, `test_*.*`
@@ -157,7 +157,7 @@ The plugin ships a `PreToolUse` hook that checks each `git commit` Claude runs. 
 
 The `## Requirements` section of `CODING_STANDARDS.md` tells `/code-review` to:
 
-- read every commit message in the range, and read the diff of each commit with a `Requirements: unchanged` trailer, flagging it if the diff changes described behaviour or adds behaviour no requirement covers;
+- read every commit message in the range, and read the diff of each commit with a `Requirements: unchanged` or `Requirements: restored` trailer, flagging it if the diff changes described behaviour or adds behaviour no requirement covers;
 - check that each behaviour-changing commit added, changed or retired the matching requirement, in the right area file;
 - flag status problems: code landing for a *proposed* requirement, a requirement *approved* in the range but not *implemented* by its end, an *implemented* `test` requirement with no test whose name contains its ID, and an *implemented* requirement whose pass criterion is still `TBD`;
 - flag requirement quality in each touched area file: no "shall", several behaviours in one statement, missing or restated rationale, contradictions, duplicates and unspecified failure behaviour.

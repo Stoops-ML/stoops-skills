@@ -201,7 +201,7 @@ assert_deny() {
 }
 
 deny_1() {
-  echo "Drift check: this commit changes source files ($1) but no Requirements area file in docs/requirements/. Update the affected requirement in this same commit, or, if observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged — <reason>\"."
+  echo "Drift check: this commit changes source files ($1) but no Requirements area file in docs/requirements/. Update the affected requirement in this same commit, or, if observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged — <reason>\"; if it fixes code to match an existing requirement, \"Requirements: restored — req-xxx-nnn\"."
 }
 DENY_UNSEEABLE='Drift check can'\''t see what this commit will include. Stage files with git add in a separate command, then run git commit -m "…" with no paths and no -a.'
 DENY_NO_MESSAGE='Drift check needs the commit message up front. Pass it with -m or -F (or -C / --no-edit).'
@@ -666,6 +666,61 @@ Requirements: unchanged — pure rename, no behaviour"'
     stage src/app.ts docs/requirements/auth.md
     run_hook "$TOOL" 'git commit -m "Add login" -m "Requirements: unchanged — no"'
     assert_allow
+    case_end
+  fi
+
+  # restored: a fix that brings code back in line with an unchanged requirement.
+  restored_repo() {
+    adopt
+    printf '# Auth\n\n## Requirements\n\n### req-aut-004: Lock after failures\n\n### ~~req-aut-002~~: Old (retired)\n' > docs/requirements/auth.md
+    git add docs/requirements/auth.md
+    git commit -q -m 'Add auth area'
+    stage src/app.ts
+  }
+
+  if case_start "smoke: $TOOL: restored: a trailer naming an active requirement passes"; then
+    restored_repo
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004"'
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: a trailer naming an unknown requirement is denied"; then
+    restored_repo
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-009"'
+    assert_deny 'The restored trailer names req-aut-009, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: a trailer naming a retired requirement is denied"; then
+    restored_repo
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-002"'
+    assert_deny 'The restored trailer names req-aut-002, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: an ID that appears only as an example in README.md is denied"; then
+    restored_repo
+    printf '### req-aut-003: Example\n' >> docs/requirements/README.md
+    git add docs/requirements/README.md
+    git commit -q -m 'Example'
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-003"'
+    assert_deny 'The restored trailer names req-aut-003, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: a trailer with no ID is denied"; then
+    restored_repo
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — the lock requirement"'
+    assert_deny 'The restored trailer must be in the message'\''s final trailer block and name one Requirement ID: "Requirements: restored — req-xxx-nnn".'
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: a trailer outside the final block is denied"; then
+    restored_repo
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004" -m "Some closing prose."'
+    assert_deny 'The restored trailer must be in the message'\''s final trailer block and name one Requirement ID: "Requirements: restored — req-xxx-nnn".'
     case_end
   fi
 

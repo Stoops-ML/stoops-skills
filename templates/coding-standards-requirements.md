@@ -8,6 +8,9 @@ Requirements in `docs/requirements/` must describe the code as it is. See
    Flag it if the diff changes behaviour a requirement describes, or adds
    observable behaviour no requirement covers. Refactors, renames and
    performance work with the same observable results are fine.
+   For each commit with `Requirements: restored — req-xxx-nnn`, read its diff
+   too. Flag it if the requirement's text no longer matches what the code now
+   does, or the diff changes behaviour that requirement doesn't describe.
 3. For each commit that changes behaviour, check the matching requirement was
    added, changed or retired in that commit, in the right area file.
 4. Status:
