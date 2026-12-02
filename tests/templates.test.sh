@@ -35,7 +35,7 @@ lines "$readme" | grep -q -x '<!-- /stoops-skills:format -->' && ok "README clos
 # With no Areas the placeholder line is dropped: the table must then be header and separator only.
 table="$(lines "$readme" | grep -v -F '{{AREA_ROWS}}' | sed -n '/^## Areas$/,/^Retired area codes/p' | grep '^|')"
 [ "$(echo "$table" | grep -c '')" -eq 2 ] && echo "$table" | head -1 | grep -q '^| Code | Area | File | Scope |$' && ok "README renders a header-only Area table with no Areas" || fail "README with no Area rows must leave a header and separator only"
-[ "$(lines "$readme" | grep -n -F '{{AREA_ROWS}}' | cut -d: -f1)" -eq "$(lines "$readme" | grep -n '^|---' | cut -d: -f1 | head -1 | awk '{print $1+1}')" ] && ok "placeholder sits directly under the table separator" || fail "{{AREA_ROWS}} must sit right under the separator row"
+[ "$(lines "$readme" | grep -A1 -m1 '^|---' | tail -1)" = '{{AREA_ROWS}}' ] && ok "placeholder sits directly under the table separator" || fail "{{AREA_ROWS}} must sit right under the separator row"
 lines "$readme" | grep -q -x '## Conventions' && ok "README has ## Conventions" || fail "README ## Conventions"
 
 [ "$(lines "$T/coding-standards-requirements.md" | head -1)" = "## Requirements" ] && ok "CODING_STANDARDS text starts with ## Requirements" || fail "CODING_STANDARDS text heading"

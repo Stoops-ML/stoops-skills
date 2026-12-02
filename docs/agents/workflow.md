@@ -24,6 +24,10 @@ Matt's `/to-spec`, `/to-tickets` and `/implement` can only be started by the use
 2. Check each commit against the drift check before making it: `git add`, then `bash tests/hook-try.sh <repo> 'git commit -m "…"'` prints `allow` or the deny reason.
 3. Seed the review: `bash tests/conventions-trial-seed.sh <repo>` adds one fault per commit on a branch `seeded`. Review `<old HEAD>..seeded` and expect every fault to be raised.
 
+## Writing tickets
+
+Name a skill in an acceptance criterion by its name ("the `conform` skill has…"), not by `SKILL.md`. Where its text goes (inline, or a sibling file behind a pointer) is the implementer's call under `CODING_STANDARDS.md`.
+
 ## `/implement` then review
 
 `/implement` asks for a review before the commit, but `/code-review` needs a fixed point and an uncommitted diff against `HEAD` is empty. So:
