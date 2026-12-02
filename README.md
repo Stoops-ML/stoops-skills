@@ -50,12 +50,12 @@ bash tests/drift-check.test.sh drift-ignore
 ```mermaid
 flowchart TD
     setup["/setup-matt-pocock-skills"] --> conform["/conform"]
-    conform --> idea((Idea))
+    conform --> idea(("Idea"))
 
     idea --> grill["/grill-with-docs"]
-    bug([Something's broken]) --> diag["/diagnosing-bugs"]
-    issues([Issue backlog]) --> triage["/triage"]
-    fog([Big foggy effort]) --> way["/wayfinder"]
+    bug(["Something is broken"]) --> diag["/diagnosing-bugs"]
+    issues(["Issue backlog"]) --> triage["/triage"]
+    fog(["Big foggy effort"]) --> way["/wayfinder"]
 
     way --> spec
     grill --> spec
@@ -74,9 +74,9 @@ flowchart TD
     ship --> retro["/retro"] --> clear["/clear"]
     clear -. next idea .-> idea
 
-    hook{{drift hook on every<br/>git commit by Claude}} -.-> impl
+    hook{{"drift hook on every<br/>git commit by Claude"}} -.-> impl
 
-    next["/whats-next<br/>ask at any point"]
+    whatsnext["/whats-next<br/>ask at any point"]
 
     classDef req fill:#fde68a,stroke:#b45309,color:#000
     class spec,tickets,impl req
