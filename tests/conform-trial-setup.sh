@@ -63,12 +63,13 @@ git -c user.name=trial -c user.email=trial@example.com commit -q -m "Initial tri
 
 if [ "${2:-}" = "--installed" ]; then
   T="$ROOT/templates"
+  F="$ROOT/tests/fixtures"
   mkdir -p docs/requirements .scratch/conform
-  # The installed text is the v1 text: the current templates minus the v2 additions
-  # (rule 6, the Area-creation rule), so re-runs have a version to upgrade from.
-  { printf '\n'; tr -d '\r' < "$T/claude-md-section.md" | grep -v -E '^6\. '; } >> CLAUDE.md
+  # The installed conventions text is the frozen v1 copy in tests/fixtures, so
+  # re-runs have an old version to upgrade from whatever the templates become.
+  { printf '\n'; tr -d '\r' < "$F/claude-md-section.v1.md"; } >> CLAUDE.md
   rows='| aut | Authentication | authentication.md | Sign-in |\n| bil | Billing | billing.md | Charges |\n| cfg | Configuration | configuration.md | Settings |'
-  tr -d '\r' < "$T/requirements-readme.md" | sed 's/stoops-skills:format v[0-9]* -->/stoops-skills:format v1 -->/' | awk -v rows="$rows" '{ if ($0 == "{{AREA_ROWS}}") { gsub(/\\n/, "\n", rows); print rows } else print }' > docs/requirements/README.md
+  tr -d '\r' < "$F/requirements-readme.v1.md" | awk -v rows="$rows" '{ if ($0 == "{{AREA_ROWS}}") { gsub(/\\n/, "\n", rows); print rows } else print }' > docs/requirements/README.md
   { printf '# Coding standards\n\n'; tr -d '\r' < "$T/coding-standards-requirements.md"; } > CODING_STANDARDS.md
   printf '# conform: pending areas\n# bil: Billing\n/src/billing/\n# cfg: Configuration\n/src/config/\n' > docs/requirements/.drift-ignore
   printf '# Conform progress\n\nFormat version: v1\n\n## Areas\n\n1. aut — Authentication — reviewed\n   - paths: /src/auth/\n2. bil — Billing — pending\n   - paths: /src/billing/\n3. cfg — Configuration — pending\n   - paths: /src/config/\n\n## Open items\n\n- none yet\n' > .scratch/conform/progress.md

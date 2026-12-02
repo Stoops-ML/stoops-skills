@@ -30,7 +30,7 @@ Compare format versions. The repo's is in the `<!-- stoops-skills:format vN -->`
 
 ## Upgrade
 
-Do these, then commit once (`Upgrade stoops-skills conventions to vN`, body listing what changed):
+Do these, then commit once (`Upgrade stoops-skills conventions to vN`, body listing what changed). When the upgrade is part of a partly conformed re-run, this is the one commit: skip "Partly conformed" step 4 for these files.
 
 1. **README format part.** Replace everything from the `<!-- stoops-skills:format vOLD -->` line to the `<!-- /stoops-skills:format -->` line inclusive with the same span from the plugin's template, which carries the new marker. Leave the area table, `Retired area codes…` line and `## Conventions` exactly as they are, whatever the template says there.
 2. **`CLAUDE.md` section**: replace between its markers as in "Partly conformed", step 1.

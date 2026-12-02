@@ -2,7 +2,7 @@
 
 ## Tests
 
-- `tests/drift-check.test.sh`: the drift check hook, at one seam. Slow (about two minutes): run it in the background, or filter by case name (`bash tests/drift-check.test.sh smoke:`).
+- `tests/drift-check.test.sh`: the drift check hook, at one seam. Slow (about two minutes): run it with `run_in_background` and wait for the completion notice (a shell `&` subshell loses the output), or filter by case name (`bash tests/drift-check.test.sh smoke:`).
 - `tests/templates.test.sh`: the installed templates and the `/conform` skill's links to them. Fast.
 - `tests/whats-next-facts.test.sh`: the repo facts `/whats-next` reads (`skills/whats-next/facts.sh`). Fast. The decision table is a prompt, tried by hand like the other skills.
 - A pre-commit hook (`.claude/hooks/syntax-check.sh`) runs the shell syntax check and the `smoke:` cases before every commit Claude makes.
@@ -11,7 +11,7 @@
 
 Skills are prompts, so they are tried in a scratch repo, not unit-tested. This section covers `/conform`; the conventions trial is below it.
 
-1. `bash tests/conform-trial-setup.sh <new-directory>` builds the scratch repo (`--no-setup` leaves out Matt's setup; `--installed` starts from a partly conformed repo at format v1, for re-runs).
+1. `bash tests/conform-trial-setup.sh <new-directory>` builds the scratch repo (`--no-setup` leaves out Matt's setup; `--installed` starts from a partly conformed repo at format v1, built from the frozen copies in `tests/fixtures/`, for re-runs).
 2. Run the skill there. A nested `claude -p` run needs the user's approval, and the permission classifier refuses it in auto mode; the fallback is to follow `skills/conform/SKILL.md` by hand in the scratch repo, stating that in the ticket.
 3. `bash tests/conform-trial-check.sh <repo> <code> <area-file> <reviewed-source> <pending-source>` checks the mechanical facts. Comparing the requirements and their statuses against the spec stays manual.
 4. For re-runs, `bash tests/conform-rerun-check.sh <repo> <before-commit> <same|upgrade|resume>` checks the mechanical facts of each case.
@@ -30,7 +30,7 @@ Matt's `/to-spec`, `/to-tickets` and `/implement` can only be started by the use
 
 1. Note the base before starting: `git rev-parse HEAD`.
 2. Implement and run the tests.
-3. Tick the ticket's criteria and add its trial notes (saying so when a trial was followed by hand), then commit the work.
+3. Tick the ticket's criteria and add its trial notes (saying so when a trial was followed by hand, and giving the `drift-check.test.sh` pass count when it was run), then commit the work.
 4. Review with the base as the fixed point: `/code-review <base>`. Run its Standards and Spec sub-agents in parallel; sub-agents are authorised for this step in this repo.
 5. Fix what the review finds in a follow-up commit.
 6. Set the ticket's `Status: resolved` in that commit. `/whats-next` reads the `Status:` lines, so a finished ticket left at `ready-for-agent` gets recommended again.

@@ -1,0 +1,42 @@
+# Requirements
+
+<!-- stoops-skills:format v1 -->
+Each Area has one file in this directory describing what that part of the system does now. Requirements describe the code as it is; when behaviour changes, the requirement changes in the same commit.
+
+## File format
+
+An area file has a header (area name, code, one-paragraph scope), then `## Requirements`: a flat list in ID order. One requirement:
+
+```markdown
+### req-aut-003: Lock after repeated failures
+
+When a user fails sign-in 5 times within 15 minutes, the system shall lock the account for 30 minutes.
+
+- Status: implemented
+- Rationale: Slows password guessing without permanent lockouts that need support.
+- Verification: test: tests/auth.test.ts "req-aut-003 locks after 5 failures"
+- Source: .scratch/login-hardening/spec.md
+- Legacy ID: AUTH-12
+```
+
+- **Requirement ID**: `req-xxx-nnn`. `xxx` is the Area's three-letter code from the table below; `nnn` is zero-padded and unique within the Area. IDs are never reused and never encode type.
+- **Attributes**, in this order: Status, Rationale, Verification, Source, Legacy ID (only when one exists; comma-separated if several), then any optional attributes listed under Conventions.
+- **Status** is lifecycle only: `proposed`, `approved`, `implemented`, `retired`. Whether a requirement is verified is never stored; it's found by checking its pass criterion.
+- **Rationale** is required in every status. `unknown (derived from code)` keeps a requirement *proposed* until someone writes the reason or confirms it's arbitrary ("historical; no known constraint").
+- **Verification**: method (`test`, `inspection`, `analysis`, `demonstration`) plus pass criterion. `TBD` is allowed only before *implemented*.
+- **Source** is required and append-only: the Spec or ticket that wrote the requirement, or `conform (derived from code)`.
+- **Retired**: the heading becomes `### ~~req-aut-002~~: <title> (retired)` with a `Retired:` attribute giving the reason and the Spec or issue.
+- One "shall" per requirement. Error or rejection behaviour is its own requirement.
+<!-- /stoops-skills:format -->
+
+## Areas
+
+| Code | Area | File | Scope |
+|---|---|---|---|
+{{AREA_ROWS}}
+
+Retired area codes stay in the table, marked retired.
+
+## Conventions
+
+Optional attributes: none yet. Add, for example, `Priority (must/should/could)` or `Type (FR/NFR)` here, then use them in every area file.
