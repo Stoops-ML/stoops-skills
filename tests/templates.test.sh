@@ -32,6 +32,10 @@ fixture_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v1.md" | grep -o -m
 [ "$fixture_v" = v1 ] && [ "$tpl_v" != v1 ] && ok "frozen v1 fixture is older than the template" || fail "tests/fixtures must stay v1 and the template must be past it"
 lines "$readme" | grep -q -x '<!-- /stoops-skills:format -->' && ok "README closes the format part" || fail "README format close marker"
 [ "$(lines "$readme" | grep -c -F '{{AREA_ROWS}}')" -eq 1 ] && ok "README has one area-rows placeholder" || fail "README needs exactly one {{AREA_ROWS}}"
+# With no Areas the placeholder line is dropped: the table must then be header and separator only.
+table="$(lines "$readme" | grep -v -F '{{AREA_ROWS}}' | sed -n '/^## Areas$/,/^Retired area codes/p' | grep '^|')"
+[ "$(echo "$table" | grep -c '')" -eq 2 ] && echo "$table" | head -1 | grep -q '^| Code | Area | File | Scope |$' && ok "README renders a header-only Area table with no Areas" || fail "README with no Area rows must leave a header and separator only"
+[ "$(lines "$readme" | grep -n -F '{{AREA_ROWS}}' | cut -d: -f1)" -eq "$(lines "$readme" | grep -n '^|---' | cut -d: -f1 | head -1 | awk '{print $1+1}')" ] && ok "placeholder sits directly under the table separator" || fail "{{AREA_ROWS}} must sit right under the separator row"
 lines "$readme" | grep -q -x '## Conventions' && ok "README has ## Conventions" || fail "README ## Conventions"
 
 [ "$(lines "$T/coding-standards-requirements.md" | head -1)" = "## Requirements" ] && ok "CODING_STANDARDS text starts with ## Requirements" || fail "CODING_STANDARDS text heading"
@@ -43,6 +47,16 @@ skill="$ROOT/skills/conform/SKILL.md"
 grep -q -F 'references/matt-setup.md' "$skill" && ok "conform points at the shared setup check" || fail "conform must point at references/matt-setup.md"
 grep -q -F 'hooks/drift-check.sh' "$skill" && ok "conform reads the hook's exempt list" || fail "conform must point at the hook's DEFAULT_EXEMPT"
 grep -q -F '__tests__' "$skill" && fail "conform copies the exempt list; point at DEFAULT_EXEMPT instead" || ok "conform doesn't copy the exempt list"
+
+grep -q -E '^### No source$' "$skill" && ok "conform has the no-source branch" || fail "conform needs a '### No source' branch"
+grep -q -F 'skip steps 2, 3, 4 and 6' "$skill" && ok "no-source branch says which steps it skips" || fail "no-source branch must say it skips steps 2, 3, 4 and 6"
+grep -q -E '^### No-source install$' "$skill" && ok "conform has the no-source install variations" || fail "conform needs a '### No-source install' section"
+ns="$(lines "$skill" | sed -n '/^### No-source install$/,/^## 6\./p')"
+for w in 'pending areas` block' 'No `.scratch/conform/progress.md`' 'header comment only' 'drift check is on now' 'Requirements: unchanged' '/to-spec' 'first Area' 'nothing to do'; do
+  echo "$ns" | grep -q -F "$w" && ok "no-source install mentions '$w'" || fail "no-source install must mention '$w'"
+done
+echo "$ns" | grep -q -F 'Areas are all pending, so nothing is blocked' && fail "no-source report must not say Areas are all pending, so nothing is blocked" || ok "no-source report avoids the pending-areas wording"
+grep -q -F 'nothing to do' "$skill" || fail "SKILL.md must say a no-source re-run has nothing to do"
 
 draft="$ROOT/skills/conform/draft-area.md"
 grep -q -E '^## 6. Draft and review one Area' "$skill" && ok "conform step 6 exists" || fail "conform needs step 6"
