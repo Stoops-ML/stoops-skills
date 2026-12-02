@@ -713,14 +713,52 @@ Requirements: unchanged — pure rename, no behaviour"'
   if case_start "$TOOL: restored: a trailer with no ID is denied"; then
     restored_repo
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — the lock requirement"'
-    assert_deny 'The restored trailer must be in the message'\''s final trailer block and name one Requirement ID: "Requirements: restored — req-xxx-nnn".'
+    assert_deny 'The restored trailer must be in the message'\''s final trailer block and name a Requirement ID: "Requirements: restored — req-xxx-nnn".'
     case_end
   fi
 
   if case_start "$TOOL: restored: a trailer outside the final block is denied"; then
     restored_repo
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004" -m "Some closing prose."'
-    assert_deny 'The restored trailer must be in the message'\''s final trailer block and name one Requirement ID: "Requirements: restored — req-xxx-nnn".'
+    assert_deny 'The restored trailer must be in the message'\''s final trailer block and name a Requirement ID: "Requirements: restored — req-xxx-nnn".'
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: a hyphen or double hyphen stands in for the em dash"; then
+    restored_repo
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored - req-aut-004"'
+    assert_allow
+    git reset -q --soft HEAD
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored -- req-aut-004"'
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: several IDs must each be active"; then
+    restored_repo
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004
+Requirements: restored — req-aut-004"'
+    assert_allow
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004
+Requirements: restored — req-aut-009"'
+    assert_deny 'The restored trailer names req-aut-009, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: a bad unchanged trailer beside a restored one is still denied"; then
+    restored_repo
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: unchanged — no
+Requirements: restored — req-aut-004"'
+    assert_deny "$DENY_TRAILER"
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: amend reads active requirements from HEAD"; then
+    restored_repo
+    git commit -q -m 'Fix' -m 'Requirements: restored — req-aut-004'
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit --amend --no-edit'
+    assert_allow
     case_end
   fi
 

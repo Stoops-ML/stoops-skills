@@ -273,7 +273,9 @@ PERL
 # "Requirements: restored — req-xxx-nnn" in the final trailer block: it prints
 # each such ID and exits 10 (the caller checks the IDs name active
 # requirements), or exits 3 if a "Requirements: restored" line appears anywhere
-# else or malformed. The final trailer block is the last
+# else or malformed. (Exit 10 is just a code that can't be mistaken for a
+# crash: perl dies with 255, and 1-3 already mean "no trailer", "bad
+# unchanged" and "bad restored".) The final trailer block is the last
 # paragraph, when it isn't the subject paragraph and every line in it is
 # "Token: value" or a folded continuation of one.
 TRAILER_CHECK=$(cat <<'PERL'
@@ -509,12 +511,12 @@ case "$trailer_status" in
   0) exit 0 ;;
   1) ;;
   2) deny "The Requirements trailer must be in the message's final trailer block and give a reason of at least three words: \"Requirements: unchanged — <reason>\"." ;;
-  3) deny "The restored trailer must be in the message's final trailer block and name one Requirement ID: \"Requirements: restored — req-xxx-nnn\"." ;;
+  3) deny "The restored trailer must be in the message's final trailer block and name a Requirement ID: \"Requirements: restored — req-xxx-nnn\"." ;;
   10)
     # Each ID must head an active (not retired) requirement in an area file at
     # HEAD, so a commit can't vouch for a requirement it adds itself.
     while IFS= read -r id; do
-      if ! git -C "$repo_root" grep -q -E "^### $id\\b" HEAD -- ':(glob)docs/requirements/*.md' ':!docs/requirements/README.md' 2>/dev/null; then
+      if ! git -C "$repo_root" grep -q -w -E "^### $id" HEAD -- ':(glob)docs/requirements/*.md' ':!docs/requirements/README.md' 2>/dev/null; then
         deny "The restored trailer names $id, which is not an active requirement in docs/requirements/. Name the requirement the fix restores."
       fi
     done <<< "$restored_ids"
