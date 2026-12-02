@@ -13,7 +13,7 @@ A part of the system whose behaviour one Requirements file describes, named by a
 _Avoid_: module, component (for this meaning), section
 
 **Conform**:
-To bring an existing repo onto the spec-driven workflow by drafting its Requirements from the code as it is now, area by area, for a person to review.
+To bring a repo onto the spec-driven workflow by installing its conventions and, when the repo already has source, drafting its Requirements from the code as it is now, area by area, for a person to review. A repo with no source is conformed by the install alone.
 _Avoid_: migrate, onboard, backfill
 
 **Requirement ID**:
@@ -43,3 +43,11 @@ _Avoid_: spec drift, docs lag
 **Spec**:
 A one-off description of what a single feature will change, written before the work and not maintained afterwards.
 _Avoid_: requirements, PRD
+
+**User story**:
+A statement of who wants a behaviour and why, written in a Spec before the work and kept unchanged afterwards as a record of where requirements came from. It is not a requirement and is never maintained.
+_Avoid_: requirement, need
+
+**Stories file**:
+The file in `docs/stories/` holding a Spec's user stories, copied exactly as written and never edited afterwards. A requirement written from a Spec names it as its `Source:`.
+_Avoid_: story store, backlog

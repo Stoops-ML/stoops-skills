@@ -1,6 +1,6 @@
 # 03: User guide explains where stories are kept
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 
 ## What to build
@@ -18,4 +18,4 @@ A reader of the README learns where user stories are saved after `/to-spec` and 
 
 - Added a `### Where user stories are kept` subsection under the requirements-first step (not a new `##`, so the six-section check holds) and changed the worked example's `Source:` to `docs/stories/login-hardening.md`.
 - `bash tests/templates.test.sh` passes, including the README section-order and skill-name checks. The only README link, `#conforming-an-existing-repo`, still resolves. Prose reads correctly (manual).
-- The README uses only terms `GLOSSARY.md` defines (Spec, Requirements, User story). The User story entry is an uncommitted edit in the working tree and was left unstaged.
+- The README uses only terms `GLOSSARY.md` defines (Spec, Requirements, User story). Review found "stories file" undefined and the User story entry uncommitted; the review follow-up adds a **Stories file** entry and commits `GLOSSARY.md`.
