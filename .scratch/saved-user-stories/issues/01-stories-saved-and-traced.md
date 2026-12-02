@@ -1,6 +1,6 @@
 # 01: Stories are saved and traced through the installed conventions
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: conform-new-repos ticket 01 (area-creation rule), which edits the same installed `CLAUDE.md` text and bumps the same format version
 
 ## What to build

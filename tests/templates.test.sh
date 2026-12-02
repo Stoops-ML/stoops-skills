@@ -31,7 +31,8 @@ lines "$section" | grep -E '^4\. ' | grep -q -F 'the stories file for work from 
 
 readme="$T/requirements-readme.md"
 lines "$readme" | grep -q -E '^<!-- stoops-skills:format v[0-9]+ -->$' && ok "README has a versioned format marker" || fail "README format marker"
-lines "$readme" | grep -F -- '- **Source**' | grep -q -F 'stories file (`docs/stories/<slug>.md`)' && lines "$readme" | grep -F -- '- **Source**' | grep -q -F 'ticket when there was no Spec' && lines "$readme" | grep -F -- '- **Source**' | grep -q -F 'conform (derived from code)' && lines "$readme" | grep -F -- '- **Source**' | grep -q -F 'stay as written' && ok "README describes Source as stories file, then ticket, conform unchanged, old entries kept" || fail "README Source description"
+source_attr="$(lines "$readme" | grep -F -- '- **Source**')"
+echo "$source_attr" | grep -q -F 'stories file (`docs/stories/<slug>.md`)' && echo "$source_attr" | grep -q -F 'ticket when there was no Spec' && echo "$source_attr" | grep -q -F 'conform (derived from code)' && echo "$source_attr" | grep -q -F 'stay as written' && ok "README describes Source as stories file, then ticket, conform unchanged, old entries kept" || fail "README Source description"
 tpl_v="$(lines "$readme" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
 skill_v="$(lines "$ROOT/skills/conform/SKILL.md" | grep -o -m1 'Format version: v[0-9]*' | grep -o 'v[0-9]*$')"
 fixture_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v1.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
