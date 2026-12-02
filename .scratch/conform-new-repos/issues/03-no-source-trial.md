@@ -1,6 +1,6 @@
 # 03: No-source trial
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01, 02
 
 ## What to build
