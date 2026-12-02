@@ -28,7 +28,7 @@ Matt's `/to-spec`, `/to-tickets` and `/implement` can only be started by the use
 
 ## Writing tickets
 
-For each trial criterion, say which script checks it, or mark it manual; a criterion with no mechanical form (such as "a re-run changes nothing") invites a weaker stand-in.
+For each trial criterion, say which script checks it, or mark it manual; a criterion with no mechanical form (such as "a re-run changes nothing") invites a weaker stand-in. In a docs-only ticket the README structure check is `bash tests/templates.test.sh`; mark prose and diagram criteria (such as "the flowchart still renders") manual.
 
 Name a skill in an acceptance criterion by its name ("the `conform` skill has…"), not by `SKILL.md`. Where its text goes (inline, or a sibling file behind a pointer) is the implementer's call under `CODING_STANDARDS.md`.
 
