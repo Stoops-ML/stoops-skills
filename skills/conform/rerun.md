@@ -36,4 +36,6 @@ Do these, then commit once (`Upgrade stoops-skills conventions to vN`, body list
 2. **`CLAUDE.md` section**: replace between its markers as in "Partly conformed", step 1.
 3. **`CODING_STANDARDS.md` `## Requirements`**: never overwrite it. Compare the file's `## Requirements` section (to the next `##` heading or end of file) with `${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md`. If they differ, show the diff, explain what changed, and ask whether to apply the plugin's text, keep the user's, or merge by hand. Apply only on a yes, and only to that section. If they are identical, or the file has no such section, say so (offer the text if it's missing) and write nothing. This file may be changed after the upgrade commit if the user answers later; commit it alone as `Update CODING_STANDARDS Requirements section`.
 
+4. **`.scratch/conform/progress.md`**, when it exists: set its `Format version:` line to the new version. The file is expected to be uncommitted, so leave it out of the commit.
+
 Report what was replaced, what was left alone, and the answer on `CODING_STANDARDS.md`.

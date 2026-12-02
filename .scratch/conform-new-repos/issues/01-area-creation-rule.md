@@ -1,6 +1,6 @@
 # 01: Area-creation rule in the installed conventions
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: None (can start immediately)
 
 ## What to build
@@ -19,3 +19,7 @@ The installed `CLAUDE.md` section tells `/to-spec`, and `/implement` for work wi
 ## Trial notes
 
 Re-run on a repo installed at the old format version, followed by hand (a nested `claude -p` run is refused in auto mode). `conform-trial-setup.sh --installed` now builds the v1 text: the current templates minus rule 6, with the README marker set to v1. I followed the upgrade steps of `skills/conform/rerun.md` in that repo: replaced the README format span and the `CLAUDE.md` section, left `CODING_STANDARDS.md` alone (its text is unchanged) and made one commit. `conform-rerun-check.sh <repo> <before> upgrade` passed: format marker changed (v1 to v2), area table and Conventions untouched, format span still closed. The repo's `CLAUDE.md` gained rule 6.
+
+`tests/drift-check.test.sh` was run once on the implementation commit: 148 passed, 0 failed. `tests/templates.test.sh` passes.
+
+Review (`/code-review 0108341`): no standards violations. The spec review found that the upgrade steps never updated the `Format version:` line in `progress.md`; step 4 was added to `skills/conform/rerun.md` for that.
