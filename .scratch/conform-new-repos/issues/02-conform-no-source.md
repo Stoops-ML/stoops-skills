@@ -1,6 +1,6 @@
 # 02: `/conform` handles a repo with no source
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: None (can start immediately)
 
 ## What to build
@@ -19,4 +19,4 @@ Running `/conform` in a repo with no source does the install and nothing else. A
 
 ## Notes
 
-`tests/templates.test.sh` passes. The no-source trial is ticket 03.
+`tests/templates.test.sh` passes. No trial was run; the no-source trial is ticket 03. Review fixes: the branch moved to `skills/conform/no-source.md`, and step 5's pending-areas report is limited to repos with source.

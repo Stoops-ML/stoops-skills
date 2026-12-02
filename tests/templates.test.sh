@@ -48,15 +48,15 @@ grep -q -F 'references/matt-setup.md' "$skill" && ok "conform points at the shar
 grep -q -F 'hooks/drift-check.sh' "$skill" && ok "conform reads the hook's exempt list" || fail "conform must point at the hook's DEFAULT_EXEMPT"
 grep -q -F '__tests__' "$skill" && fail "conform copies the exempt list; point at DEFAULT_EXEMPT instead" || ok "conform doesn't copy the exempt list"
 
-grep -q -E '^### No source$' "$skill" && ok "conform has the no-source branch" || fail "conform needs a '### No source' branch"
-grep -q -F 'skip steps 2, 3, 4 and 6' "$skill" && ok "no-source branch says which steps it skips" || fail "no-source branch must say it skips steps 2, 3, 4 and 6"
-grep -q -E '^### No-source install$' "$skill" && ok "conform has the no-source install variations" || fail "conform needs a '### No-source install' section"
-ns="$(lines "$skill" | sed -n '/^### No-source install$/,/^## 6\./p')"
+nosrc="$ROOT/skills/conform/no-source.md"
+grep -q -F 'skills/conform/no-source.md' "$skill" && [ -f "$nosrc" ] && ok "conform points at an existing no-source.md" || fail "conform must point at skills/conform/no-source.md, which must exist"
+grep -q -F 'hooks/drift-check.sh' "$nosrc" && ok "no-source.md reads the hook's exempt list" || fail "no-source.md must point at the hook's DEFAULT_EXEMPT"
+grep -q -F 'Skip steps 2, 3, 4 and 6' "$nosrc" && ok "no-source.md says which steps it skips" || fail "no-source.md must say it skips steps 2, 3, 4 and 6"
 for w in 'pending areas` block' 'No `.scratch/conform/progress.md`' 'header comment only' 'drift check is on now' 'Requirements: unchanged' '/to-spec' 'first Area' 'nothing to do'; do
-  echo "$ns" | grep -q -F "$w" && ok "no-source install mentions '$w'" || fail "no-source install must mention '$w'"
+  grep -q -F "$w" "$nosrc" && ok "no-source.md mentions '$w'" || fail "no-source.md must mention '$w'"
 done
-echo "$ns" | grep -q -F 'Areas are all pending, so nothing is blocked' && fail "no-source report must not say Areas are all pending, so nothing is blocked" || ok "no-source report avoids the pending-areas wording"
-grep -q -F 'nothing to do' "$skill" || fail "SKILL.md must say a no-source re-run has nothing to do"
+grep -q -F 'Areas are all pending, so nothing is blocked' "$nosrc" && fail "no-source report must not say Areas are all pending, so nothing is blocked" || ok "no-source report avoids the pending-areas wording"
+grep -q -F 'for a repo with source, report' "$skill" && ok "step 5's pending-areas report is limited to repos with source" || fail "step 5's report must be limited to repos with source"
 
 draft="$ROOT/skills/conform/draft-area.md"
 grep -q -E '^## 6. Draft and review one Area' "$skill" && ok "conform step 6 exists" || fail "conform needs step 6"

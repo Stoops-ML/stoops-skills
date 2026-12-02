@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Conform
 
-Bring this repo onto the spec-driven workflow: propose its Areas, `.drift-ignore` patterns and Legacy ID patterns, then install the conventions in one commit. That commit switches the drift check on. A repo with no source skips the proposals and only installs (see "No source"). Terms (Area, Legacy ID, Requirements) are defined in the plugin's `GLOSSARY.md`; the installed text lives in `${CLAUDE_PLUGIN_ROOT}/templates/`.
+Bring this repo onto the spec-driven workflow: propose its Areas, `.drift-ignore` patterns and Legacy ID patterns, then install the conventions in one commit. That commit switches the drift check on. Terms (Area, Legacy ID, Requirements) are defined in the plugin's `GLOSSARY.md`; the installed text lives in `${CLAUDE_PLUGIN_ROOT}/templates/`.
 
 This covers the first run (the install commit, then drafting and reviewing Areas one at a time) and re-runs (step 7).
 
@@ -18,9 +18,7 @@ If `docs/requirements/README.md` already exists, the install has run: this is a 
 
 Otherwise, stop if the working tree has uncommitted changes to files the install would write (the instructions file, `CODING_STANDARDS.md`, anything under `docs/requirements/`), so the install commit holds only this skill's changes. Ask the user to commit or stash them.
 
-### No source
-
-A repo has no source when `git ls-files` lists zero paths that are non-exempt under the `DEFAULT_EXEMPT` patterns in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh` (a repo with only docs and config counts). No flag or question is involved. For such a repo, skip steps 2, 3, 4 and 6 (no Areas, `.drift-ignore` patterns or Legacy IDs to propose, and no Area to draft) and go to step 5, applying its "No-source install" variations.
+Then read `${CLAUDE_PLUGIN_ROOT}/skills/conform/no-source.md` and follow it: it tests whether the repo has source and, if not, replaces steps 2 to 4 and 6 and changes step 5.
 
 ## 2. Propose Areas
 
@@ -93,18 +91,7 @@ Write these, then commit them together. Use Edit/Write for all files. Write `doc
 
 Then commit: stage with `git add` in one command and run `git commit -m` in a separate one, with no paths and no `-a`, because the drift check denies commits it can't see. Every installed file is exempt, so no trailer is needed. Message: `Install stoops-skills Requirements conventions`, with a body naming the Areas.
 
-After the commit, report: the drift check is on; Areas are all pending, so nothing is blocked until an Area is reviewed; the next step is drafting the first Area (step 6), which the user can start now or in a later session.
-
-### No-source install
-
-Same single commit, with these differences:
-
-- `docs/requirements/README.md`: replace the whole `{{AREA_ROWS}}` line with nothing, so the Area table is its header and separator rows only.
-- `docs/requirements/.drift-ignore`: a header comment only (what the file is for: gitignore-syntax patterns the drift check skips). No `# conform: pending areas` block.
-- No `.scratch/conform/progress.md`. A re-run then reads the repo as fully conformed and, at an equal format version, says there is nothing to do (step 7).
-- Commit message body: `No source yet; no Areas.`
-
-Report instead: the drift check is on now; the first commit that stages source needs a requirements change, or the `Requirements: unchanged — <reason>` trailer (a scaffold such as `npm init` uses the trailer); `/to-spec` proposes the first Area when the first idea reaches it. Don't say Areas are pending or that nothing is blocked.
+After the commit, for a repo with source, report: the drift check is on; Areas are all pending, so nothing is blocked until an Area is reviewed; the next step is drafting the first Area (step 6), which the user can start now or in a later session.
 
 ## 6. Draft and review one Area
 
