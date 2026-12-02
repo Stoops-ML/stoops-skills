@@ -24,3 +24,6 @@ Requirements in `docs/requirements/` must describe the code as it is. See
      missing rationale or one that restates the statement.
    - Across the file: contradictions, duplicates, failure behaviour nobody
      specified.
+6. In each area file the range touches, flag a requirement whose `Source:`
+   names a path that does not exist. Skip `Source:` values of the form
+   `conform (…)`, which are not paths, and area files the range does not touch.

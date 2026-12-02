@@ -50,6 +50,10 @@ table="$(lines "$readme" | grep -v -F '{{AREA_ROWS}}' | sed -n '/^## Areas$/,/^R
 lines "$readme" | grep -q -x '## Conventions' && ok "README has ## Conventions" || fail "README ## Conventions"
 
 [ "$(lines "$T/coding-standards-requirements.md" | head -1)" = "## Requirements" ] && ok "CODING_STANDARDS text starts with ## Requirements" || fail "CODING_STANDARDS text heading"
+cs="$(lines "$T/coding-standards-requirements.md" | tr '\n' ' ' | tr -s ' ')"
+for w in 'a requirement whose `Source:` names a path that does not exist' '`conform (…)`' 'area files the range does not touch'; do
+  echo "$cs" | grep -q -F "$w" && ok "CODING_STANDARDS text mentions '$w'" || fail "CODING_STANDARDS text must mention '$w'"
+done
 
 other="$(grep -rn -F '{{' "$T" | grep -v -F '{{AREA_ROWS}}' || true)"
 [ -z "$other" ] && ok "no other placeholders in templates" || fail "unknown placeholder: $other"

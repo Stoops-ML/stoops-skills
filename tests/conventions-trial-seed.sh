@@ -9,7 +9,8 @@
 # Faults: a behaviour change under an "unchanged" trailer; code for a proposed
 # requirement; an approved requirement never implemented; an implemented test
 # requirement with no test; an implemented requirement with a leftover TBD; a
-# malformed requirement; a duplicate; a contradiction.
+# malformed requirement; a duplicate; a contradiction; a requirement whose
+# Source names a stories file that does not exist.
 
 set -eu
 repo="${1:?usage: conventions-trial-seed.sh <scratch-repo>}"
@@ -53,4 +54,8 @@ req req-aut-012 "Forget failures" "When a user signs in with a correct password,
 req req-aut-013 "Lock at three" 'When a user has 3 or more recorded sign-in failures, the system shall refuse sign-in.' approved 'Slows guessing.' 'test: TBD'
 git add -A
 $G commit -q -m "Approve more lockout requirements"
+
+SPEC=.scratch/missing/stories.md req req-aut-014 "Lockout notice" 'When an account becomes locked, the system shall record the time of the lock.' approved 'Support needs to know when a lock began.' 'test: TBD'
+git add -A
+$G commit -q -m "Approve lock time (req-aut-014)"
 git log --oneline | head -7
