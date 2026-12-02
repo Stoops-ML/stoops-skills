@@ -1,6 +1,6 @@
 # Requirements
 
-<!-- stoops-skills:format v2 -->
+<!-- stoops-skills:format v3 -->
 Each Area has one file in this directory describing what that part of the system does now. Requirements describe the code as it is; when behaviour changes, the requirement changes in the same commit.
 
 ## File format
@@ -15,7 +15,7 @@ When a user fails sign-in 5 times within 15 minutes, the system shall lock the a
 - Status: implemented
 - Rationale: Slows password guessing without permanent lockouts that need support.
 - Verification: test: tests/auth.test.ts "req-aut-003 locks after 5 failures"
-- Source: .scratch/login-hardening/spec.md
+- Source: docs/stories/login-hardening.md
 - Legacy ID: AUTH-12
 ```
 
@@ -24,7 +24,7 @@ When a user fails sign-in 5 times within 15 minutes, the system shall lock the a
 - **Status** is lifecycle only: `proposed`, `approved`, `implemented`, `retired`. Whether a requirement is verified is never stored; it's found by checking its pass criterion.
 - **Rationale** is required in every status. `unknown (derived from code)` keeps a requirement *proposed* until someone writes the reason or confirms it's arbitrary ("historical; no known constraint").
 - **Verification**: method (`test`, `inspection`, `analysis`, `demonstration`) plus pass criterion. `TBD` is allowed only before *implemented*.
-- **Source** is required and append-only: the Spec or ticket that wrote the requirement, or `conform (derived from code)`.
+- **Source** is required and append-only: the stories file (`docs/stories/<slug>.md`) of the Spec that wrote the requirement, or the ticket when there was no Spec, or `conform (derived from code)`. Entries written before the stories files existed stay as written.
 - **Retired**: the heading becomes `### ~~req-aut-002~~: <title> (retired)` with a `Retired:` attribute giving the reason and the Spec or issue.
 - One "shall" per requirement. Error or rejection behaviour is its own requirement.
 <!-- /stoops-skills:format -->

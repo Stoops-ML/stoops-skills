@@ -67,7 +67,7 @@ Write these, then commit them together. Use Edit/Write for all files. Write `doc
    ```markdown
    # Conform progress
 
-   Format version: v2
+   Format version: v3
 
    ## Areas
 

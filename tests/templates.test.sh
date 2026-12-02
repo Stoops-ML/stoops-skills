@@ -23,12 +23,22 @@ for w in '/to-spec' '/implement' 'no Spec' 'same message' 'only after the user a
   echo "$rule6" | grep -q -F "$w" && ok "Area-creation rule mentions '$w'" || fail "Area-creation rule must mention '$w'"
 done
 
+rule2="$(lines "$section" | grep -E '^2\. ')"
+for w in 'docs/stories/<slug>.md' 'exactly as written' 'Spec: <path>' 'never edit' 'no IDs or status'; do
+  echo "$rule2" | grep -q -F "$w" && ok "Stories-copy rule mentions '$w'" || fail "Stories-copy rule must mention '$w'"
+done
+lines "$section" | grep -E '^4\. ' | grep -q -F 'the stories file for work from a Spec, the ticket otherwise' && ok "rule 4 appends the stories file or the ticket as source" || fail "rule 4 must name the stories file or ticket as the source"
+
 readme="$T/requirements-readme.md"
 lines "$readme" | grep -q -E '^<!-- stoops-skills:format v[0-9]+ -->$' && ok "README has a versioned format marker" || fail "README format marker"
+lines "$readme" | grep -F -- '- **Source**' | grep -q -F 'stories file (`docs/stories/<slug>.md`)' && lines "$readme" | grep -F -- '- **Source**' | grep -q -F 'ticket when there was no Spec' && lines "$readme" | grep -F -- '- **Source**' | grep -q -F 'conform (derived from code)' && lines "$readme" | grep -F -- '- **Source**' | grep -q -F 'stay as written' && ok "README describes Source as stories file, then ticket, conform unchanged, old entries kept" || fail "README Source description"
 tpl_v="$(lines "$readme" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
 skill_v="$(lines "$ROOT/skills/conform/SKILL.md" | grep -o -m1 'Format version: v[0-9]*' | grep -o 'v[0-9]*$')"
 fixture_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v1.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
 [ -n "$tpl_v" ] && [ "$tpl_v" = "$skill_v" ] && ok "SKILL.md progress example version matches the README template ($tpl_v)" || fail "format version: template '$tpl_v', SKILL.md progress example '$skill_v'"
+[ "$tpl_v" = v3 ] && ok "format version is v3" || fail "format version is '$tpl_v', want v3"
+stories_mentions="$(grep -rn -F 'docs/stories' "$ROOT/skills/conform" || true)"
+[ -z "$stories_mentions" ] && ok "conform creates no docs/stories directory (never mentions it)" || fail "conform must not mention docs/stories: $stories_mentions"
 [ "$fixture_v" = v1 ] && [ "$tpl_v" != v1 ] && ok "frozen v1 fixture is older than the template" || fail "tests/fixtures must stay v1 and the template must be past it"
 lines "$readme" | grep -q -x '<!-- /stoops-skills:format -->' && ok "README closes the format part" || fail "README format close marker"
 [ "$(lines "$readme" | grep -c -F '{{AREA_ROWS}}')" -eq 1 ] && ok "README has one area-rows placeholder" || fail "README needs exactly one {{AREA_ROWS}}"
