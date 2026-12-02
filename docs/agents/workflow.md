@@ -24,11 +24,22 @@ Matt's `/to-spec`, `/to-tickets` and `/implement` can only be started by the use
 
 1. Build a conformed scratch repo: `conform-trial-setup.sh <dir> --installed`, then write the `aut` area file by hand.
 2. Check each commit against the drift check before making it: `git add`, then `bash tests/hook-try.sh <repo> 'git commit -m "…"'` prints `allow` or the deny reason.
-3. Seed the review: `bash tests/conventions-trial-seed.sh <repo>` adds one fault per commit on a branch `seeded`. Review `<old HEAD>..seeded` and expect every fault to be raised.
+3. Seed the review: `bash tests/conventions-trial-seed.sh <repo>` adds one fault per commit on a branch `seeded` (it refuses if `seeded` already exists). Review `<old HEAD>..seeded` and expect every fault to be raised.
+4. Run it as `/mattpocock-skills:code-review` (the plain `/code-review` is a different skill), from inside the repo on `seeded`, spelling the range out; a bare `<base>` has been read as "review the base commit":
+
+   ```
+   /mattpocock-skills:code-review <old HEAD>
+
+   Review the changes since <old HEAD> as the fixed point: everything in <old HEAD>..HEAD. Do not review <old HEAD> itself. Use `git diff <old HEAD>...HEAD` and `git log <old HEAD>..HEAD`. Run the Standards and Spec reviews as parallel sub-agents and report both axes separately.
+   ```
+
+The trial repos are sibling directories, `C:\Users\tavai\Documents\stoops-trial-NN`, named for the ticket that built them; the seed expects `stoops-trial-08` (its requirements cite `.scratch/lockout-reset/spec.md`, which a bare scratch repo lacks). Nothing deletes them; remove one by hand once its ticket is resolved.
 
 ## Writing tickets
 
 For each trial criterion, say which script checks it, or mark it manual; a criterion with no mechanical form (such as "a re-run changes nothing") invites a weaker stand-in. In a docs-only ticket the README structure check is `bash tests/templates.test.sh`; mark prose and diagram criteria (such as "the flowchart still renders") manual.
+
+Tick a criterion that depends on a trial only after the trial ran; if it was not run, leave the box open and say so in the trial notes.
 
 Name a skill in an acceptance criterion by its name ("the `conform` skill has…"), not by `SKILL.md`. Where its text goes (inline, or a sibling file behind a pointer) is the implementer's call under `CODING_STANDARDS.md`.
 

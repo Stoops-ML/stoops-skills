@@ -18,6 +18,10 @@ cd "$repo"
 G="git -c user.name=trial -c user.email=trial@example.com"
 A=docs/requirements/authentication.md
 SPEC=.scratch/lockout-reset/spec.md
+if git rev-parse -q --verify refs/heads/seeded >/dev/null; then
+  echo "branch 'seeded' already exists (maybe from an older seed): git switch main && git branch -D seeded, then rerun" >&2
+  exit 1
+fi
 $G switch -q -c seeded
 
 req() { # id title statement status rationale verification
