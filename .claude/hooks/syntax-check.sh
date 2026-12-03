@@ -9,7 +9,7 @@ grep -qE 'git.*commit' || exit 0
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 
 errors=""
-for file in hooks/*.sh tests/*.sh .claude/hooks/*.sh; do
+for file in hooks/*.sh lib/*.sh tests/*.sh .claude/hooks/*.sh; do
   [ -f "$file" ] || continue
   errors+="$(bash -n "$file" 2>&1)"
 done
