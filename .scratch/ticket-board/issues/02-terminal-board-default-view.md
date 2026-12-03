@@ -8,14 +8,24 @@ Spec: `.scratch/ticket-board/spec.md` (Implementation Decisions; user stories 1,
 
 **Status:** ready-for-agent
 
-- [ ] The `ticket-board` skill exists, is invocable by the user and by Claude, and runs the script without parsing anything itself
-- [ ] A new `tests/ticket-board.test.sh`, in the style of `tests/whats-next-facts.test.sh`, checks each of the following against scratch repos:
-  - [ ] resolved and wontfix tickets are hidden by default, and tickets with no triage role show as open
-  - [ ] tickets are grouped by feature in name order and listed in number order
-  - [ ] a ticket is marked blocked, with the blocking numbers, until every blocker is resolved or wontfix; parenthesised text on the `Blocked by:` line is ignored
-  - [ ] the frontier markers match the `frontier` value the facts script prints for the same repo
-  - [ ] `Status:` is read plain and in bold; a ticket with no `Status:` shows as open with status `unknown`; a `Type:` line is shown
-  - [ ] the summary line counts open and closed tickets
-  - [ ] a repo with no tickets prints a one-line message
-- [ ] The output is plain text with no colour requirement, and no ticket file or git state changes (checked by the test)
-- [ ] The skill's prompt is tried by hand in this repo, with the result noted in the ticket (manual)
+- [x] The `ticket-board` skill exists, is invocable by the user and by Claude, and runs the script without parsing anything itself
+- [x] A new `tests/ticket-board.test.sh`, in the style of `tests/whats-next-facts.test.sh`, checks each of the following against scratch repos:
+  - [x] resolved and wontfix tickets are hidden by default, and tickets with no triage role show as open
+  - [x] tickets are grouped by feature in name order and listed in number order
+  - [x] a ticket is marked blocked, with the blocking numbers, until every blocker is resolved or wontfix; parenthesised text on the `Blocked by:` line is ignored
+  - [x] the frontier markers match the `frontier` value the facts script prints for the same repo
+  - [x] `Status:` is read plain and in bold; a ticket with no `Status:` shows as open with status `unknown`; a `Type:` line is shown
+  - [x] the summary line counts open and closed tickets
+  - [x] a repo with no tickets prints a one-line message
+- [x] The output is plain text with no colour requirement, and no ticket file or git state changes (checked by the test)
+- [x] The skill's prompt is tried by hand in this repo, with the result noted in the ticket (manual)
+
+## Notes
+
+The skill is `skills/ticket-board/` with `SKILL.md` (runs the script, relays its output) and `board.sh`, which does all the reading. The script runs from the repo root and takes no arguments yet; ticket 03 adds `--all` and the feature argument. Each ticket line is the number, the title padded to the feature's longest, then bracketed fields: status (`unknown` when there is no `Status:`), `type: <type>` when present, `free` or `blocked by NN, NN`, and `frontier`. A summary line, `Tickets: N open, M closed`, comes first. A feature whose tickets are all closed shows `(no open tickets)`, so it doesn't look like an empty heading; that case is also tested.
+
+The blocked rule is now `open_blockers_of` in `lib/tickets.sh`, and `frontier_of` uses it instead of its own copy of the loop (the restatement ticket 01 left for later). Same result: `bash tests/whats-next-facts.test.sh` passes without edits. Title and type reading stay in `board.sh`, since only the board uses them.
+
+Tests: `tests/ticket-board.test.sh`, 29 cases, all pass. It takes about two and a half minutes on Windows, so run it with `run_in_background`; ticket 06 adds it to `docs/agents/workflow.md`. Full suite: `drift-check.test.sh` 168 passed, 0 failed; the facts, templates, hook-try and syntax-check tests pass.
+
+Trial (manual, followed by hand): the installed plugin doesn't list `ticket-board` in the session's skill list yet, so the prompt was followed by hand in this repo: `bash skills/ticket-board/board.sh` from the root printed `Tickets: 5 open, 30 closed`, the four finished features with `(no open tickets)`, and `ticket-board` with 02 free and frontier and 03–06 each blocked by the one before. `git status` showed only this work's own changes. About 25 seconds on this repo.

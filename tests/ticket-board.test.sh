@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Tests skills/ticket-board/board.sh at its command line: builds small scratch
+# repos, one per fact, runs the board from the repo root and checks the lines it
+# prints. Whitespace is squeezed before matching, so column padding doesn't
+# matter. The skill's prompt is tried by hand (see docs/agents/workflow.md).
+#   bash tests/ticket-board.test.sh
+
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BOARD="$ROOT/skills/ticket-board/board.sh"
+FACTS="$ROOT/skills/whats-next/facts.sh"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+failed=0
+
+new_repo() {   # new_repo <name>
+  r="$tmp/$1"; mkdir -p "$r"; cd "$r" || exit 1
+  git init -q -b main; git config core.autocrlf false
+  : > .keep; commit init
+}
+commit() { git add -A; git -c user.name=t -c user.email=t@e commit -q -m "${1:-c}"; }
+ticket() {   # ticket <dir> <nn> <status> [blocked-by] [title]
+  mkdir -p "$1/issues"
+  printf '# %s: %s\n\n**Blocked by:** %s\n\n**Status:** %s\n' "$2" "${5:-Ticket $2}" "${4:-none}" "$3" > "$1/issues/$2-t.md"
+}
+board() { bash "$BOARD" | tr -d '\r' | tr -s ' '; }
+pass() { echo "ok   - $1"; }
+fail() { echo "FAIL - $1: $2"; failed=1; }
+has() {   # has <name> <line-regex>: some printed line matches the whole regex
+  out="$(board)"
+  if printf '%s\n' "$out" | grep -Eqx "$2"; then pass "$1"; else fail "$1" "no line matching '$2' in:"$'\n'"$out"; fi
+}
+lacks() {   # lacks <name> <regex>: no printed line contains the regex
+  out="$(board)"
+  if printf '%s\n' "$out" | grep -Eq "$2"; then fail "$1" "unexpected '$2' in:"$'\n'"$out"; else pass "$1"; fi
+}
+order() {   # order <name> <regex>...: the first lines matching each regex appear in this order
+  out="$(board)"; local name="$1" prev=0 n re; shift
+  for re in "$@"; do
+    n="$(printf '%s\n' "$out" | grep -Enx "$re" | head -1 | cut -d: -f1)"
+    if [ -z "$n" ] || [ "$n" -le "$prev" ]; then fail "$name" "'$re' out of order in:"$'\n'"$out"; return; fi
+    prev="$n"
+  done
+  pass "$name"
+}
+
+# --- empty repo ---
+new_repo empty
+out="$(board)"
+if [ "$out" = "No tickets under .scratch/." ]; then pass "empty: one-line message"; else fail "empty: one-line message" "got '$out'"; fi
+mkdir -p .scratch/f; echo '# Spec' > .scratch/f/spec.md
+out="$(board)"
+if [ "$out" = "No tickets under .scratch/." ]; then pass "empty: a spec alone has no tickets"; else fail "empty: a spec alone has no tickets" "got '$out'"; fi
+
+# --- open tickets only, by default ---
+new_repo open
+ticket .scratch/f 01 resolved "" "Done one"; ticket .scratch/f 02 wontfix "" "Dropped one"
+ticket .scratch/f 03 ready-for-agent "" "Next one"; ticket .scratch/f 04 open "" "Loose one"
+commit
+has   "open: a ready-for-agent ticket is listed with its title" ' 03 Next one \[ready-for-agent\].*'
+has   "open: a ticket with no triage role shows as open" ' 04 Loose one \[open\].*'
+lacks "open: resolved is hidden" 'Done one'
+lacks "open: wontfix is hidden" 'Dropped one'
+ticket .scratch/g 01 resolved; commit
+order "open: a feature with no open tickets says so" 'g' ' \(no open tickets\)'
+
+# --- grouping and order ---
+new_repo order
+ticket .scratch/beta 02 ready-for-agent "" "Beta two"; ticket .scratch/beta 10 ready-for-agent "" "Beta ten"; ticket .scratch/beta 9 ready-for-agent "" "Beta nine"
+ticket .scratch/beta 01 ready-for-agent "" "Beta one"; ticket .scratch/alpha 01 ready-for-agent "" "Alpha one"
+mkdir -p .scratch/nothing; echo '# Notes' > .scratch/nothing/notes.md
+commit
+order "order: features by name, tickets by number" 'alpha' ' 01 Alpha one .*' 'beta' ' 01 Beta one .*' ' 02 Beta two .*' ' 9 Beta nine .*' ' 10 Beta ten .*'
+lacks "order: a directory with no tickets is not a feature" '^nothing$'
+
+# --- blocked and free ---
+new_repo blocked
+ticket .scratch/f 01 ready-for-agent "" "First"; ticket .scratch/f 02 claimed "" "Second"
+ticket .scratch/f 03 ready-for-agent "01, 02 (the first two)" "Third"; ticket .scratch/f 04 ready-for-agent "None (can start immediately)" "Fourth"
+commit
+has "blocked: names every open blocker" ' 03 Third \[ready-for-agent\] \[blocked by 01, 02\].*'
+has "blocked: no blockers is free, parenthesised text ignored" ' 04 Fourth \[ready-for-agent\] \[free\].*'
+ticket .scratch/f 01 resolved "" "First"; commit
+has "blocked: a resolved blocker no longer blocks" ' 03 Third \[ready-for-agent\] \[blocked by 02\].*'
+ticket .scratch/f 02 wontfix "" "Second"; commit
+has "blocked: free once every blocker is resolved or wontfix" ' 03 Third \[ready-for-agent\] \[free\].*'
+
+# --- frontier ---
+# The board's frontier tickets, as feature/number, against facts.sh's `frontier` line.
+same_frontier() {   # same_frontier <name>
+  local want got
+  want="$(bash "$FACTS" | tr -d '\r' | sed -n 's/^frontier=//p' | tr ' ' '\n' | grep -v '^none$' \
+    | sed 's|^\.scratch/\([^/]*\)/issues/\([0-9]*\).*|\1/\2|' | sort)"
+  got="$(board | awk '/^[^ ]/ { feat=$0 } /^ [0-9]+ .*\[frontier\]$/ { print feat "/" $1 }' | sort)"
+  if [ -n "$want" ] && [ "$want" = "$got" ]; then pass "$1"; else fail "$1" "board '$got', facts '$want'"; fi
+}
+new_repo frontier
+ticket .scratch/a 01 resolved; ticket .scratch/a 02 claimed; ticket .scratch/a 03 ready-for-agent "02"; ticket .scratch/a 04 ready-for-agent
+ticket .scratch/b 01 needs-triage; ticket .scratch/b 02 open
+commit
+same_frontier "frontier: markers match facts.sh across features"
+has   "frontier: the first unblocked ready ticket is marked" ' 04 Ticket 04 \[ready-for-agent\] \[free\] \[frontier\]'
+has   "frontier: a blocked ticket is not marked" ' 03 Ticket 03 \[ready-for-agent\] \[blocked by 02\]'
+has   "frontier: a free claimed ticket is not marked" ' 02 Ticket 02 \[claimed\] \[free\]'
+ticket .scratch/a 02 resolved; commit
+same_frontier "frontier: moves when a blocker resolves, still matching facts.sh"
+
+# --- Status and Type lines ---
+new_repo fields; mkdir -p .scratch/f/issues
+printf '# 01: Plain\r\n\r\nStatus: needs-info\r\n' > .scratch/f/issues/01-plain.md
+printf '# 02: Bold\n\n**Status:** ready-for-human\n' > .scratch/f/issues/02-bold.md
+printf '# 03: Missing\n\nNo status here.\n' > .scratch/f/issues/03-missing.md
+printf '# 04 - Typed\n\nType: research\nStatus: claimed\n' > .scratch/f/issues/04-typed.md
+printf '# 05: Bold type\n\n**Type:** grilling\n**Status:** claimed\n' > .scratch/f/issues/05-boldtype.md
+commit
+has "fields: plain Status (CRLF)" ' 01 Plain \[needs-info\] \[free\]'
+has "fields: bold Status" ' 02 Bold \[ready-for-human\] \[free\]'
+has "fields: no Status shows as open, unknown" ' 03 Missing \[unknown\] \[free\]( \[frontier\])?'
+has "fields: Type is shown" ' 04 Typed \[claimed\] \[type: research\] \[free\]'
+has "fields: bold Type is shown" ' 05 Bold type \[claimed\] \[type: grilling\] \[free\]'
+
+# --- summary line ---
+new_repo summary
+ticket .scratch/a 01 resolved; ticket .scratch/a 02 wontfix; ticket .scratch/a 03 claimed
+ticket .scratch/b 01 ready-for-agent; ticket .scratch/b 02 resolved; mkdir -p .scratch/b/issues; printf '# 03: No status\n' > .scratch/b/issues/03-n.md
+commit
+out="$(board)"
+if [ "$(printf '%s\n' "$out" | head -1)" = "Tickets: 3 open, 3 closed" ]; then pass "summary: first line counts open and closed (wontfix is closed)"
+else fail "summary: first line counts open and closed (wontfix is closed)" "got:"$'\n'"$out"; fi
+
+# --- read-only ---
+before="$(git rev-parse HEAD) $(git status --porcelain --ignored | tr '\n' ' ')"
+board >/dev/null
+after="$(git rev-parse HEAD) $(git status --porcelain --ignored | tr '\n' ' ')"
+if [ "$before" = "$after" ] && [ -z "$(git status --porcelain --ignored)" ]; then pass "read-only: no ticket file or git state changes"
+else fail "read-only: no ticket file or git state changes" "before '$before', after '$after'"; fi
+
+[ "$failed" = 0 ] && echo "all passed" || { echo "FAILED"; exit 1; }
