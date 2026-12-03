@@ -1,2 +1,5 @@
 # Claude Code worktrees for agents and isolated sessions.
 /.claude/worktrees/
+
+# The Ticket board page, rewritten by /ticket-board --html.
+/.scratch/.status/

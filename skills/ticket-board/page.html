@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ticket board</title>
+<style>
+  :root { color-scheme: light dark; --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --rule: #d1d9e0; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --rule: #3d444d; } }
+  body { margin: 0 auto; max-width: 72rem; padding: 1.5rem 1rem; background: var(--bg); color: var(--fg);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
+  .meta { color: var(--muted); margin: 0 0 1rem; }
+  .wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); }
+  td.num { font-variant-numeric: tabular-nums; }
+  .note { color: var(--muted); font-style: italic; }
+</style>
+</head>
+<body>
+<h1>Ticket board</h1>
+<p class="meta">Generated @@GENERATED@@. <span id="summary"></span></p>
+<div class="wrap">
+<table>
+  <thead><tr><th>Feature</th><th>#</th><th>Title</th><th>Status</th><th>Type</th><th>Blocked</th><th>Frontier</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+</div>
+<script type="application/json" id="board-data">
+@@DATA@@
+</script>
+<script>
+(function () {
+  var data = JSON.parse(document.getElementById("board-data").textContent);
+  document.getElementById("summary").textContent =
+    "Tickets: " + data.counts.open + " open, " + data.counts.closed + " closed" +
+    (data.all ? " (closed tickets shown)." : " (open tickets shown).");
+  var rows = document.getElementById("rows");
+  function cell(tr, text, cls) {
+    var td = document.createElement("td");
+    td.textContent = text;
+    if (cls) td.className = cls;
+    tr.appendChild(td);
+    return td;
+  }
+  data.features.forEach(function (feature) {
+    var tickets = data.tickets.filter(function (t) { return t.feature === feature.name; });
+    if (tickets.length === 0) {
+      var tr = document.createElement("tr");
+      cell(tr, feature.name);
+      cell(tr, "(" + (feature.note || "no open tickets") + ")", "note").colSpan = 6;
+      rows.appendChild(tr);
+      return;
+    }
+    tickets.forEach(function (t) {
+      var tr = document.createElement("tr");
+      cell(tr, t.feature);
+      cell(tr, t.number, "num");
+      cell(tr, t.title);
+      cell(tr, t.status);
+      cell(tr, t.type || "");
+      cell(tr, !t.open ? "" : t.blockedBy.length ? "blocked by " + t.blockedBy.join(", ") : "free");
+      cell(tr, t.frontier ? "frontier" : "");
+      rows.appendChild(tr);
+    });
+  });
+})();
+</script>
+</body>
+</html>

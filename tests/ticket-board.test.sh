@@ -207,8 +207,8 @@ t_feature() {   # one feature by name
     "No feature named 'gamma' under .scratch/. Known features: alpha, beta."$'\n'"exit 1" gamma
   exact "feature: an empty name is an unknown name" \
     "No feature named '' under .scratch/. Known features: alpha, beta."$'\n'"exit 1" ""
-  exact "feature: an unknown option prints the usage" "Usage: board.sh [--all] [feature]"$'\n'"exit 2" --open
-  exact "feature: a second name prints the usage" "Usage: board.sh [--all] [feature]"$'\n'"exit 2" alpha beta
+  exact "feature: an unknown option prints the usage" "Usage: board.sh [--all] [--html] [feature]"$'\n'"exit 2" --open
+  exact "feature: a second name prints the usage" "Usage: board.sh [--all] [--html] [feature]"$'\n'"exit 2" alpha beta
 }
 
 t_kinds() {   # features charted with a map, and Specs with no tickets
@@ -233,6 +233,73 @@ t_kinds() {   # features charted with a map, and Specs with no tickets
     "No feature named 'gamma' under .scratch/. Known features: charted, mapped, planned."$'\n'"exit 1" gamma
 }
 
+# The data embedded in the written page, canonical JSON (keys sorted), or `none` with no page.
+PAGE=.scratch/.status/index.html
+page_data() {
+  [ -f "$PAGE" ] || { echo none; return; }
+  sed -n '/<script type="application\/json" id="board-data">/,/<\/script>/p' "$PAGE" | sed '1d;$d' | canonical
+}
+canonical() { perl -MJSON::PP -0777 -ne 'print JSON::PP->new->canonical->encode(decode_json($_))'; }
+data() {   # data <name> <expected-json> [board-args...]: runs the board, then compares the page's data
+  want "$1" || return 0
+  local name="$1" expected got; expected="$(printf '%s' "$2" | canonical)"; shift 2
+  bash "$BOARD" "$@" >/dev/null 2>&1; got="$(page_data)"
+  if [ "$got" = "$expected" ]; then pass "$name"; else fail "$name" "got:"$'\n'"$got"$'\n'"expected:"$'\n'"$expected"; fi
+}
+
+t_html() {   # --html writes the data page
+  new_repo html
+  ticket .scratch/a 01 resolved "" "Done one"; ticket .scratch/a 02 ready-for-agent "03 (the third)" "Waits"
+  printf '# 03: Says "hi" & </script>\n\n**Type:** research\n\n**Status:** claimed\n' > .scratch/a/issues/03-t.md
+  ticket .scratch/b 01 wontfix "" "Dropped"; printf '# 02: Loose\n' > .scratch/b/issues/02-t.md
+  mkdir -p .scratch/c; echo '# Spec' > .scratch/c/spec.md
+  commit
+  local a2='{"feature":"a","number":"02","title":"Waits","status":"ready-for-agent","type":null,"open":true,"blockedBy":["03"],"frontier":false}'
+  local a3='{"feature":"a","number":"03","title":"Says \"hi\" & </script>","status":"claimed","type":"research","open":true,"blockedBy":[],"frontier":false}'
+  local b2='{"feature":"b","number":"02","title":"Loose","status":"unknown","type":null,"open":true,"blockedBy":[],"frontier":true}'
+  local a1='{"feature":"a","number":"01","title":"Done one","status":"resolved","type":null,"open":false,"blockedBy":[],"frontier":false}'
+  local b1='{"feature":"b","number":"01","title":"Dropped","status":"wontfix","type":null,"open":false,"blockedBy":[],"frontier":false}'
+  local abc='[{"name":"a","note":null},{"name":"b","note":null},{"name":"c","note":"spec, no tickets yet"}]'
+  if want "html: prints the page's path, and the page is there"; then
+    out="$(bash "$BOARD" --html | tr -d '\r')"
+    if printf '%s\n' "$out" | tail -1 | grep -Eqx 'Page: .*/\.scratch/\.status/index\.html' && [ -f "$PAGE" ] \
+      && [ "$(printf '%s\n' "$out" | head -1)" = "Tickets: 3 open, 2 closed" ]; then
+      pass "html: prints the page's path, and the page is there"; else fail "html: prints the page's path, and the page is there" "got:"$'\n'"$out"; fi
+  fi
+  data "html: the data holds the open tickets" \
+    "{\"all\":false,\"features\":$abc,\"counts\":{\"open\":3,\"closed\":2},\"tickets\":[$a2,$a3,$b2]}" --html
+  data "html: --all adds the closed tickets" \
+    "{\"all\":true,\"features\":$abc,\"counts\":{\"open\":3,\"closed\":2},\"tickets\":[$a1,$a2,$a3,$b1,$b2]}" --html --all
+  data "html: a feature argument limits the data" \
+    "{\"all\":false,\"features\":[{\"name\":\"b\",\"note\":null}],\"counts\":{\"open\":1,\"closed\":1},\"tickets\":[$b2]}" --html b
+  if want "html: the page is rewritten on every run"; then
+    echo stale > "$PAGE"; bash "$BOARD" --html >/dev/null
+    if [ "$(page_data)" != none ] && ! grep -q '^stale$' "$PAGE"; then pass "html: the page is rewritten on every run"
+    else fail "html: the page is rewritten on every run" "page still stale"; fi
+  fi
+  if want "html: the page shows when it was generated"; then
+    if grep -Eq 'Generated [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC' "$PAGE"; then pass "html: the page shows when it was generated"
+    else fail "html: the page shows when it was generated" "no generation time in the page"; fi
+  fi
+  if want "html: the page names no external resource"; then
+    if [ ! -f "$PAGE" ] || grep -Eiq 'https?://|//[a-z0-9.-]+\.[a-z]|<link|src=|@import|url\(' "$PAGE"; then fail "html: the page names no external resource" "$(grep -Ein 'https?://|<link|src=|@import|url\(' "$PAGE")"
+    else pass "html: the page names no external resource"; fi
+  fi
+  if want "html: no ticket file changes and the tree stays clean"; then
+    bash "$BOARD" --html --all >/dev/null
+    if [ -z "$(git status --porcelain)" ]; then pass "html: no ticket file changes and the tree stays clean"
+    else fail "html: no ticket file changes and the tree stays clean" "$(git status --porcelain)"; fi
+  fi
+  if want "html: this repo's .gitignore ignores the page"; then
+    if git -C "$ROOT" check-ignore -q --no-index .scratch/.status/index.html; then pass "html: this repo's .gitignore ignores the page"
+    else fail "html: this repo's .gitignore ignores the page" "not ignored"; fi
+  fi
+  if want "html: an unknown feature writes no page"; then
+    rm -rf .scratch/.status; bash "$BOARD" --html nope >/dev/null 2>&1
+    if [ ! -e "$PAGE" ]; then pass "html: an unknown feature writes no page"; else fail "html: an unknown feature writes no page" "page written"; fi
+  fi
+}
+
 t_read-only() {
   new_repo read-only
   ticket .scratch/a 01 ready-for-agent; ticket .scratch/a 02 resolved; commit
@@ -245,7 +312,7 @@ t_read-only() {
   else fail "read-only: no ticket file or git state changes" "before '$before', after '$after'"; fi
 }
 
-for s in empty open order blocked frontier notes fields summary all feature kinds read-only; do
+for s in empty open order blocked frontier notes fields summary all feature kinds read-only html; do
   section "$s" && "t_$s"
 done
 if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi
