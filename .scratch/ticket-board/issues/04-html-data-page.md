@@ -6,12 +6,12 @@ Spec: `.scratch/ticket-board/spec.md` (Implementation Decisions: HTML output, Gi
 
 **Blocked by:** 03 (`--all` and the feature argument)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] `--html` writes the page to `.scratch/.status/index.html`, prints its path, and overwrites it on each run
 - [x] The repo's `.gitignore` ignores that directory, and a run leaves `git status` clean (checked in `tests/ticket-board.test.sh`)
 - [x] The embedded JSON, extracted from the file, equals the expected tickets, with and without `--all` and with a feature argument (checked in `tests/ticket-board.test.sh`)
-- [ ] The page shows its generation time and loads no external resource (the no-external-resource check is manual: open the page offline)
+- [x] The page shows its generation time and loads no external resource (the no-external-resource check is manual: open the page offline)
 - [x] No ticket file changes (checked by the test)
 
 ## Notes
@@ -37,4 +37,4 @@ Not changed:
 
 Tests after the fixes: `ticket-board.test.sh` 62 cases and the syntax check pass; `drift-check.test.sh` was not re-run, as the follow-up touches no hook file (168 passed before the first commit). A headless Edge `--dump-dom` of the page for this repo (`--all ticket-board`) showed the generation time, the summary and the table rows rendered by the inline script; that was not an offline check, so the criterion stays open.
 
-Status is `ready-for-human`: the remaining criterion is opening the page offline in a browser. Once that's done, tick it and set `resolved`, which unblocks 05.
+Opened offline by the user (2026-12-03): the table and the generation time render with no network.
