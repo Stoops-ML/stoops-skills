@@ -4,10 +4,10 @@
 #   board.sh [--all] [feature]
 # Every directory under .scratch/ with tickets in issues/, a spec.md or a map.md
 # is a feature, listed in name order with its Open tickets in number order (or a
-# note when it has no tickets yet); --all adds the closed
-# ones, and a feature name limits the board to that feature. Each line is the
-# number, the title, then the ticket status, the type (when the ticket has
-# one), blocked or free, and the frontier marker, each in brackets.
+# note when it has no tickets yet). --all adds the closed tickets, and a feature
+# name limits the board to that feature. Each line is the number, the title,
+# then the ticket status, the type (when the ticket has one), blocked or free
+# (open tickets only), and the frontier marker, each in brackets.
 # Ticket rules (status, blockers, open, frontier) come from lib/tickets.sh.
 
 set -u
@@ -15,12 +15,12 @@ set -u
 export LC_ALL=C
 
 usage() { echo "Usage: board.sh [--all] [feature]" >&2; exit 2; }
-all=no; only=""
+all=no; named=no; name=""
 for arg in "$@"; do
   case "$arg" in
     --all) all=yes ;;
     -*) usage ;;
-    *) [ -z "$only" ] || usage; only="$arg" ;;
+    *) [ "$named" = no ] || usage; named=yes; name="${arg%/}" ;;
   esac
 done
 
@@ -34,57 +34,66 @@ tickets_of() {
   for f in "$1"/issues/*.md; do is_ticket "$f" && printf '%s\t%s\n' "$(( 10#$(num_of "$f") ))" "$f"; done | sort -n -k1,1 | cut -f2-
 }
 
-features=()
+# Each feature directory, with its tickets (newline-separated) at the same index.
+features=(); feature_tickets=()
 for feature in .scratch/*/; do
   feature="${feature%/}"
-  if [ -n "$(tickets_of "$feature")" ] || [ -f "$feature/spec.md" ] || [ -f "$feature/map.md" ]; then
-    features+=("$feature")
+  tickets="$(tickets_of "$feature")"
+  if [ -n "$tickets" ] || [ -f "$feature/spec.md" ] || [ -f "$feature/map.md" ]; then
+    features+=("$feature"); feature_tickets+=("$tickets")
   fi
 done
-if [ -n "$only" ]; then
-  known=(); for feature in "${features[@]+"${features[@]}"}"; do known+=("$(basename "$feature")"); done
-  if ! printf '%s\n' "${known[@]+"${known[@]}"}" | grep -qxF -- "$only"; then
-    list="$(printf '%s\n' "${known[@]+"${known[@]}"}" | paste -sd, - | sed 's/,/, /g')"
-    echo "No feature named '$only' under .scratch/. Known features: ${list:-none}." >&2
+if [ "$named" = yes ]; then
+  found=""
+  for i in "${!features[@]}"; do [ "${features[$i]}" = ".scratch/$name" ] && found="$i"; done
+  if [ -z "$found" ]; then
+    list=""; for feature in "${features[@]+"${features[@]}"}"; do list="$list${list:+, }$(basename "$feature")"; done
+    echo "No feature named '$name' under .scratch/. Known features: ${list:-none}." >&2
     exit 1
   fi
-  features=(".scratch/$only")
+  features=("${features[$found]}"); feature_tickets=("${feature_tickets[$found]}")
 fi
 
 open=0; closed=0
-for feature in "${features[@]+"${features[@]}"}"; do
-  for f in "$feature"/issues/*.md; do
-    is_ticket "$f" || continue
+for tickets in "${feature_tickets[@]+"${feature_tickets[@]}"}"; do
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
     if is_open "$f"; then open=$((open + 1)); else closed=$((closed + 1)); fi
-  done
+  done <<< "$tickets"
 done
 if [ "$((open + closed))" != 0 ]; then echo "Tickets: $open open, $closed closed"
-else echo "No tickets under .scratch/${only:+$only/}."; fi
+else echo "No tickets under .scratch/${name:+$name/}."; fi
 
-for feature in "${features[@]+"${features[@]}"}"; do
+for i in "${!features[@]}"; do
+  feature="${features[$i]}"
   echo
   echo "$(basename "$feature")"
-  if [ -z "$(tickets_of "$feature")" ]; then
+  if [ -z "${feature_tickets[$i]}" ]; then
     if [ -f "$feature/spec.md" ]; then echo "  (spec, no tickets yet)"; else echo "  (map, no tickets yet)"; fi
     continue
   fi
   frontier="$(frontier_of "$feature/issues")"
   nums=(); titles=(); attrs=(); width=0
   while IFS= read -r f; do
-    [ "$all" = yes ] || is_open "$f" || continue
+    if is_open "$f"; then
+      blockers="$(open_blockers_of "$f" | paste -sd, - | sed 's/,/, /g')"
+      if [ -n "$blockers" ]; then marker="[blocked by $blockers]"; else marker="[free]"; fi
+    else
+      [ "$all" = yes ] || continue
+      marker=""
+    fi
     status="$(status_of "$f")"
     attr="[${status:-unknown}]"
     type="$(field_of Type "$f")"
     [ -n "$type" ] && attr="$attr [type: $type]"
-    blockers="$(open_blockers_of "$f" | paste -sd, - | sed 's/,/, /g')"
-    if [ -n "$blockers" ]; then attr="$attr [blocked by $blockers]"; else attr="$attr [free]"; fi
+    [ -n "$marker" ] && attr="$attr $marker"
     [ "$f" = "$frontier" ] && attr="$attr [frontier]"
     title="$(title_of "$f")"
     [ "${#title}" -gt "$width" ] && width="${#title}"
     nums+=("$(num_of "$f")"); titles+=("$title"); attrs+=("$attr")
-  done < <(tickets_of "$feature")
+  done <<< "${feature_tickets[$i]}"
   [ "${#nums[@]}" = 0 ] && echo "  (no open tickets)"
-  for i in "${!nums[@]}"; do
-    printf '  %-3s %-*s  %s\n' "${nums[$i]}" "$width" "${titles[$i]}" "${attrs[$i]}"
+  for j in "${!nums[@]}"; do
+    printf '  %-3s %-*s  %s\n' "${nums[$j]}" "$width" "${titles[$j]}" "${attrs[$j]}"
   done
 done

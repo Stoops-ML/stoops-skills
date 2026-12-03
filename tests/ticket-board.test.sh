@@ -19,6 +19,7 @@ FILTERS=("$@")
 new_repo() {   # new_repo <name>
   r="$tmp/$1"; mkdir -p "$r"; cd "$r" || exit 1
   git init -q -b main; git config core.autocrlf false
+  args=()
 }
 commit() { git add -A; git -c user.name=t -c user.email=t@e commit -q -m "${1:-c}"; }
 ticket() {   # ticket <dir> <nn> <status> [blocked-by] [title]
@@ -39,7 +40,7 @@ want() {
   for p in "${FILTERS[@]}"; do [[ "$1" == "$p"* ]] && { ran=$((ran + 1)); return 0; }; done
   return 1
 }
-args=()   # arguments for the board, set by a section before its cases
+args=()   # arguments for the board; new_repo clears them
 board() { bash "$BOARD" "${args[@]+"${args[@]}"}" | tr -d '\r' | tr -s ' '; }
 pass() { echo "ok   - $1"; }
 fail() { echo "FAIL - $1: $2"; failed=1; }
@@ -63,6 +64,12 @@ order() {   # order <name> <regex>...: the first lines matching each regex appea
   done
   pass "$name"
 }
+exact() {   # exact <name> <expected> [board-args...]: everything printed (stdout and stderr), then `exit <code>`
+  want "$1" || return 0
+  local name="$1" expected="$2"; shift 2
+  out="$(bash "$BOARD" "$@" 2>&1; echo "exit $?")"; out="$(printf '%s\n' "$out" | tr -d '\r' | tr -s ' ')"
+  if [ "$out" = "$expected" ]; then pass "$name"; else fail "$name" "got:"$'\n'"$out"; fi
+}
 first_line() {   # first_line <name> <expected first line>
   want "$1" || return 0
   out="$(board)"
@@ -80,10 +87,7 @@ same_frontier() {   # same_frontier <name>
 
 t_empty() {
   new_repo empty
-  if want "empty: one-line message"; then
-    out="$(board)"
-    if [ "$out" = "No tickets under .scratch/." ]; then pass "empty: one-line message"; else fail "empty: one-line message" "got:"$'\n'"$out"; fi
-  fi
+  exact "empty: one-line message" "No tickets under .scratch/."$'\n'"exit 0"
   mkdir -p .scratch/f; echo '# Spec' > .scratch/f/spec.md
   first_line "empty: a spec alone has no tickets" "No tickets under .scratch/."
   order "empty: a spec alone is still listed with its note" 'f' ' \(spec, no tickets yet\)'
@@ -182,7 +186,8 @@ t_all() {   # --all adds resolved and wontfix tickets
   order "all: a feature with only closed tickets lists them" 'g' ' 01 Gone one \[resolved\].*'
   lacks "all: no feature says it has no open tickets" 'no open tickets'
   first_line "all: the summary counts open and closed as before" "Tickets: 1 open, 3 closed"
-  args=()
+  ticket .scratch/f 04 ready-for-agent "" "Later one"; ticket .scratch/f 02 wontfix "04" "Dropped one"
+  has   "all: a closed ticket has no blocked or free marker" ' 02 Dropped one \[wontfix\]'
 }
 
 t_feature() {   # one feature by name
@@ -196,20 +201,14 @@ t_feature() {   # one feature by name
   args=(--all alpha)
   has   "feature: --all and a feature combine" ' 02 Alpha two \[resolved\].*'
   lacks "feature: --all and a feature still hide the others" 'beta'
-  if want "feature: an unknown name lists the known features"; then
-    out="$(bash "$BOARD" gamma 2>&1 | tr -d '\r')"
-    code="$(bash "$BOARD" gamma >/dev/null 2>&1; echo $?)"
-    if [ "$code" != 0 ] && [ "$out" = "No feature named 'gamma' under .scratch/. Known features: alpha, beta." ]; then
-      pass "feature: an unknown name lists the known features"
-    else fail "feature: an unknown name lists the known features" "exit $code, got:"$'\n'"$out"; fi
-  fi
-  if want "feature: an unknown option or a second name prints the usage"; then
-    out="$(bash "$BOARD" --open 2>&1; echo "exit $?"; bash "$BOARD" alpha beta 2>&1; echo "exit $?")"
-    if [ "$(printf '%s\n' "$out" | tr -d '\r')" = "Usage: board.sh [--all] [feature]"$'\n'"exit 2"$'\n'"Usage: board.sh [--all] [feature]"$'\n'"exit 2" ]; then
-      pass "feature: an unknown option or a second name prints the usage"
-    else fail "feature: an unknown option or a second name prints the usage" "got:"$'\n'"$out"; fi
-  fi
-  args=()
+  args=(beta/)
+  has   "feature: a trailing slash on the name is accepted" ' 01 Beta one \[claimed\].*'
+  exact "feature: an unknown name lists the known features" \
+    "No feature named 'gamma' under .scratch/. Known features: alpha, beta."$'\n'"exit 1" gamma
+  exact "feature: an empty name is an unknown name" \
+    "No feature named '' under .scratch/. Known features: alpha, beta."$'\n'"exit 1" ""
+  exact "feature: an unknown option prints the usage" "Usage: board.sh [--all] [feature]"$'\n'"exit 2" --open
+  exact "feature: a second name prints the usage" "Usage: board.sh [--all] [feature]"$'\n'"exit 2" alpha beta
 }
 
 t_kinds() {   # features charted with a map, and Specs with no tickets
@@ -230,12 +229,8 @@ t_kinds() {   # features charted with a map, and Specs with no tickets
   first_line "kinds: the summary counts only tickets" "Tickets: 1 open, 1 closed"
   args=(planned)
   order "kinds: a Spec with no tickets can be named" 'No tickets under .scratch/planned/.' 'planned' ' \(spec, no tickets yet\)'
-  args=()
-  if want "kinds: an unknown name lists every kind of feature"; then
-    out="$(bash "$BOARD" gamma 2>&1 | tr -d '\r')"
-    if [ "$out" = "No feature named 'gamma' under .scratch/. Known features: charted, mapped, planned." ]; then
-      pass "kinds: an unknown name lists every kind of feature"; else fail "kinds: an unknown name lists every kind of feature" "got:"$'\n'"$out"; fi
-  fi
+  exact "kinds: an unknown name lists every kind of feature" \
+    "No feature named 'gamma' under .scratch/. Known features: charted, mapped, planned."$'\n'"exit 1" gamma
 }
 
 t_read-only() {
