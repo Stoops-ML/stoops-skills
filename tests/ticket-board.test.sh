@@ -104,6 +104,18 @@ has   "frontier: a free claimed ticket is not marked" ' 02 Ticket 02 \[claimed\]
 ticket .scratch/a 02 resolved; commit
 same_frontier "frontier: moves when a blocker resolves, still matching facts.sh"
 
+# --- files in issues/ that are not tickets ---
+new_repo notes; mkdir -p .scratch/f/issues
+printf '# 01: Waits\n\nBlocked by: 02\n\nStatus: ready-for-agent\n' > .scratch/f/issues/01-a.md
+printf '# 02: Asks\n\nStatus: needs-info\n' > .scratch/f/issues/02-b.md
+printf '# Notes\n\nStatus: ready-for-agent\n' > .scratch/f/issues/notes.md
+commit
+out="$(bash "$BOARD" 2>&1 | tr -d '\r' | tr -s ' ')"
+if [ "$(printf '%s\n' "$out" | head -1)" = "Tickets: 2 open, 0 closed" ] && ! printf '%s\n' "$out" | grep -q 'Notes\|error'; then
+  pass "notes: an unnumbered file is not a ticket"; else fail "notes: an unnumbered file is not a ticket" "got:"$'\n'"$out"; fi
+f="$(bash "$FACTS" 2>&1 | tr -d '\r' | grep -E '^frontier=|error')"
+if [ "$f" = "frontier=none" ]; then pass "notes: facts.sh finds no frontier"; else fail "notes: facts.sh finds no frontier" "got '$f'"; fi
+
 # --- Status and Type lines ---
 new_repo fields; mkdir -p .scratch/f/issues
 printf '# 01: Plain\r\n\r\nStatus: needs-info\r\n' > .scratch/f/issues/01-plain.md

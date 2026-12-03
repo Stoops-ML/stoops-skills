@@ -1,6 +1,6 @@
 ---
 name: ticket-board
-description: Show the Ticket board, every feature's Open tickets with their ticket status, type, blocked or free marker and frontier marker, read from the ticket files under .scratch/. Use when the user asks where the work stands, what is left, which tickets are open or blocked, or for the ticket board.
+description: Show the Ticket board, every feature's Open tickets with their ticket status, type, whether each is blocked (and by which tickets) or free, and which is the frontier ticket /whats-next would pick, read from the ticket files under .scratch/. Use when the user asks where the work stands, what is left, which tickets are open or blocked, or for the ticket board.
 ---
 
 # Ticket board

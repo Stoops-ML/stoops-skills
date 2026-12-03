@@ -6,7 +6,7 @@ Spec: `.scratch/ticket-board/spec.md` (Implementation Decisions; user stories 1,
 
 **Blocked by:** 01 (Share the ticket parsing)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The `ticket-board` skill exists, is invocable by the user and by Claude, and runs the script without parsing anything itself
 - [x] A new `tests/ticket-board.test.sh`, in the style of `tests/whats-next-facts.test.sh`, checks each of the following against scratch repos:
@@ -26,6 +26,8 @@ The skill is `skills/ticket-board/` with `SKILL.md` (runs the script, relays its
 
 The blocked rule is now `open_blockers_of` in `lib/tickets.sh`, and `frontier_of` uses it instead of its own copy of the loop (the restatement ticket 01 left for later). Same result: `bash tests/whats-next-facts.test.sh` passes without edits. Title and type reading stay in `board.sh`, since only the board uses them.
 
-Tests: `tests/ticket-board.test.sh`, 29 cases, all pass. It takes about two and a half minutes on Windows, so run it with `run_in_background`; ticket 06 adds it to `docs/agents/workflow.md`. Full suite: `drift-check.test.sh` 168 passed, 0 failed; the facts, templates, hook-try and syntax-check tests pass.
+Tests: `tests/ticket-board.test.sh`, 27 cases, all pass. It takes about two and a half minutes on Windows, so run it with `run_in_background`; ticket 06 adds it to `docs/agents/workflow.md`. Full suite: `drift-check.test.sh` 168 passed, 0 failed; the facts, templates, hook-try and syntax-check tests pass.
 
 Trial (manual, followed by hand): the installed plugin doesn't list `ticket-board` in the session's skill list yet, so the prompt was followed by hand in this repo: `bash skills/ticket-board/board.sh` from the root printed `Tickets: 5 open, 30 closed`, the four finished features with `(no open tickets)`, and `ticket-board` with 02 free and frontier and 03–06 each blocked by the one before. `git status` showed only this work's own changes. About 25 seconds on this repo.
+
+Review (Standards and Spec, against 06b99e4): no hard violations, and no requirement missing. Spec found that a `.md` file in `issues/` with no leading number (such as `notes.md`) broke the shared parsing. Before this change it made `frontier_of` abort with an arithmetic error, so `/whats-next` saw no frontier; after the first commit it was reported *as* the frontier, and the board counted it without listing it. The follow-up adds `is_ticket` to `lib/tickets.sh`: only a file whose name starts with its number is a ticket. `frontier_of`, `open_blockers_of` and the board all skip other files. This changes `/whats-next` only on that input, from an error and no frontier to the right frontier with no error; two new board cases cover it, including what `facts.sh` prints. Standards fixes: `frontier_of` loops over a glob instead of `$(ls … | sort)` (rule 3), `type_of` became the shared `field_of`, which `status_of` now uses, the board's variables have full names, and the skill description no longer uses "frontier marker" or "blocked or free marker" as terms. Not changed: `unknown` for a missing status (the spec asks for it), `Status: open` test data (an unrecognised value, as in the facts test), and the `workflow.md` line for the new test (ticket 06). Full suite after the fixes: `drift-check.test.sh` 168 passed, 0 failed; the board (27 cases), facts (unedited), templates, hook-try and syntax-check tests pass.
