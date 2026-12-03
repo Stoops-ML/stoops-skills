@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Tests .claude/hooks/syntax-check.sh: which shell scripts its syntax check
+# covers. Each case builds a scratch repo, feeds the hook a commit command on
+# stdin with the repo as CLAUDE_PROJECT_DIR, and checks the exit code and the
+# file named in the error. The scratch repos have no tests/, so the hook stops
+# after the syntax check.
+#   bash tests/syntax-check.test.sh
+
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HOOK="$ROOT/.claude/hooks/syntax-check.sh"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+failed=0
+
+new_repo() {   # new_repo <name>
+  r="$tmp/$1"; mkdir -p "$r"; cd "$r" || exit 1
+  git init -q -b main; git config core.autocrlf false
+}
+bad() { mkdir -p "$(dirname "$1")"; printf 'f() {\n' > "$1"; }
+good() { mkdir -p "$(dirname "$1")"; printf 'f() { :; }\n' > "$1"; }
+expect() {   # expect <name> <exit-code> [file the error must name]
+  out="$(echo 'git commit -m x' | CLAUDE_PROJECT_DIR="$r" bash "$HOOK" 2>&1)"; code=$?
+  if [ "$code" = "$2" ] && { [ -z "${3:-}" ] || printf '%s' "$out" | grep -qF "$3"; }; then
+    echo "ok   - $1"
+  else
+    echo "FAIL - $1: exit $code, want $2${3:+ naming $3}; output: $out"; failed=1
+  fi
+}
+
+new_repo nested;   bad skills/x/run.sh; git add -A;     expect "tracked script in any folder is checked" 2 skills/x/run.sh
+new_repo untracked; bad lib/new.sh;                     expect "untracked script is checked" 2 lib/new.sh
+new_repo ignored;  bad build/gen.sh; printf 'build/\n' > .gitignore; expect "ignored script is skipped" 0
+new_repo spaces;   good 'my dir/ok.sh'; bad 'my dir/b ad.sh'; expect "path with spaces is checked" 2 'my dir/b ad.sh'
+new_repo clean;    good hooks/a.sh; good skills/y/b.sh; git add -A; expect "valid scripts pass" 0
+new_repo other;    bad lib/x.sh
+out="$(echo 'git status' | CLAUDE_PROJECT_DIR="$r" bash "$HOOK" 2>&1)"
+if [ $? = 0 ]; then echo "ok   - a command that isn't a commit passes"; else echo "FAIL - non-commit command was blocked: $out"; failed=1; fi
+
+[ "$failed" = 0 ] && echo "all passed"
+exit "$failed"

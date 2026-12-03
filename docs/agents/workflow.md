@@ -6,6 +6,7 @@
 - `tests/templates.test.sh`: the installed templates and the `/conform` skill's links to them. Fast.
 - `tests/hook-try.test.sh`: `hook-try.sh`, including a non-ASCII (em dash) trailer. Fast.
 - `tests/whats-next-facts.test.sh`: the repo facts `/whats-next` reads (`skills/whats-next/facts.sh`, with the ticket parsing it loads from `lib/tickets.sh`). Fast. The decision table is a prompt, tried by hand like the other skills.
+- `tests/syntax-check.test.sh`: which scripts the pre-commit hook's syntax check covers (every `*.sh` git sees, tracked or untracked, not ignored). Fast.
 - A pre-commit hook (`.claude/hooks/syntax-check.sh`) runs the shell syntax check and the `smoke:` cases before every commit Claude makes.
 
 ## Trials

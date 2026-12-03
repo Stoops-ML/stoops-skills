@@ -8,11 +8,17 @@
 grep -qE 'git.*commit' || exit 0
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 
+# Every shell script git can see: tracked, plus untracked but not ignored (a
+# `git add -A && git commit` adds new files after this hook has run).
+if ! scripts="$(git ls-files -z --cached --others --exclude-standard -- '*.sh' | tr '\0' '\n')"; then
+  echo "Couldn't list the shell scripts with git ls-files; fix that before committing." >&2
+  exit 2
+fi
 errors=""
-for file in hooks/*.sh lib/*.sh tests/*.sh .claude/hooks/*.sh; do
+while IFS= read -r file; do
   [ -f "$file" ] || continue
   errors+="$(bash -n "$file" 2>&1)"
-done
+done <<< "$scripts"
 
 if [ -n "$errors" ]; then
   {
