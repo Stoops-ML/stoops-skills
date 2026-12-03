@@ -5,13 +5,15 @@
 - `tests/drift-check.test.sh`: the drift check hook, at one seam. Slow (about two minutes): run the bare command with `run_in_background` and wait for the completion notice (wrapping it in a subshell or redirecting its output hides the results until the end), or filter by case name (`bash tests/drift-check.test.sh smoke:`).
 - `tests/templates.test.sh`: the installed templates and the `/conform` skill's links to them. Fast.
 - `tests/hook-try.test.sh`: `hook-try.sh`, including a non-ASCII (em dash) trailer. Fast.
-- `tests/whats-next-facts.test.sh`: the repo facts `/whats-next` reads (`skills/whats-next/facts.sh`, with the ticket parsing it loads from `lib/tickets.sh`). About a minute and a half on Windows, where each process start is slow: run it on its own with `run_in_background`, like `drift-check.test.sh`. `facts.sh` alone takes about 20 seconds on this repo. The decision table is a prompt, tried by hand like the other skills.
+- `tests/whats-next-facts.test.sh`: the repo facts `/whats-next` reads (`skills/whats-next/facts.sh`, with the ticket parsing it loads from `lib/tickets.sh`). About a minute and a half on Windows, where each process start is slow: run it on its own with `run_in_background`, like `drift-check.test.sh`. Filter by case-name prefix while working on one fact (`bash tests/whats-next-facts.test.sh frontier:`). `facts.sh` alone takes about 20 seconds on this repo. The decision table is a prompt, tried by hand like the other skills.
 - `tests/syntax-check.test.sh`: which scripts the pre-commit hook's syntax check covers (every `*.sh` git sees, tracked or untracked, not ignored). Fast.
-- A pre-commit hook (`.claude/hooks/syntax-check.sh`) runs the shell syntax check and the `smoke:` cases before every commit Claude makes.
+- A pre-commit hook (`.claude/hooks/syntax-check.sh`) runs the shell syntax check, refuses a `for` loop over `$(ls …)` or `$(find …)` in `skills/` and `lib/` scripts, and runs the `smoke:` cases before every commit Claude makes.
 
 ## Trials
 
 Skills are prompts, so they are tried in a scratch repo, not unit-tested. This section covers `/conform`; the conventions trial is below it.
+
+A skill added or changed on the current branch is not in the session's skill list (the installed plugin is an older copy), so its trial follows its `SKILL.md` by hand from the repo root; say so in the ticket's trial notes.
 
 1. `bash tests/conform-trial-setup.sh <new-directory>` builds the scratch repo (`--no-setup` leaves out Matt's setup; `--installed` starts from a partly conformed repo at format v1, built from the frozen copies in `tests/fixtures/`, for re-runs).
 2. Run the skill there. A nested `claude -p` run needs the user's approval, and the permission classifier refuses it in auto mode; the fallback is to follow `skills/conform/SKILL.md` by hand in the scratch repo, stating that in the ticket.
@@ -42,6 +44,8 @@ The trial repos are sibling directories, `C:\Users\tavai\Documents\stoops-trial-
 Before a spec or ticket calls an attribute or term new, grep `templates/requirements-readme.md` and `GLOSSARY.md` for it. A name that already exists there is an extension of it, and the spec says how.
 
 For each trial criterion, say which script checks it, or mark it manual; a criterion with no mechanical form (such as "a re-run changes nothing") invites a weaker stand-in. In a docs-only ticket the README structure check is `bash tests/templates.test.sh`; mark prose and diagram criteria (such as "the flowchart still renders") manual.
+
+A refactor or extraction ticket whose regression check is an existing test also names at least one input that test doesn't cover (an unexpected file, an empty directory, a malformed line) and checks it, so "the old test still passes" isn't the whole check.
 
 Commit a glossary or doc edit that a ticket relies on before the ticket is worked, and in its own commit when the file also holds unrelated changes. A criterion such as "no term the glossary doesn't define" names the terms it covers, so each one can be checked against the committed glossary.
 

@@ -2,13 +2,16 @@
 # Tests skills/whats-next/facts.sh: builds small scratch repos, one per repo
 # fact, and checks the key=value lines it prints. The decision table itself is a
 # prompt, tried by hand (see docs/agents/workflow.md).
-#   bash tests/whats-next-facts.test.sh
+#   bash tests/whats-next-facts.test.sh [filter ...]
+# A filter is the start of a case name (`frontier:`); only matching cases run
+# facts.sh. The scratch repos are still built, so each case sees the same state.
 
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FACTS="$ROOT/skills/whats-next/facts.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-failed=0
+failed=0 ran=0
+FILTERS=("$@")
 
 new_repo() {   # new_repo <name> [--setup]
   r="$tmp/$1"; mkdir -p "$r"; cd "$r" || exit 1
@@ -26,6 +29,12 @@ ticket() {   # ticket <dir> <nn> <status> [blocked-by]
   printf '# %s\n\n**Blocked by:** %s\n\n**Status:** %s\n' "$2" "${4:-none}" "$3" > "$1/issues/$2-t.md"
 }
 expect() {   # expect <name> <key> <value-regex>
+  if [ "${#FILTERS[@]}" -gt 0 ]; then
+    local p hit=0
+    for p in "${FILTERS[@]}"; do [[ "$1" == "$p"* ]] && hit=1; done
+    [ "$hit" = 1 ] || return 0
+  fi
+  ran=$((ran + 1))
   got="$(bash "$FACTS" "$r" | grep "^$2=" | head -1)"
   if printf '%s' "$got" | grep -Eq "^$2=$3\$"; then echo "ok   - $1"; else echo "FAIL - $1: got '$got', want $2=$3"; failed=1; fi
 }
@@ -90,4 +99,5 @@ expect "tbd: implemented with TBD" tbd_implemented 'docs/requirements/auth\.md'
 printf '### req-aut-001: A\n\n- Status: implemented\n- Verification: test: tests/a "x"\n\n### req-aut-002: B\n\n- Status: approved\n- Verification: test: TBD\n' > docs/requirements/auth.md
 expect "tbd: only approved ones say TBD" tbd_implemented none
 
+if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi
 [ "$failed" = 0 ] && echo "all passed" || { echo "FAILED"; exit 1; }

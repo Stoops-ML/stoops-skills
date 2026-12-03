@@ -9,6 +9,6 @@ Spec: `.scratch/ticket-board/spec.md` (Implementation Decisions: README, Plugin 
 **Status:** ready-for-agent
 
 - [ ] The README has a short section on `/ticket-board`: default open view, `--all`, `--html`, the feature argument, and that the page is a snapshot rewritten on each run (prose, manual)
-- [ ] `docs/agents/workflow.md` lists `tests/ticket-board.test.sh` under Tests
+- [ ] `docs/agents/workflow.md` lists `tests/ticket-board.test.sh` under Tests, with its run time and its filter form (`bash tests/ticket-board.test.sh blocked`)
 - [ ] The plugin version is bumped as for earlier new skills (compare the `Bump plugin version` commits)
 - [ ] `bash tests/templates.test.sh` passes if the README structure check covers the new section
