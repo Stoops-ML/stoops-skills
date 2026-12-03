@@ -39,7 +39,8 @@ want() {
   for p in "${FILTERS[@]}"; do [[ "$1" == "$p"* ]] && { ran=$((ran + 1)); return 0; }; done
   return 1
 }
-board() { bash "$BOARD" | tr -d '\r' | tr -s ' '; }
+args=()   # arguments for the board, set by a section before its cases
+board() { bash "$BOARD" "${args[@]+"${args[@]}"}" | tr -d '\r' | tr -s ' '; }
 pass() { echo "ok   - $1"; }
 fail() { echo "FAIL - $1: $2"; failed=1; }
 has() {   # has <name> <line-regex>: some printed line matches the whole regex
@@ -79,9 +80,13 @@ same_frontier() {   # same_frontier <name>
 
 t_empty() {
   new_repo empty
-  first_line "empty: one-line message" "No tickets under .scratch/."
+  if want "empty: one-line message"; then
+    out="$(board)"
+    if [ "$out" = "No tickets under .scratch/." ]; then pass "empty: one-line message"; else fail "empty: one-line message" "got:"$'\n'"$out"; fi
+  fi
   mkdir -p .scratch/f; echo '# Spec' > .scratch/f/spec.md
   first_line "empty: a spec alone has no tickets" "No tickets under .scratch/."
+  order "empty: a spec alone is still listed with its note" 'f' ' \(spec, no tickets yet\)'
 }
 
 t_open() {   # open tickets only, by default
@@ -166,6 +171,73 @@ t_summary() {   # summary line
   first_line "summary: first line counts open and closed (wontfix is closed)" "Tickets: 3 open, 3 closed"
 }
 
+t_all() {   # --all adds resolved and wontfix tickets
+  new_repo all
+  ticket .scratch/f 01 resolved "" "Done one"; ticket .scratch/f 02 wontfix "" "Dropped one"; ticket .scratch/f 03 claimed "" "Doing one"
+  ticket .scratch/g 01 resolved "" "Gone one"
+  args=(--all)
+  has   "all: a resolved ticket is listed" ' 01 Done one \[resolved\].*'
+  has   "all: a wontfix ticket is listed" ' 02 Dropped one \[wontfix\].*'
+  has   "all: open tickets are still listed" ' 03 Doing one \[claimed\].*'
+  order "all: a feature with only closed tickets lists them" 'g' ' 01 Gone one \[resolved\].*'
+  lacks "all: no feature says it has no open tickets" 'no open tickets'
+  first_line "all: the summary counts open and closed as before" "Tickets: 1 open, 3 closed"
+  args=()
+}
+
+t_feature() {   # one feature by name
+  new_repo feature
+  ticket .scratch/alpha 01 ready-for-agent "" "Alpha one"; ticket .scratch/alpha 02 resolved "" "Alpha two"
+  ticket .scratch/beta 01 claimed "" "Beta one"; ticket .scratch/beta 02 wontfix
+  args=(beta)
+  has   "feature: the named feature is shown" ' 01 Beta one \[claimed\].*'
+  lacks "feature: other features are not shown" 'alpha|Alpha one'
+  first_line "feature: the summary counts only that feature" "Tickets: 1 open, 1 closed"
+  args=(--all alpha)
+  has   "feature: --all and a feature combine" ' 02 Alpha two \[resolved\].*'
+  lacks "feature: --all and a feature still hide the others" 'beta'
+  if want "feature: an unknown name lists the known features"; then
+    out="$(bash "$BOARD" gamma 2>&1 | tr -d '\r')"
+    code="$(bash "$BOARD" gamma >/dev/null 2>&1; echo $?)"
+    if [ "$code" != 0 ] && [ "$out" = "No feature named 'gamma' under .scratch/. Known features: alpha, beta." ]; then
+      pass "feature: an unknown name lists the known features"
+    else fail "feature: an unknown name lists the known features" "exit $code, got:"$'\n'"$out"; fi
+  fi
+  if want "feature: an unknown option or a second name prints the usage"; then
+    out="$(bash "$BOARD" --open 2>&1; echo "exit $?"; bash "$BOARD" alpha beta 2>&1; echo "exit $?")"
+    if [ "$(printf '%s\n' "$out" | tr -d '\r')" = "Usage: board.sh [--all] [feature]"$'\n'"exit 2"$'\n'"Usage: board.sh [--all] [feature]"$'\n'"exit 2" ]; then
+      pass "feature: an unknown option or a second name prints the usage"
+    else fail "feature: an unknown option or a second name prints the usage" "got:"$'\n'"$out"; fi
+  fi
+  args=()
+}
+
+t_kinds() {   # features charted with a map, and Specs with no tickets
+  new_repo kinds
+  mkdir -p .scratch/mapped .scratch/planned .scratch/charted
+  echo '# Map' > .scratch/mapped/map.md
+  ticket .scratch/mapped 01 resolved "" "Asked"; ticket .scratch/mapped 02 ready-for-agent "01" "Answer next"
+  echo '# Spec' > .scratch/planned/spec.md
+  echo '# Map' > .scratch/charted/map.md
+  order "kinds: a feature with a map is listed with its tickets" 'mapped' ' 02 Answer next \[ready-for-agent\] \[free\] \[frontier\]'
+  if want "kinds: the map's frontier matches facts.sh"; then
+    f="$(bash "$FACTS" | tr -d '\r' | sed -n 's/^maps_frontier=//p')"
+    if [ "$f" = "mapped: .scratch/mapped/issues/02-t.md" ]; then pass "kinds: the map's frontier matches facts.sh"
+    else fail "kinds: the map's frontier matches facts.sh" "facts says '$f'"; fi
+  fi
+  order "kinds: a Spec with no tickets is listed with a note" 'planned' ' \(spec, no tickets yet\)'
+  order "kinds: a map with no tickets is listed with a note" 'charted' ' \(map, no tickets yet\)'
+  first_line "kinds: the summary counts only tickets" "Tickets: 1 open, 1 closed"
+  args=(planned)
+  order "kinds: a Spec with no tickets can be named" 'No tickets under .scratch/planned/.' 'planned' ' \(spec, no tickets yet\)'
+  args=()
+  if want "kinds: an unknown name lists every kind of feature"; then
+    out="$(bash "$BOARD" gamma 2>&1 | tr -d '\r')"
+    if [ "$out" = "No feature named 'gamma' under .scratch/. Known features: charted, mapped, planned." ]; then
+      pass "kinds: an unknown name lists every kind of feature"; else fail "kinds: an unknown name lists every kind of feature" "got:"$'\n'"$out"; fi
+  fi
+}
+
 t_read-only() {
   new_repo read-only
   ticket .scratch/a 01 ready-for-agent; ticket .scratch/a 02 resolved; commit
@@ -178,7 +250,7 @@ t_read-only() {
   else fail "read-only: no ticket file or git state changes" "before '$before', after '$after'"; fi
 }
 
-for s in empty open order blocked frontier notes fields summary read-only; do
+for s in empty open order blocked frontier notes fields summary all feature kinds read-only; do
   section "$s" && "t_$s"
 done
 if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi
