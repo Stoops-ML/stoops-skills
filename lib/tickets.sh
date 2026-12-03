@@ -17,7 +17,7 @@ is_open() { case "$(status_of "$1")" in resolved|wontfix) return 1 ;; *) return 
 # triage role (a /to-tickets ticket); not resolved, wontfix, claimed, needs-triage, needs-info or
 # ready-for-human; every blocker resolved.
 frontier_of() {
-  local dir="$1" f n b st ok
+  local dir="$1" f g b st ok
   for f in $(ls "$dir"/*.md 2>/dev/null | sort); do
     st="$(status_of "$f")"
     case "$st" in resolved|wontfix|claimed|needs-triage|needs-info|ready-for-human) continue ;; esac

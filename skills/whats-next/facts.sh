@@ -24,7 +24,7 @@
 #   tbd_implemented      <area files> | none             implemented requirement with Verification: ... TBD
 
 set -u
-# Ticket parsing (status_of, blockers_of, num_of, is_open, frontier_of), shared
+# Ticket parsing (see lib/tickets.sh for what it defines), shared
 # with the ticket board. Loaded before the cd, while our own path still resolves.
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/tickets.sh" || exit 1
 cd "${1:-.}" || exit 1
