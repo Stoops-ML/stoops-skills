@@ -11,6 +11,7 @@
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BOARD="$ROOT/skills/ticket-board/board.sh"
+USAGE="Usage: board.sh [--all] [--html] [feature]"
 FACTS="$ROOT/skills/whats-next/facts.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 failed=0 ran=0
@@ -207,8 +208,8 @@ t_feature() {   # one feature by name
     "No feature named 'gamma' under .scratch/. Known features: alpha, beta."$'\n'"exit 1" gamma
   exact "feature: an empty name is an unknown name" \
     "No feature named '' under .scratch/. Known features: alpha, beta."$'\n'"exit 1" ""
-  exact "feature: an unknown option prints the usage" "Usage: board.sh [--all] [--html] [feature]"$'\n'"exit 2" --open
-  exact "feature: a second name prints the usage" "Usage: board.sh [--all] [--html] [feature]"$'\n'"exit 2" alpha beta
+  exact "feature: an unknown option prints the usage" "$USAGE"$'\n'"exit 2" --open
+  exact "feature: a second name prints the usage" "$USAGE"$'\n'"exit 2" alpha beta
 }
 
 t_kinds() {   # features charted with a map, and Specs with no tickets
@@ -286,13 +287,18 @@ t_html() {   # --html writes the data page
     else pass "html: the page names no external resource"; fi
   fi
   if want "html: no ticket file changes and the tree stays clean"; then
-    bash "$BOARD" --html --all >/dev/null
-    if [ -z "$(git status --porcelain)" ]; then pass "html: no ticket file changes and the tree stays clean"
+    rm -rf .scratch/.status; bash "$BOARD" --html --all >/dev/null
+    if [ -f "$PAGE" ] && [ -z "$(git status --porcelain)" ]; then pass "html: no ticket file changes and the tree stays clean"
     else fail "html: no ticket file changes and the tree stays clean" "$(git status --porcelain)"; fi
   fi
   if want "html: this repo's .gitignore ignores the page"; then
     if git -C "$ROOT" check-ignore -q --no-index .scratch/.status/index.html; then pass "html: this repo's .gitignore ignores the page"
     else fail "html: this repo's .gitignore ignores the page" "not ignored"; fi
+  fi
+  if want "html: the page's directory is not a feature"; then
+    bash "$BOARD" --html >/dev/null; out="$(board)"
+    if [ -d .scratch/.status ] && ! printf '%s\n' "$out" | grep -q '^\.status'; then pass "html: the page's directory is not a feature"
+    else fail "html: the page's directory is not a feature" "got:"$'\n'"$out"; fi
   fi
   if want "html: an unknown feature writes no page"; then
     rm -rf .scratch/.status; bash "$BOARD" --html nope >/dev/null 2>&1

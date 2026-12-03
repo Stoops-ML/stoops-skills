@@ -29,3 +29,9 @@ Applies to `skills/*/*.sh` and `lib/*.sh`. Code shared by more than one skill li
 1. **Shared rules live in `lib/`.** Flag a ticket rule (status, blockers, open, frontier) restated in a skill script instead of called from `lib/tickets.sh`.
 2. **Sourced files own their names.** Every variable a `lib/` function assigns is declared `local`, so a script that sources the file keeps its own.
 3. **Paths survive spaces.** The pre-commit hook refuses a `for` loop over `$(ls …)` or `$(find …)`. Flag any other file list built by word-splitting a command's output (such as `for f in $(git ls-files)`); loop over a glob, or `while IFS= read -r` from the command.
+
+## Tests
+
+Applies to `tests/*.test.sh`.
+
+1. **Negative checks prove their subject exists.** A case asserting that something is absent (no match, no change, a clean tree) first asserts that the file or output it inspects exists, or makes it happen in the same case. Flag a case that passes when the code under test does nothing.
