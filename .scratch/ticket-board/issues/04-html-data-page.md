@@ -6,7 +6,7 @@ Spec: `.scratch/ticket-board/spec.md` (Implementation Decisions: HTML output, Gi
 
 **Blocked by:** 03 (`--all` and the feature argument)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] `--html` writes the page to `.scratch/.status/index.html`, prints its path, and overwrites it on each run
 - [x] The repo's `.gitignore` ignores that directory, and a run leaves `git status` clean (checked in `tests/ticket-board.test.sh`)
@@ -27,3 +27,14 @@ Tests: `tests/ticket-board.test.sh` gains the `html` section (10 cases): path pr
 Not done: the page wasn't opened in a browser, offline or otherwise, so the generation-time and no-external-resource criterion stays open; the test's grep for external references is a partial stand-in. Open `.scratch/.status/index.html` with the network off and check the table and the time render.
 
 Tried in this repo: `bash skills/ticket-board/board.sh --html ticket-board` printed the board and the page path, and `git status` showed no `.scratch/.status/`. The skill's prompt (now passing `--html` and linking the path) wasn't tried through the installed plugin, which is older than this branch.
+
+Review (Standards and Spec, against 0a1fb81): no hard violations, and nothing implemented wrongly. Fixed in the follow-up: the blockers are read once from `open_blockers_of` into both the board text and the JSON, instead of being joined and re-split by an unquoted `for b in ${blockers//,/ }`; the feature name, the ticket number and the frontier test are worked out once per row; `number` and `blockedBy` go through `json_str` like the other strings; the self-ignoring directory is described once, in the header.
+
+Not changed:
+- The script's own `.scratch/.status/.gitignore` (`*`) isn't asked for by the spec, but it is what keeps the tree clean in repos that use the plugin without editing their tracked `.gitignore`. The root `.gitignore` line stays, as the criterion asks.
+- The page already follows the light/dark setting and shows the open/closed counts. Ticket 05 owns both, and should rework them with its palette and chart, not count them as done.
+- The page's table repeats the board's marker words (`blocked by`, `free`, `frontier`). Ticket 05 replaces the table's rendering anyway.
+
+Tests after the fixes: `ticket-board.test.sh` 62 cases and the syntax check pass; `drift-check.test.sh` was not re-run, as the follow-up touches no hook file (168 passed before the first commit). A headless Edge `--dump-dom` of the page for this repo (`--all ticket-board`) showed the generation time, the summary and the table rows rendered by the inline script; that was not an offline check, so the criterion stays open.
+
+Status is `ready-for-human`: the remaining criterion is opening the page offline in a browser. Once that's done, tick it and set `resolved`, which unblocks 05.

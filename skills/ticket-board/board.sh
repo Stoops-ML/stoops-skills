@@ -77,44 +77,42 @@ else echo "No tickets under .scratch/${name:+$name/}."; fi
 # With --html, the same features and tickets as JSON objects, comma-separated.
 features_json=""; tickets_json=""
 for i in "${!features[@]}"; do
-  feature="${features[$i]}"
+  feature="${features[$i]}"; fname="$(basename "$feature")"
   echo
-  echo "$(basename "$feature")"
+  echo "$fname"
   note=""
   if [ -z "${feature_tickets[$i]}" ]; then
     if [ -f "$feature/spec.md" ]; then note="spec, no tickets yet"; else note="map, no tickets yet"; fi
     echo "  ($note)"
   fi
-  [ "$html" = yes ] && features_json="$features_json${features_json:+,}{\"name\":$(json_str "$(basename "$feature")"),\"note\":$(json_str "$note")}"
-  [ -z "${feature_tickets[$i]}" ] && continue
+  [ "$html" = yes ] && features_json="$features_json${features_json:+,}{\"name\":$(json_str "$fname"),\"note\":$(json_str "$note")}"
+  [ -n "$note" ] && continue
   frontier="$(frontier_of "$feature/issues")"
   nums=(); titles=(); attrs=(); width=0
   while IFS= read -r f; do
-    blockers=""
+    # The open blockers' numbers, comma-separated for the board and as JSON strings for the page.
+    blockers=""; blocked_json=""
     if is_open "$f"; then
       open_json=true
-      blockers="$(open_blockers_of "$f" | paste -sd, - | sed 's/,/, /g')"
+      while IFS= read -r b; do
+        blockers="$blockers${blockers:+, }$b"; blocked_json="$blocked_json${blocked_json:+,}$(json_str "$b")"
+      done < <(open_blockers_of "$f")
       if [ -n "$blockers" ]; then marker="[blocked by $blockers]"; else marker="[free]"; fi
     else
       [ "$all" = yes ] || continue
       open_json=false
       marker=""
     fi
-    status="$(status_of "$f")"
-    attr="[${status:-unknown}]"
+    status="$(status_of "$f")"; status="${status:-unknown}"
+    attr="[$status]"
     type="$(field_of Type "$f")"
     [ -n "$type" ] && attr="$attr [type: $type]"
     [ -n "$marker" ] && attr="$attr $marker"
-    [ "$f" = "$frontier" ] && attr="$attr [frontier]"
-    title="$(title_of "$f")"
+    if [ "$f" = "$frontier" ]; then frontier_json=true; attr="$attr [frontier]"; else frontier_json=false; fi
+    title="$(title_of "$f")"; num="$(num_of "$f")"
     [ "${#title}" -gt "$width" ] && width="${#title}"
-    nums+=("$(num_of "$f")"); titles+=("$title"); attrs+=("$attr")
-    if [ "$html" = yes ]; then
-      blocked_json=""
-      for b in ${blockers//,/ }; do blocked_json="$blocked_json${blocked_json:+,}\"$b\""; done
-      if [ "$f" = "$frontier" ]; then frontier_json=true; else frontier_json=false; fi
-      tickets_json="$tickets_json${tickets_json:+,}{\"feature\":$(json_str "$(basename "$feature")"),\"number\":\"$(num_of "$f")\",\"title\":$(json_str "$title"),\"status\":$(json_str "${status:-unknown}"),\"type\":$(json_str "$type"),\"open\":$open_json,\"blockedBy\":[$blocked_json],\"frontier\":$frontier_json}"
-    fi
+    nums+=("$num"); titles+=("$title"); attrs+=("$attr")
+    [ "$html" = yes ] && tickets_json="$tickets_json${tickets_json:+,}{\"feature\":$(json_str "$fname"),\"number\":$(json_str "$num"),\"title\":$(json_str "$title"),\"status\":$(json_str "$status"),\"type\":$(json_str "$type"),\"open\":$open_json,\"blockedBy\":[$blocked_json],\"frontier\":$frontier_json}"
   done <<< "${feature_tickets[$i]}"
   [ "${#nums[@]}" = 0 ] && echo "  (no open tickets)"
   for j in "${!nums[@]}"; do
@@ -123,8 +121,7 @@ for i in "${!features[@]}"; do
 done
 
 # The page: page.html with its @@DATA@@ line replaced by the JSON and
-# @@GENERATED@@ by the time. Its directory ignores itself, so a run never
-# dirties the tree in any repo.
+# @@GENERATED@@ by the time.
 [ "$html" = yes ] || exit 0
 page=.scratch/.status/index.html
 mkdir -p .scratch/.status || exit 1
