@@ -32,6 +32,11 @@ new_repo untracked; bad lib/new.sh;                     expect "untracked script
 new_repo ignored;  bad build/gen.sh; printf 'build/\n' > .gitignore; expect "ignored script is skipped" 0
 new_repo spaces;   good 'my dir/ok.sh'; bad 'my dir/b ad.sh'; expect "path with spaces is checked" 2 'my dir/b ad.sh'
 new_repo clean;    good hooks/a.sh; good skills/y/b.sh; git add -A; expect "valid scripts pass" 0
+split() { mkdir -p "$(dirname "$1")"; printf 'for f in $(%s .scratch -name x); do :; done\n' "$2" > "$1"; }
+new_repo splitls;   split lib/t.sh ls;               expect "for loop over \$(ls) in lib/ is refused" 2 lib/t.sh:1
+new_repo splitfind; split skills/z/f.sh find;        expect "for loop over \$(find) in a skill script is refused" 2 skills/z/f.sh:1
+new_repo readfind;  mkdir -p lib; printf 'while IFS= read -r f; do :; done < <(find . -name x)\n' > lib/t.sh; expect "while read over find passes" 0
+new_repo splitout;  split tests/t.sh ls;             expect "for loop outside skills/ and lib/ is not checked" 0
 new_repo other;    bad lib/x.sh
 out="$(echo 'git status' | CLAUDE_PROJECT_DIR="$r" bash "$HOOK" 2>&1)"
 if [ $? = 0 ]; then echo "ok   - a command that isn't a commit passes"; else echo "FAIL - non-commit command was blocked: $out"; failed=1; fi

@@ -95,9 +95,9 @@ echo "maps_frontier=$(list_or_none "$mapsfrontier")"
 
 # --- needs-triage issues ---
 triage=""
-for f in $(find .scratch -name '*.md' 2>/dev/null | sort); do
+while IFS= read -r f; do
   [ "$(status_of "$f")" = needs-triage ] && triage="$triage${triage:+ }$f"
-done
+done < <(find .scratch -name '*.md' 2>/dev/null | sort)
 echo "needs_triage=$(list_or_none "$triage")"
 
 # --- implemented requirements that still say TBD ---

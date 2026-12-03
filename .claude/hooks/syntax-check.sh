@@ -28,6 +28,23 @@ if [ -n "$errors" ]; then
   exit 2
 fi
 
+# Skill scripts and lib/ keep paths with spaces whole: a file list built by
+# word-splitting `$(ls …)` or `$(find …)` in a for loop breaks them.
+splits=""
+while IFS= read -r file; do
+  case "$file" in skills/*/*.sh|lib/*.sh) ;; *) continue ;; esac
+  [ -f "$file" ] || continue
+  hits="$(grep -nE 'for[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]+in[[:space:]]+\$\((ls|find)[[:space:]]' "$file")" \
+    && splits+="$(printf '%s\n' "$hits" | sed "s|^|$file:|")"$'\n'
+done <<< "$scripts"
+if [ -n "$splits" ]; then
+  {
+    echo "A for loop word-splits a file list, which breaks paths with spaces. Loop over a glob (for f in dir/*.md), or read a find with while IFS= read -r f; do …; done < <(find …):"
+    printf '%s' "$splits"
+  } >&2
+  exit 2
+fi
+
 # The templates conform installs, and the skill's links to them.
 if [ -f tests/templates.test.sh ] && ! templates="$(bash tests/templates.test.sh 2>&1)"; then
   {
