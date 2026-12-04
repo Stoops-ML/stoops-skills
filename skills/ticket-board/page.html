@@ -5,67 +5,303 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ticket board</title>
 <style>
-  :root { color-scheme: light dark; --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --rule: #d1d9e0; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --rule: #3d444d; } }
-  body { margin: 0 auto; max-width: 72rem; padding: 1.5rem 1rem; background: var(--bg); color: var(--fg);
+  /* Colours from the dataviz reference palette. Each ticket status owns one
+     categorical slot, in stack order, so the validated adjacent pairs are the
+     ones that touch in a bar. Slots 1-8: needs-triage, needs-info,
+     ready-for-agent, ready-for-human, claimed, resolved, wontfix, other. */
+  :root {
+    color-scheme: light;
+    --plane: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,0.10);
+    --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+    --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+    --on-4: #0b0b0b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --plane: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+      --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+      --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+      --on-4: #ffffff;
+    }
+  }
+  body { margin: 0 auto; max-width: 72rem; padding: 1.5rem 16px; background: var(--plane); color: var(--ink);
          font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
-  .meta { color: var(--muted); margin: 0 0 1rem; }
+  h2 { font-size: 1rem; margin: 0 0 .75rem; }
+  .meta, .muted { color: var(--ink-2); }
+  .meta { margin: 0 0 1rem; }
+  .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 1rem; margin: 0 0 1rem; }
+
+  .tiles { display: flex; flex-wrap: wrap; gap: 1rem 2.5rem; }
+  .tile .label { color: var(--ink-2); }
+  .tile .value { font-size: 3rem; font-weight: 600; line-height: 1.1; }
+  .tile .sub { color: var(--ink-2); font-size: .85rem; }
+
+  .filters { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: end; margin: 0 0 1rem; }
+  .filters label { display: flex; flex-direction: column; gap: .2rem; color: var(--ink-2); font-size: .85rem; }
+  .filters select, .filters input { font: inherit; color: var(--ink); background: var(--surface);
+         border: 1px solid var(--axis); border-radius: 6px; padding: .3rem .5rem; min-width: 9rem; }
+  .filters button { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--axis);
+         border-radius: 6px; padding: .3rem .7rem; cursor: pointer; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: 0 0 .75rem; color: var(--ink-2); font-size: .85rem; }
+  .legend span { display: inline-flex; align-items: center; gap: .35rem; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; }
+
+  .chart { display: grid; grid-template-columns: minmax(6rem, max-content) 1fr; gap: .5rem .75rem; align-items: center; }
+  .chart .name { overflow-wrap: anywhere; }
+  .track { display: flex; align-items: center; gap: .5rem; min-height: 24px; border-left: 1px solid var(--axis); }
+  .bar { display: flex; gap: 2px; height: 24px; }
+  .seg { flex: 1 1 0; min-width: 2px; display: flex; align-items: center; justify-content: center;
+         font-size: .8rem; font-weight: 600; color: #ffffff; cursor: default; outline-offset: 2px; }
+  .seg:last-child { border-radius: 0 4px 4px 0; }
+  .seg:hover, .seg:focus { filter: brightness(1.12); }
+  .seg:focus-visible { outline: 2px solid var(--ink); }
+  .seg .n { padding: 0 4px; white-space: nowrap; }
+  .seg.tight .n { visibility: hidden; }
+  .total { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  #tip { position: fixed; pointer-events: none; background: var(--surface); color: var(--ink);
+         border: 1px solid var(--ring); border-radius: 6px; padding: .35rem .6rem; font-size: .85rem;
+         box-shadow: 0 2px 8px rgba(0,0,0,.18); display: none; z-index: 1; }
+  #tip strong { font-size: 1rem; margin-right: .35rem; }
+  #tip .key { display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: .35rem; }
+
   .wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; }
-  th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
-  th { font-weight: 600; color: var(--muted); }
+  th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  th { font-weight: 600; color: var(--ink-2); }
   td.num { font-variant-numeric: tabular-nums; }
-  .note { color: var(--muted); font-style: italic; }
+  td.status, td:first-child { white-space: nowrap; }
+  td.status .sw { margin-right: .4rem; }
+  .note { color: var(--ink-2); font-style: italic; }
 </style>
 </head>
 <body>
 <h1>Ticket board</h1>
-<p class="meta">Generated @@GENERATED@@. <span id="summary"></span></p>
-<div class="wrap">
-<table>
-  <thead><tr><th>Feature</th><th>#</th><th>Title</th><th>Status</th><th>Type</th><th>Blocked</th><th>Frontier</th></tr></thead>
-  <tbody id="rows"></tbody>
-</table>
-</div>
+<p class="meta">Generated @@GENERATED@@. <span id="scope"></span></p>
+
+<section class="card" aria-label="Open and closed tickets">
+  <div class="tiles">
+    <div class="tile"><div class="label">Open tickets</div><div class="value" id="open-count"></div></div>
+    <div class="tile"><div class="label">Closed tickets</div><div class="value" id="closed-count"></div><div class="sub">resolved or wontfix</div></div>
+  </div>
+</section>
+
+<form class="filters" id="filters" onsubmit="return false">
+  <label>Feature <select id="f-feature"></select></label>
+  <label>Status <select id="f-status"></select></label>
+  <label>Type <select id="f-type"></select></label>
+  <label>Blocked <select id="f-blocked">
+    <option value="">Any</option><option value="blocked">Blocked</option><option value="free">Free</option>
+  </select></label>
+  <label>Title <input id="f-title" type="search" placeholder="Search titles"></label>
+  <button type="reset" id="f-reset">Clear</button>
+</form>
+
+<section class="card">
+  <h2>Ticket statuses per feature</h2>
+  <div class="legend" id="legend"></div>
+  <div class="chart" id="chart"></div>
+</section>
+
+<section class="card">
+  <h2 id="list-title">Tickets</h2>
+  <div class="wrap">
+  <table>
+    <thead><tr><th>Feature</th><th>#</th><th>Title</th><th>Status</th><th>Type</th><th>Blocked</th><th>Frontier</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  </div>
+</section>
+<div id="tip" role="status"></div>
+
 <script type="application/json" id="board-data">
 @@DATA@@
 </script>
 <script>
 (function () {
   var data = JSON.parse(document.getElementById("board-data").textContent);
-  document.getElementById("summary").textContent =
-    "Tickets: " + data.counts.open + " open, " + data.counts.closed + " closed" +
-    (data.all ? " (closed tickets shown)." : " (open tickets shown).");
-  var rows = document.getElementById("rows");
-  function cell(tr, text, cls) {
-    var td = document.createElement("td");
-    td.textContent = text;
-    if (cls) td.className = cls;
-    tr.appendChild(td);
-    return td;
+  var STATUSES = ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "claimed", "resolved", "wontfix"];
+  var OTHER = "other";
+  function slotOf(status) { var i = STATUSES.indexOf(status); return i < 0 ? 8 : i + 1; }
+  function colourOf(status) { return "var(--s" + slotOf(status) + ")"; }
+  function inkOn(status) { return slotOf(status) === 4 ? "var(--on-4)" : "#ffffff"; }
+  function el(tag, text, cls) {
+    var e = document.createElement(tag);
+    if (text != null) e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
   }
-  data.features.forEach(function (feature) {
-    var tickets = data.tickets.filter(function (t) { return t.feature === feature.name; });
-    if (tickets.length === 0) {
-      var tr = document.createElement("tr");
-      cell(tr, feature.name);
-      cell(tr, "(" + (feature.note || "no open tickets") + ")", "note").colSpan = 6;
-      rows.appendChild(tr);
-      return;
-    }
-    tickets.forEach(function (t) {
-      var tr = document.createElement("tr");
-      cell(tr, t.feature);
-      cell(tr, t.number, "num");
-      cell(tr, t.title);
-      cell(tr, t.status);
-      cell(tr, t.type || "");
-      cell(tr, !t.open ? "" : t.blockedBy.length ? "blocked by " + t.blockedBy.join(", ") : "free");
-      cell(tr, t.frontier ? "frontier" : "");
-      rows.appendChild(tr);
-    });
+  function swatch(status) { var s = el("span", null, "sw"); s.style.background = colourOf(status); return s; }
+  function option(select, value, text) { var o = el("option", text); o.value = value; select.appendChild(o); }
+
+  // Statuses in stack order: the known ones present, then any unrecognised text.
+  var present = {};
+  data.tickets.forEach(function (t) { present[t.status] = true; });
+  var shownStatuses = STATUSES.filter(function (s) { return present[s]; })
+    .concat(Object.keys(present).filter(function (s) { return STATUSES.indexOf(s) < 0; }).sort());
+  var hasOther = shownStatuses.some(function (s) { return slotOf(s) === 8; });
+
+  document.getElementById("open-count").textContent = data.counts.open;
+  document.getElementById("closed-count").textContent = data.counts.closed;
+  document.getElementById("scope").textContent = data.all
+    ? "Open and closed tickets shown." : "Open tickets shown; run with --all to add the closed ones.";
+
+  var fFeature = document.getElementById("f-feature"), fStatus = document.getElementById("f-status"),
+      fType = document.getElementById("f-type"), fBlocked = document.getElementById("f-blocked"),
+      fTitle = document.getElementById("f-title");
+  option(fFeature, "", "All");
+  data.features.forEach(function (f) { option(fFeature, f.name, f.name); });
+  option(fStatus, "", "All");
+  shownStatuses.forEach(function (s) { option(fStatus, s, s); });
+  option(fType, "", "All");
+  var types = {};
+  data.tickets.forEach(function (t) { types[t.type == null ? "\u0000" : t.type] = true; });
+  Object.keys(types).filter(function (k) { return k !== "\u0000"; }).sort()
+    .forEach(function (k) { option(fType, "type:" + k, k); });
+  if (types["\u0000"]) option(fType, "none", "(none)");
+
+  var legend = document.getElementById("legend");
+  shownStatuses.filter(function (s) { return slotOf(s) < 8; }).forEach(function (s) {
+    var item = el("span"); item.appendChild(swatch(s)); item.appendChild(document.createTextNode(s)); legend.appendChild(item);
   });
+  if (hasOther) {
+    var item = el("span"); item.appendChild(swatch(OTHER));
+    item.appendChild(document.createTextNode("other (unknown or unrecognised)")); legend.appendChild(item);
+  }
+
+  function matches(t) {
+    if (fFeature.value && t.feature !== fFeature.value) return false;
+    if (fStatus.value && t.status !== fStatus.value) return false;
+    if (fType.value === "none" && t.type != null) return false;
+    if (fType.value.indexOf("type:") === 0 && t.type !== fType.value.slice(5)) return false;
+    if (fBlocked.value === "blocked" && !(t.open && t.blockedBy.length)) return false;
+    if (fBlocked.value === "free" && !(t.open && !t.blockedBy.length)) return false;
+    var q = fTitle.value.trim().toLowerCase();
+    if (q && t.title.toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  }
+  function narrowed() { return fStatus.value || fType.value || fBlocked.value || fTitle.value.trim(); }
+
+  var tip = document.getElementById("tip");
+  function showTip(seg, x, y) {
+    tip.textContent = "";
+    var key = el("span", null, "key"); key.style.background = colourOf(seg.dataset.status);
+    tip.appendChild(key); tip.appendChild(el("strong", seg.dataset.count));
+    tip.appendChild(document.createTextNode(seg.dataset.status + " · " + seg.dataset.feature));
+    tip.style.display = "block";
+    if (x == null) { var r = seg.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top; }
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(4, Math.min(x - w / 2, window.innerWidth - w - 4)) + "px";
+    tip.style.top = Math.max(4, y - h - 8) + "px";
+  }
+  function hideTip() { tip.style.display = "none"; }
+
+  // A count prints inside its segment only where it fits with padding.
+  function fitLabels() {
+    Array.prototype.forEach.call(document.querySelectorAll(".seg"), function (seg) {
+      seg.classList.remove("tight");
+      var n = seg.firstChild;
+      if (n.offsetWidth + 4 > seg.clientWidth) seg.classList.add("tight");
+    });
+  }
+
+  function renderChart(tickets) {
+    var chart = document.getElementById("chart");
+    chart.textContent = "";
+    var features = data.features.filter(function (f) { return !fFeature.value || f.name === fFeature.value; });
+    var groups = features.map(function (f) {
+      var counts = {};
+      tickets.forEach(function (t) { if (t.feature === f.name) counts[t.status] = (counts[t.status] || 0) + 1; });
+      var total = 0;
+      shownStatuses.forEach(function (s) { total += counts[s] || 0; });
+      return { feature: f, counts: counts, total: total };
+    });
+    var max = Math.max.apply(null, [1].concat(groups.map(function (g) { return g.total; })));
+    groups.forEach(function (g) {
+      chart.appendChild(el("div", g.feature.name, "name"));
+      var track = el("div", null, "track");
+      if (g.total === 0) {
+        track.appendChild(el("span", narrowed() ? "no matching tickets" : (g.feature.note || "no open tickets"), "note"));
+      } else {
+        var bar = el("div", null, "bar");
+        bar.style.width = "calc((100% - 3rem) * " + (g.total / max) + ")";
+        shownStatuses.forEach(function (s) {
+          var n = g.counts[s];
+          if (!n) return;
+          var seg = el("div", null, "seg");
+          seg.style.flexGrow = n;
+          seg.style.background = colourOf(s);
+          seg.style.color = inkOn(s);
+          seg.tabIndex = 0;
+          seg.setAttribute("role", "img");
+          seg.setAttribute("aria-label", g.feature.name + ": " + n + " " + s);
+          seg.dataset.status = s; seg.dataset.count = n; seg.dataset.feature = g.feature.name;
+          seg.appendChild(el("span", String(n), "n"));
+          seg.addEventListener("pointermove", function (e) { showTip(seg, e.clientX, e.clientY); });
+          seg.addEventListener("pointerleave", hideTip);
+          seg.addEventListener("focus", function () { showTip(seg); });
+          seg.addEventListener("blur", hideTip);
+          bar.appendChild(seg);
+        });
+        track.appendChild(bar);
+        track.appendChild(el("span", String(g.total), "total"));
+      }
+      chart.appendChild(track);
+    });
+    fitLabels();
+  }
+
+  function cell(tr, text, cls) { var td = el("td", text, cls); tr.appendChild(td); return td; }
+  function renderRows(tickets) {
+    var rows = document.getElementById("rows");
+    rows.textContent = "";
+    data.features.forEach(function (feature) {
+      if (fFeature.value && feature.name !== fFeature.value) return;
+      var mine = tickets.filter(function (t) { return t.feature === feature.name; });
+      if (mine.length === 0) {
+        if (narrowed()) return;
+        var tr = el("tr");
+        cell(tr, feature.name);
+        cell(tr, "(" + (feature.note || "no open tickets") + ")", "note").colSpan = 6;
+        rows.appendChild(tr);
+        return;
+      }
+      mine.forEach(function (t) {
+        var tr = el("tr");
+        cell(tr, t.feature);
+        cell(tr, t.number, "num");
+        cell(tr, t.title);
+        var st = cell(tr, null, "status");
+        st.appendChild(swatch(t.status)); st.appendChild(document.createTextNode(t.status));
+        cell(tr, t.type || "");
+        cell(tr, !t.open ? "" : t.blockedBy.length ? "blocked by " + t.blockedBy.join(", ") : "free");
+        cell(tr, t.frontier ? "frontier" : "");
+        rows.appendChild(tr);
+      });
+    });
+    if (!rows.firstChild) {
+      var none = el("tr"); cell(none, "No tickets match these filters.", "note").colSpan = 7; rows.appendChild(none);
+    }
+    document.getElementById("list-title").textContent =
+      "Tickets (" + tickets.length + " of " + data.tickets.length + " shown)";
+  }
+
+  function render() {
+    hideTip();
+    var tickets = data.tickets.filter(matches);
+    renderChart(tickets);
+    renderRows(tickets);
+  }
+  var form = document.getElementById("filters");
+  form.addEventListener("input", render);
+  form.addEventListener("change", render);
+  form.addEventListener("reset", function () { setTimeout(render, 0); });
+  window.addEventListener("resize", fitLabels);
+  render();
 })();
 </script>
 </body>
