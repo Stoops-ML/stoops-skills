@@ -318,7 +318,21 @@ t_read-only() {
   else fail "read-only: no ticket file or git state changes" "before '$before', after '$after'"; fi
 }
 
-for s in empty open order blocked frontier notes fields summary all feature kinds read-only html; do
+t_readme() {   # the sample board in the README is what the board prints, padding included
+  new_repo readme
+  local d=.scratch/login-hardening
+  ticket $d 01 resolved "" "Count failed sign-ins"; ticket $d 02 resolved "" "Store the lock"
+  ticket $d 03 ready-for-agent "" "Lock after repeated failures"; ticket $d 04 ready-for-agent 03 "Unlock by email"
+  ticket $d 05 needs-triage "" "Audit lockouts"
+  want "readme: the sample board matches the board's output" || return 0
+  local sample got
+  sample="$(tr -d '\r' < "$ROOT/README.md" | sed -n '/^## The ticket board$/,/^## /p' | sed -n '/^```$/,/^```$/p' | sed '1d;$d')"
+  got="$(bash "$BOARD" login-hardening | tr -d '\r')"
+  if [ -n "$sample" ] && [ "$sample" = "$got" ]; then pass "readme: the sample board matches the board's output"
+  else fail "readme: the sample board matches the board's output" "README has:"$'\n'"$sample"$'\n'"board prints:"$'\n'"$got"; fi
+}
+
+for s in empty open order blocked frontier notes fields summary all feature kinds read-only readme html; do
   section "$s" && "t_$s"
 done
 if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi

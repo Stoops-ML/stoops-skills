@@ -106,18 +106,19 @@ grep -q -F 'skills/whats-next/facts.sh' "$wn" && [ -f "$ROOT/skills/whats-next/f
 rows="$(grep -c -E '^\| ([1-9]|1[0-9]|20) \|' "$wn")"
 [ "$rows" = 20 ] && ok "whats-next table has rows 1 to 20" || fail "whats-next table has $rows numbered rows, want 20"
 
-# README: the seven guide sections in order, and every skill it names exists.
+# README: the guide sections in order, and every skill it names exists.
 readme_md="$ROOT/README.md"
 want="Install|The flow, idea to ship|The requirements-first step|Conforming an existing repo|Not sure what's next?|The ticket board|Matt's other skills"
 got="$(lines "$readme_md" | grep -E '^## ' | sed 's/^## //' | paste -sd'|' -)"
-[ "$got" = "$want" ] && ok "README has the seven guide sections in order" || fail "README sections are '$got', want '$want'"
+[ "$got" = "$want" ] && ok "README has the guide sections in order" || fail "README sections are '$got', want '$want'"
 matt="$(ls -d "$HOME"/.claude/plugins/cache/*/mattpocock-skills/*/skills/*/* 2>/dev/null | xargs -n1 basename 2>/dev/null)"
 if [ -z "$matt" ]; then
   ok "mattpocock-skills not installed; skipping README skill-name check"
 else
   missing=""
   for s in $(lines "$readme_md" | grep -o -E '(^|[^A-Za-z/`])`/[a-z][a-z-]*[` ]' | grep -o -E '/[a-z][a-z-]*' | sort -u | sed 's|^/||'); do
-    case "$s" in plugin|clear|conform|whats-next|ticket-board|setup-matt-pocock-skills) continue ;; esac
+    case "$s" in plugin|clear|setup-matt-pocock-skills) continue ;; esac
+    [ -f "$ROOT/skills/$s/SKILL.md" ] && continue   # one of this plugin's own skills
     echo "$matt" | grep -q -x "$s" || missing="$missing /$s"
   done
   [ -z "$missing" ] && ok "every skill the README names exists" || fail "README names skills that don't exist:$missing"
