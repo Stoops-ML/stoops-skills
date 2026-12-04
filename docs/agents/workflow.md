@@ -2,11 +2,13 @@
 
 ## Tests
 
+Full suite: `bash tests/all.sh`, with `run_in_background`. It runs every `tests/*.test.sh` one after another and prints a pass/fail summary with each suite's time; running the slow suites side by side instead skews their times.
+
 - `tests/drift-check.test.sh`: the drift check hook, at one seam. Slow (about two minutes): run the bare command with `run_in_background` and wait for the completion notice (wrapping it in a subshell or redirecting its output hides the results until the end), or filter by case name (`bash tests/drift-check.test.sh smoke:`).
 - `tests/templates.test.sh`: the installed templates and the `/conform` skill's links to them. Fast.
 - `tests/hook-try.test.sh`: `hook-try.sh`, including a non-ASCII (em dash) trailer. Fast.
 - `tests/whats-next-facts.test.sh`: the repo facts `/whats-next` reads (`skills/whats-next/facts.sh`, with the ticket parsing it loads from `lib/tickets.sh`). About a minute and a half on Windows, where each process start is slow: run it on its own with `run_in_background`, like `drift-check.test.sh`. Filter by case-name prefix while working on one fact (`bash tests/whats-next-facts.test.sh frontier:`). `facts.sh` alone takes about 20 seconds on this repo. The decision table is a prompt, tried by hand like the other skills.
-- `tests/ticket-board.test.sh`: the board script (`skills/ticket-board/board.sh`) at its command line, including the data `--html` embeds in the page. About five and a half minutes on Windows: run it on its own with `run_in_background`, like `drift-check.test.sh`. Filter by section while working on one part (`bash tests/ticket-board.test.sh blocked`, or `html` for the page, about a minute).
+- `tests/ticket-board.test.sh`: the board script (`skills/ticket-board/board.sh`) at its command line, including the data `--html` embeds in the page. About five and a half minutes on Windows: run it on its own with `run_in_background`, like `drift-check.test.sh`. Filter by section while working on one part (`bash tests/ticket-board.test.sh blocked`, or `html` for the page, about a minute). Its `readme` section checks the sample board in the README's `## The ticket board` against a real run, padding included, so a change to that sample or to the board's format runs it.
 - `tests/syntax-check.test.sh`: which scripts the pre-commit hook's syntax check covers (every `*.sh` git sees, tracked or untracked, not ignored). Fast.
 - A pre-commit hook (`.claude/hooks/syntax-check.sh`) runs the shell syntax check, refuses a `for` loop over `$(ls …)` or `$(find …)` in `skills/` and `lib/` scripts, and runs the `smoke:` cases before every commit Claude makes.
 
@@ -38,7 +40,7 @@ Matt's `/to-spec`, `/to-tickets` and `/implement` can only be started by the use
    Review the changes since <old HEAD> as the fixed point: everything in <old HEAD>..HEAD. Do not review <old HEAD> itself. Use `git diff <old HEAD>...HEAD` and `git log <old HEAD>..HEAD`. Run the Standards and Spec reviews as parallel sub-agents and report both axes separately.
    ```
 
-The trial repos are sibling directories, `C:\Users\tavai\Documents\stoops-trial-NN`, named for the ticket that built them; the seed expects `stoops-trial-08` (its requirements cite `.scratch/lockout-reset/spec.md`, which a bare scratch repo lacks). Nothing deletes them; remove one by hand once its ticket is resolved.
+The trial repos are sibling directories, `../stoops-trial-NN` next to this repo, named for the ticket that built them; the seed expects `stoops-trial-08` (its requirements cite `.scratch/lockout-reset/spec.md`, which a bare scratch repo lacks). Nothing deletes them; remove one by hand once its ticket is resolved.
 
 ## Writing tickets
 
@@ -63,6 +65,10 @@ Name a skill in an acceptance criterion by its name ("the `conform` skill has…
 3. Tick the ticket's criteria and add its trial notes (saying so when a trial was followed by hand, and giving the `drift-check.test.sh` pass count when it was run), then commit the work.
 4. Review with the base as the fixed point: `/code-review <base>`. Run its Standards and Spec sub-agents in parallel; sub-agents are authorised for this step in this repo.
 5. Fix what the review finds in a follow-up commit.
-6. Set the ticket's `Status: resolved` in that commit. `/whats-next` reads the `Status:` lines, so a finished ticket left at `ready-for-agent` gets recommended again. When the input was a spec with no tickets, set `Status: resolved` on the spec file itself and tick nothing. When a manual criterion needs the user (a browser, hardware, an account), leave its box open, set `Status: ready-for-human` instead, and end the ticket's notes with the exact check to run; the user ticks it and resolves the ticket.
+6. Set the ticket's `Status: resolved` in that commit. `/whats-next` reads the `Status:` lines, so a finished ticket left at `ready-for-agent` gets recommended again. When the input was a spec with no tickets, set `Status: resolved` on the spec file itself and tick nothing. When a manual criterion needs the user (a browser, hardware, an account), leave its box open, set `Status: ready-for-human` instead, and end the ticket's notes with the exact check to run; the user ticks it and resolves the ticket. A `ready-for-human` ticket still blocks the tickets that name it in `Blocked by:`, so check each of them: when one needs only the code that landed, take this ticket off its `Blocked by:` line and say why in its notes.
 
 In Git Bash, read a file from another branch with `MSYS_NO_PATHCONV=1 git show <branch>:<path>`; without it `<branch>:<path>` is mangled as a Windows path.
+
+## Plugin version
+
+Bump `version` in `.claude-plugin/plugin.json`: minor for a new skill or a finished feature, patch for fixes. Make it its own commit, touching only `plugin.json`: `chore(release): bump plugin version to X.Y.Z`.
