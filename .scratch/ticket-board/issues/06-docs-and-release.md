@@ -6,7 +6,7 @@ Spec: `.scratch/ticket-board/spec.md` (Implementation Decisions: README, Plugin 
 
 **Blocked by:** 05 (The page: filters and chart)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The README has a short section on `/ticket-board`: default open view, `--all`, `--html`, the feature argument, and that the page is a snapshot rewritten on each run (prose, manual)
 - [x] `docs/agents/workflow.md` lists `tests/ticket-board.test.sh` under Tests, with its run time and its filter form (`bash tests/ticket-board.test.sh blocked`)
@@ -24,3 +24,5 @@ Implemented against 544bf7c. Worked while 05 was `ready-for-human`: its code had
 - Version: 0.2.2 → 0.3.0 in its own `plugin.json`-only commit, like the earlier bumps. None of those was for a new skill alone; 0.2.0 marked a finished feature and the patch bumps marked fixes, so a new skill gets a minor bump.
 - Run time: `tests/ticket-board.test.sh` took 6m46s (63 passed, 0 failed), but `drift-check.test.sh` and `whats-next-facts.test.sh` ran at the same time, so that doesn't contradict the "about five and a half minutes" in `workflow.md`. That line is unchanged. Check it again on its own once 07 lands.
 - Full suite: `drift-check.test.sh` 168 passed, 0 failed. Board, facts, templates, hook-try and syntax-check tests pass.
+
+Review (Standards and Spec, against 544bf7c): no hard violations, and no requirement missing. Both axes found that the README's sample board said `4 open` but listed three tickets (08 had been left out), and that it copied this repo's live tickets, so it would go stale. The follow-up replaces it with an invented `login-hardening` feature, introduced as the output of `/ticket-board login-hardening`. It was written by hand in the format `board.sh` printed for this repo, because a scratch-repo run to generate it was denied. It also drops the section's "Either you or Claude can start it", which repeated the who-starts-it line. Not changed: the hardcoded skip list and section list in `tests/templates.test.sh`, which every new skill has to edit (a judgement call; deriving the list from `skills/` would be an unrelated refactor), and the README's silence on the `(no open tickets)` and spec-only lines (fine for a short section).

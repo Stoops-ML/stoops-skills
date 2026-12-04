@@ -201,15 +201,15 @@ It forgets the conversation after `/clear`. The repo's state survives, but facts
 
 ## The ticket board
 
-`/ticket-board` shows where the work stands: every feature's open tickets under `.scratch/`, grouped by feature and ordered by number. Each line gives the ticket's status, its type when it has one, whether it is free or blocked (and by which open tickets), and which ticket is the frontier, the one `/whats-next` would pick. It only reads the ticket files; it changes none of them. Either you or Claude can start it.
+`/ticket-board` shows where the work stands: every feature's open tickets under `.scratch/`, grouped by feature and ordered by number. Each line gives the ticket's status, its type when it has one, whether it is free or blocked (and by which open tickets), and which ticket is the frontier, the one `/whats-next` would pick. It only reads the ticket files; it changes none of them. For example, `/ticket-board login-hardening` might print:
 
 ```
-Tickets: 4 open, 4 closed
+Tickets: 3 open, 2 closed
 
-ticket-board
-  05  The page: filters and chart       [ready-for-human] [free]
-  06  Docs and release                  [ready-for-agent] [blocked by 05]
-  07  Encode the page data in one pass  [ready-for-agent] [free] [frontier]
+login-hardening
+  03  Lock after repeated failures  [ready-for-agent] [free] [frontier]
+  04  Unlock by email               [ready-for-agent] [blocked by 03]
+  05  Audit lockouts                [needs-triage] [free]
 ```
 
 - By default only open tickets are shown: anything not `resolved` or `wontfix`.
