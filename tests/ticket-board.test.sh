@@ -240,7 +240,7 @@ page_data() {
   [ -f "$PAGE" ] || { echo none; return; }
   sed -n '/<script type="application\/json" id="board-data">/,/<\/script>/p' "$PAGE" | sed '1d;$d' | canonical
 }
-canonical() { perl -MJSON::PP -0777 -ne 'print JSON::PP->new->canonical->encode(decode_json($_))'; }
+canonical() { perl -MJSON::PP -0777 -ne 'my $j = JSON::PP->new->utf8->canonical; print $j->encode($j->decode($_))'; }
 data() {   # data <name> <expected-json> [board-args...]: runs the board, then compares the page's data
   want "$1" || return 0
   local name="$1" expected got; expected="$(printf '%s' "$2" | canonical)"; shift 2
@@ -303,6 +303,18 @@ t_html() {   # --html writes the data page
   if want "html: an unknown feature writes no page"; then
     rm -rf .scratch/.status; bash "$BOARD" --html nope >/dev/null 2>&1
     if [ ! -e "$PAGE" ]; then pass "html: an unknown feature writes no page"; else fail "html: an unknown feature writes no page" "page written"; fi
+  fi
+  new_repo html-chars; mkdir -p .scratch/a/issues
+  printf '# 01: Back\\slash\ttab caf\xc3\xa9 \xe2\x80\x94 dash\n\n**Status:** claimed\n' > .scratch/a/issues/01-t.md
+  printf '# 02: Ends </script> <b> & more\n\n**Status:** claimed\n' > .scratch/a/issues/02-t.md
+  local c1='{"feature":"a","number":"01","title":"Back\\slash\ttab café — dash","status":"claimed","type":null,"open":true,"blockedBy":[],"frontier":false}'
+  local c2='{"feature":"a","number":"02","title":"Ends </script> <b> & more","status":"claimed","type":null,"open":true,"blockedBy":[],"frontier":false}'
+  data "html: a backslash, a tab and non-ASCII round-trip" \
+    "{\"all\":false,\"features\":[{\"name\":\"a\",\"note\":null}],\"counts\":{\"open\":2,\"closed\":0},\"tickets\":[$c1,$c2]}" --html
+  if want "html: the data holds no raw <, > or &"; then
+    local raw; raw="$(sed -n '/<script type="application\/json" id="board-data">/,/<\/script>/p' "$PAGE" | sed '1d;$d')"
+    if printf '%s' "$raw" | grep -q 'Ends' && ! printf '%s' "$raw" | grep -q '</script>\|[<>&]'; then pass "html: the data holds no raw <, > or &"
+    else fail "html: the data holds no raw <, > or &" "data:"$'\n'"$raw"; fi
   fi
 }
 

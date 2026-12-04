@@ -32,11 +32,39 @@ done
 title_of() {
   sed -n 's/^#[[:space:]]\{1,\}//p' "$1" | head -1 | tr -d '\r' | sed 's/^[0-9][0-9]*[[:space:]]*[:.)-]*[[:space:]]*//'
 }
-# A JSON string, or null for an empty one. `<`, `>` and `&` are escaped so the
-# data can't close the page's <script> element; other control characters are dropped.
-json_str() {
-  [ -n "$1" ] || { printf null; return; }
-  printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/</\\u003c/g' -e 's/>/\\u003e/g' -e 's/&/\\u0026/g' -e 's/\t/\\t/g' | tr -d '\000-\037')"
+# With --html, each feature and ticket is collected raw as one field per line in $records
+# (feature: F, name, note; ticket: T, feature, number, title, status, type, open, frontier,
+# blockers space-separated; an empty field is null), and encode_page turns them all into the
+# page's JSON in one perl process. `<`, `>` and `&` are escaped so the data can't close the
+# page's <script> element; control characters other than tab are dropped.
+records=""
+record() { local r; printf -v r '%s\n' "$@"; records+="$r"; }
+encode_page() {   # encode_page <all> <open> <closed>, reading $records on stdin
+  perl -MJSON::PP -e '
+    binmode STDIN; binmode STDOUT;
+    my ($all, $open, $closed) = @ARGV;
+    my $js = JSON::PP->new->allow_nonref;
+    sub field { my $v = <STDIN>; defined $v or die "board.sh: truncated page data\n"; chomp $v; $v }
+    sub str {
+      my $v = shift; return "null" if $v eq "";
+      $v =~ tr/\x00-\x08\x0a-\x1f//d;
+      my $e = $js->encode($v); $e =~ s/</\\u003c/g; $e =~ s/>/\\u003e/g; $e =~ s/&/\\u0026/g; $e;
+    }
+    my (@features, @tickets);
+    while (defined(my $kind = <STDIN>)) {
+      chomp $kind;
+      if ($kind eq "F") {
+        my ($name, $note) = map { str(field()) } 1 .. 2;
+        push @features, "{\"name\":$name,\"note\":$note}";
+      } elsif ($kind eq "T") {
+        my ($feature, $number, $title, $status, $type) = map { str(field()) } 1 .. 5;
+        my ($open_t, $frontier, $blockers) = map { field() } 1 .. 3;
+        my $blocked = join ",", map { str($_) } split / /, $blockers;
+        push @tickets, "{\"feature\":$feature,\"number\":$number,\"title\":$title,\"status\":$status,\"type\":$type,\"open\":$open_t,\"blockedBy\":[$blocked],\"frontier\":$frontier}";
+      } else { die "board.sh: bad page data record \"$kind\"\n" }
+    }
+    print "{\"all\":$all,\"features\":[", join(",", @features), "],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[", join(",", @tickets), "]}";
+  ' "$@"
 }
 # A feature directory's tickets in number order, one path per line.
 tickets_of() {
@@ -74,8 +102,6 @@ done
 if [ "$((open + closed))" != 0 ]; then echo "Tickets: $open open, $closed closed"
 else echo "No tickets under .scratch/${name:+$name/}."; fi
 
-# With --html, the same features and tickets as JSON objects, comma-separated.
-features_json=""; tickets_json=""
 for i in "${!features[@]}"; do
   feature="${features[$i]}"; fname="$(basename "$feature")"
   echo
@@ -85,17 +111,17 @@ for i in "${!features[@]}"; do
     if [ -f "$feature/spec.md" ]; then note="spec, no tickets yet"; else note="map, no tickets yet"; fi
     echo "  ($note)"
   fi
-  [ "$html" = yes ] && features_json="$features_json${features_json:+,}{\"name\":$(json_str "$fname"),\"note\":$(json_str "$note")}"
+  [ "$html" = yes ] && record F "$fname" "$note"
   [ -n "$note" ] && continue
   frontier="$(frontier_of "$feature/issues")"
   nums=(); titles=(); attrs=(); width=0
   while IFS= read -r f; do
-    # The open blockers' numbers, comma-separated for the board and as JSON strings for the page.
-    blockers=""; blocked_json=""
+    # The open blockers' numbers, comma-separated for the board and space-separated for the page.
+    blockers=""; blocked_raw=""
     if is_open "$f"; then
       open_json=true
       while IFS= read -r b; do
-        blockers="$blockers${blockers:+, }$b"; blocked_json="$blocked_json${blocked_json:+,}$(json_str "$b")"
+        blockers="$blockers${blockers:+, }$b"; blocked_raw="$blocked_raw${blocked_raw:+ }$b"
       done < <(open_blockers_of "$f")
       if [ -n "$blockers" ]; then marker="[blocked by $blockers]"; else marker="[free]"; fi
     else
@@ -112,7 +138,7 @@ for i in "${!features[@]}"; do
     title="$(title_of "$f")"; num="$(num_of "$f")"
     [ "${#title}" -gt "$width" ] && width="${#title}"
     nums+=("$num"); titles+=("$title"); attrs+=("$attr")
-    [ "$html" = yes ] && tickets_json="$tickets_json${tickets_json:+,}{\"feature\":$(json_str "$fname"),\"number\":$(json_str "$num"),\"title\":$(json_str "$title"),\"status\":$(json_str "$status"),\"type\":$(json_str "$type"),\"open\":$open_json,\"blockedBy\":[$blocked_json],\"frontier\":$frontier_json}"
+    [ "$html" = yes ] && record T "$fname" "$num" "$title" "$status" "$type" "$open_json" "$frontier_json" "$blocked_raw"
   done <<< "${feature_tickets[$i]}"
   [ "${#nums[@]}" = 0 ] && echo "  (no open tickets)"
   for j in "${!nums[@]}"; do
@@ -127,7 +153,8 @@ page=.scratch/.status/index.html
 mkdir -p .scratch/.status || exit 1
 printf '*\n' > .scratch/.status/.gitignore || exit 1
 generated="$(date -u '+%Y-%m-%d %H:%M UTC')"
-data="{\"all\":$([ "$all" = yes ] && echo true || echo false),\"features\":[$features_json],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[$tickets_json]}"
+if [ "$all" = yes ]; then all_json=true; else all_json=false; fi
+data="$(printf '%s' "$records" | encode_page "$all_json" "$open" "$closed")" || exit 1
 while IFS= read -r line || [ -n "$line" ]; do
   line="${line%$'\r'}"
   if [ "$line" = "@@DATA@@" ]; then printf '%s\n' "$data"; else printf '%s\n' "${line//@@GENERATED@@/$generated}"; fi
