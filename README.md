@@ -26,7 +26,7 @@ mattpocock-skills comes from the official `claude-plugins-official` marketplace,
 /plugin install stoops-skills@stoops-skills
 ```
 
-The skills are `/conform` and `/whats-next`. Their full names are `/stoops-skills:conform` and `/stoops-skills:whats-next`.
+The skills are `/conform`, `/whats-next` and `/ticket-board`. Their full names are `/stoops-skills:conform`, `/stoops-skills:whats-next` and `/stoops-skills:ticket-board`.
 
 ### Developing the plugin
 
@@ -91,7 +91,7 @@ Walking through it:
 5. **Review and ship.** `/code-review` checks the range, then `/pr` or a merge lands it.
 6. **Close out.** `/retro`, then `/clear` for a fresh context and the next idea.
 
-Which skills you type yourself: `/setup-matt-pocock-skills`, `/conform`, `/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/wayfinder`, `/triage`, `/retro` and `/clear` are user-only, so Claude can't start them and will tell you to type them. Claude can run `/diagnosing-bugs`, `/code-review`, `/prototype` and `/pr` itself. `/whats-next` can be started by either of you.
+Which skills you type yourself: `/setup-matt-pocock-skills`, `/conform`, `/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/wayfinder`, `/triage`, `/retro` and `/clear` are user-only, so Claude can't start them and will tell you to type them. Claude can run `/diagnosing-bugs`, `/code-review`, `/prototype` and `/pr` itself. `/whats-next` and `/ticket-board` can be started by either of you.
 
 ## The requirements-first step
 
@@ -198,6 +198,24 @@ Along the way:
 | Nothing in flight | `/ask-matt` |
 
 It forgets the conversation after `/clear`. The repo's state survives, but facts like "I just reviewed this branch" don't, so a branch ahead of `main` gets `/code-review` again.
+
+## The ticket board
+
+`/ticket-board` shows where the work stands: every feature's open tickets under `.scratch/`, grouped by feature and ordered by number. Each line gives the ticket's status, its type when it has one, whether it is free or blocked (and by which open tickets), and which ticket is the frontier, the one `/whats-next` would pick. It only reads the ticket files; it changes none of them. Either you or Claude can start it.
+
+```
+Tickets: 4 open, 4 closed
+
+ticket-board
+  05  The page: filters and chart       [ready-for-human] [free]
+  06  Docs and release                  [ready-for-agent] [blocked by 05]
+  07  Encode the page data in one pass  [ready-for-agent] [free] [frontier]
+```
+
+- By default only open tickets are shown: anything not `resolved` or `wontfix`.
+- `--all` adds the resolved and wontfix tickets.
+- `--html` also writes the board as a self-contained HTML page at `.scratch/.status/index.html` (gitignored) and prints its path. On the page you can filter by feature, status, type and blocked or free, search titles, and see a chart of statuses per feature. The page is a snapshot, not a live view: it shows when it was generated, and each run with `--html` rewrites it.
+- A feature name, such as `/ticket-board ticket-board`, shows only that feature. An unknown name lists the features there are.
 
 ## Matt's other skills
 
