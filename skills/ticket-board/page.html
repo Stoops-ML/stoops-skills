@@ -8,14 +8,18 @@
   /* Colours from the dataviz reference palette. Each ticket status owns one
      categorical slot, in stack order, so the validated adjacent pairs are the
      ones that touch in a bar. Slots 1-8: needs-triage, needs-info,
-     ready-for-agent, ready-for-human, claimed, resolved, wontfix, other. */
+     ready-for-agent, ready-for-human, claimed, resolved, wontfix, other; the
+     order is STATUSES in the script below, and the statuses are those
+     lib/tickets.sh recognises. --on-N is the ink for a label inside fill N:
+     near-black wherever it out-contrasts white. */
   :root {
     color-scheme: light;
     --plane: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
     --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,0.10);
     --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
     --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
-    --on-4: #0b0b0b;
+    --on-1: #ffffff; --on-2: #0b0b0b; --on-3: #0b0b0b; --on-4: #0b0b0b;
+    --on-5: #0b0b0b; --on-6: #ffffff; --on-7: #ffffff; --on-8: #ffffff;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -24,7 +28,8 @@
       --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
       --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
       --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
-      --on-4: #ffffff;
+      --on-1: #0b0b0b; --on-2: #0b0b0b; --on-3: #0b0b0b; --on-4: #0b0b0b;
+      --on-5: #0b0b0b; --on-6: #0b0b0b; --on-7: #0b0b0b; --on-8: #0b0b0b;
     }
   }
   body { margin: 0 auto; max-width: 72rem; padding: 1.5rem 16px; background: var(--plane); color: var(--ink);
@@ -56,12 +61,12 @@
   .track { display: flex; align-items: center; gap: .5rem; min-height: 24px; border-left: 1px solid var(--axis); }
   .bar { display: flex; gap: 2px; height: 24px; }
   .seg { flex: 1 1 0; min-width: 2px; display: flex; align-items: center; justify-content: center;
-         font-size: .8rem; font-weight: 600; color: #ffffff; cursor: default; outline-offset: 2px; }
+         font-size: .8rem; font-weight: 600; cursor: default; outline-offset: 2px; overflow: visible; }
   .seg:last-child { border-radius: 0 4px 4px 0; }
   .seg:hover, .seg:focus { filter: brightness(1.12); }
   .seg:focus-visible { outline: 2px solid var(--ink); }
   .seg .n { padding: 0 4px; white-space: nowrap; }
-  .seg.tight .n { visibility: hidden; }
+  .seg .n[hidden] { display: none; }
   .total { color: var(--ink-2); font-variant-numeric: tabular-nums; }
   #tip { position: fixed; pointer-events: none; background: var(--surface); color: var(--ink);
          border: 1px solid var(--ring); border-radius: 6px; padding: .35rem .6rem; font-size: .85rem;
@@ -116,7 +121,7 @@
   </table>
   </div>
 </section>
-<div id="tip" role="status"></div>
+<div id="tip" aria-hidden="true"></div>
 
 <script type="application/json" id="board-data">
 @@DATA@@
@@ -125,10 +130,10 @@
 (function () {
   var data = JSON.parse(document.getElementById("board-data").textContent);
   var STATUSES = ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "claimed", "resolved", "wontfix"];
-  var OTHER = "other";
-  function slotOf(status) { var i = STATUSES.indexOf(status); return i < 0 ? 8 : i + 1; }
+  var OTHER = "other", OTHER_SLOT = STATUSES.length + 1;
+  function slotOf(status) { var i = STATUSES.indexOf(status); return i < 0 ? OTHER_SLOT : i + 1; }
   function colourOf(status) { return "var(--s" + slotOf(status) + ")"; }
-  function inkOn(status) { return slotOf(status) === 4 ? "var(--on-4)" : "#ffffff"; }
+  function inkOn(status) { return "var(--on-" + slotOf(status) + ")"; }
   function el(tag, text, cls) {
     var e = document.createElement(tag);
     if (text != null) e.textContent = text;
@@ -136,6 +141,9 @@
     return e;
   }
   function swatch(status) { var s = el("span", null, "sw"); s.style.background = colourOf(status); return s; }
+  function statusLabel(parent, status, text) {
+    parent.appendChild(swatch(status)); parent.appendChild(document.createTextNode(text || status)); return parent;
+  }
   function option(select, value, text) { var o = el("option", text); o.value = value; select.appendChild(o); }
 
   // Statuses in stack order: the known ones present, then any unrecognised text.
@@ -143,7 +151,7 @@
   data.tickets.forEach(function (t) { present[t.status] = true; });
   var shownStatuses = STATUSES.filter(function (s) { return present[s]; })
     .concat(Object.keys(present).filter(function (s) { return STATUSES.indexOf(s) < 0; }).sort());
-  var hasOther = shownStatuses.some(function (s) { return slotOf(s) === 8; });
+  var hasOther = shownStatuses.some(function (s) { return slotOf(s) === OTHER_SLOT; });
 
   document.getElementById("open-count").textContent = data.counts.open;
   document.getElementById("closed-count").textContent = data.counts.closed;
@@ -165,16 +173,18 @@
   if (types["\u0000"]) option(fType, "none", "(none)");
 
   var legend = document.getElementById("legend");
-  shownStatuses.filter(function (s) { return slotOf(s) < 8; }).forEach(function (s) {
-    var item = el("span"); item.appendChild(swatch(s)); item.appendChild(document.createTextNode(s)); legend.appendChild(item);
-  });
-  if (hasOther) {
-    var item = el("span"); item.appendChild(swatch(OTHER));
-    item.appendChild(document.createTextNode("other (unknown or unrecognised)")); legend.appendChild(item);
+  shownStatuses.filter(function (s) { return slotOf(s) !== OTHER_SLOT; })
+    .forEach(function (s) { legend.appendChild(statusLabel(el("span"), s)); });
+  if (hasOther) legend.appendChild(statusLabel(el("span"), OTHER, "other (unknown or unrecognised)"));
+
+  function inFeatureScope(name) { return !fFeature.value || name === fFeature.value; }
+  // What an empty feature row says: its note, or why it has nothing to show.
+  function emptyNote(feature) {
+    return narrowed() ? "no matching tickets" : feature.note || (data.all ? "no tickets" : "no open tickets");
   }
 
   function matches(t) {
-    if (fFeature.value && t.feature !== fFeature.value) return false;
+    if (!inFeatureScope(t.feature)) return false;
     if (fStatus.value && t.status !== fStatus.value) return false;
     if (fType.value === "none" && t.type != null) return false;
     if (fType.value.indexOf("type:") === 0 && t.type !== fType.value.slice(5)) return false;
@@ -200,19 +210,22 @@
   }
   function hideTip() { tip.style.display = "none"; }
 
-  // A count prints inside its segment only where it fits with padding.
+  // Each segment names its status and count where that fits with padding,
+  // else the count alone, else nothing (the legend, tooltip and table carry it).
   function fitLabels() {
     Array.prototype.forEach.call(document.querySelectorAll(".seg"), function (seg) {
-      seg.classList.remove("tight");
-      var n = seg.firstChild;
-      if (n.offsetWidth + 4 > seg.clientWidth) seg.classList.add("tight");
+      var labels = seg.querySelectorAll(".n"), shown = false;
+      Array.prototype.forEach.call(labels, function (n) {
+        n.hidden = false;
+        if (shown || n.offsetWidth + 4 > seg.clientWidth) n.hidden = true; else shown = true;
+      });
     });
   }
 
   function renderChart(tickets) {
     var chart = document.getElementById("chart");
     chart.textContent = "";
-    var features = data.features.filter(function (f) { return !fFeature.value || f.name === fFeature.value; });
+    var features = data.features.filter(function (f) { return inFeatureScope(f.name); });
     var groups = features.map(function (f) {
       var counts = {};
       tickets.forEach(function (t) { if (t.feature === f.name) counts[t.status] = (counts[t.status] || 0) + 1; });
@@ -225,7 +238,7 @@
       chart.appendChild(el("div", g.feature.name, "name"));
       var track = el("div", null, "track");
       if (g.total === 0) {
-        track.appendChild(el("span", narrowed() ? "no matching tickets" : (g.feature.note || "no open tickets"), "note"));
+        track.appendChild(el("span", emptyNote(g.feature), "note"));
       } else {
         var bar = el("div", null, "bar");
         bar.style.width = "calc((100% - 3rem) * " + (g.total / max) + ")";
@@ -240,6 +253,7 @@
           seg.setAttribute("role", "img");
           seg.setAttribute("aria-label", g.feature.name + ": " + n + " " + s);
           seg.dataset.status = s; seg.dataset.count = n; seg.dataset.feature = g.feature.name;
+          seg.appendChild(el("span", n + " " + s, "n"));
           seg.appendChild(el("span", String(n), "n"));
           seg.addEventListener("pointermove", function (e) { showTip(seg, e.clientX, e.clientY); });
           seg.addEventListener("pointerleave", hideTip);
@@ -260,13 +274,13 @@
     var rows = document.getElementById("rows");
     rows.textContent = "";
     data.features.forEach(function (feature) {
-      if (fFeature.value && feature.name !== fFeature.value) return;
+      if (!inFeatureScope(feature.name)) return;
       var mine = tickets.filter(function (t) { return t.feature === feature.name; });
       if (mine.length === 0) {
         if (narrowed()) return;
         var tr = el("tr");
         cell(tr, feature.name);
-        cell(tr, "(" + (feature.note || "no open tickets") + ")", "note").colSpan = 6;
+        cell(tr, "(" + emptyNote(feature) + ")", "note").colSpan = 6;
         rows.appendChild(tr);
         return;
       }
@@ -276,7 +290,7 @@
         cell(tr, t.number, "num");
         cell(tr, t.title);
         var st = cell(tr, null, "status");
-        st.appendChild(swatch(t.status)); st.appendChild(document.createTextNode(t.status));
+        statusLabel(st, t.status);
         cell(tr, t.type || "");
         cell(tr, !t.open ? "" : t.blockedBy.length ? "blocked by " + t.blockedBy.join(", ") : "free");
         cell(tr, t.frontier ? "frontier" : "");

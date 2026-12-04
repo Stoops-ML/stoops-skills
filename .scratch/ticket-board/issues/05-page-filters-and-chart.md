@@ -6,7 +6,7 @@ Spec: `.scratch/ticket-board/spec.md` (Implementation Decisions: HTML output; us
 
 **Blocked by:** 04 (`--html` writes the data page)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 All criteria here except the last are manual: the page's behaviour has no mechanical form. Tick a box only after the page was opened in a browser and tried, and say in the trial notes that it was.
 
@@ -33,4 +33,17 @@ Check by hand: run `bash skills/ticket-board/board.sh --all --html`, open the pr
 2. Hover and Tab over the bar segments to see the tooltips.
 3. Switch the OS between light and dark and reload.
 
-Tests: `ticket-board.test.sh` 62 cases, all pass. `drift-check.test.sh` was not run, because no hook file changed.
+Tests: `ticket-board.test.sh` 63 cases, all pass. `drift-check.test.sh` was not run, because no hook file changed.
+
+Review (Standards and Spec, against f0dd32f): no hard violations, and the filter logic and chart totals were traced and found correct. Fixed in the follow-up:
+- **Status names on the bars.** Each segment now prints its count and status ("3 ready-for-agent") where that fits, else the count alone, else nothing. In that last case the legend, the tooltip and the table carry it. The review said that before this, a bar's status was shown by colour alone.
+- **Label ink.** White on dark-mode yellow was about 2.8:1, and white sat under 3:1 on light-mode orange, aqua and magenta. Each slot now has its own label ink, `--on-N`, set to near-black wherever that out-contrasts white: light slots 2–5, and every dark slot. This departs from the dataviz palette's "white except on yellow" rule, in favour of contrast.
+- **Empty-feature text.** Under `--all`, a feature with no tickets says "no tickets", not "no open tickets".
+- **Tooltip.** It is `aria-hidden`, since each segment's `aria-label` already says the same; before, it was a live `role="status"` region re-read on every pointer move.
+- **Code tidy-up.** The other slot is named (`OTHER_SLOT`), and `inFeatureScope`, `emptyNote` and `statusLabel` replace code that was repeated. A comment ties the slot order to `STATUSES` and `lib/tickets.sh`.
+
+Not changed:
+- The headline is Open against Closed (resolved or wontfix), not against Resolved. It matches the terminal summary and user story 14. If the spec meant only resolved tickets, it needs a new `counts` field from `board.sh`.
+- Different unrecognised statuses share the "other" colour. Their labels and tooltips name them.
+
+Re-rendered after the fixes (headless Edge, light and dark, this repo and the all-status scratch repo), and the `html` test section passes (11 cases). This is still not an interactive try. The manual boxes stay open and Status is `ready-for-human`: run the hand check above, tick the boxes that hold, and resolve the ticket.
