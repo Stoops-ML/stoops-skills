@@ -36,16 +36,17 @@ title_of() {
 # (feature: F, name, note; ticket: T, feature, number, title, status, type, open, frontier,
 # blockers space-separated; an empty field is null), and encode_page turns them all into the
 # page's JSON in one perl process. `<`, `>` and `&` are escaped so the data can't close the
-# page's <script> element; control characters other than tab are dropped.
+# page's <script> element; control characters other than tab are dropped (newlines already
+# here, so a field can't shift the ones after it).
 records=""
-record() { local r; printf -v r '%s\n' "$@"; records+="$r"; }
+record() { local r; printf -v r '%s\n' "${@//$'\n'/}"; records+="$r"; }
 encode_page() {   # encode_page <all> <open> <closed>, reading $records on stdin
   perl -MJSON::PP -e '
     binmode STDIN; binmode STDOUT;
     my ($all, $open, $closed) = @ARGV;
     my $js = JSON::PP->new->allow_nonref;
     sub field { my $v = <STDIN>; defined $v or die "board.sh: truncated page data\n"; chomp $v; $v }
-    sub str {
+    sub json_or_null {
       my $v = shift; return "null" if $v eq "";
       $v =~ tr/\x00-\x08\x0a-\x1f//d;
       my $e = $js->encode($v); $e =~ s/</\\u003c/g; $e =~ s/>/\\u003e/g; $e =~ s/&/\\u0026/g; $e;
@@ -54,12 +55,12 @@ encode_page() {   # encode_page <all> <open> <closed>, reading $records on stdin
     while (defined(my $kind = <STDIN>)) {
       chomp $kind;
       if ($kind eq "F") {
-        my ($name, $note) = map { str(field()) } 1 .. 2;
+        my ($name, $note) = map { json_or_null(field()) } 1 .. 2;
         push @features, "{\"name\":$name,\"note\":$note}";
       } elsif ($kind eq "T") {
-        my ($feature, $number, $title, $status, $type) = map { str(field()) } 1 .. 5;
+        my ($feature, $number, $title, $status, $type) = map { json_or_null(field()) } 1 .. 5;
         my ($open_t, $frontier, $blockers) = map { field() } 1 .. 3;
-        my $blocked = join ",", map { str($_) } split / /, $blockers;
+        my $blocked = join ",", map { json_or_null($_) } split / /, $blockers;
         push @tickets, "{\"feature\":$feature,\"number\":$number,\"title\":$title,\"status\":$status,\"type\":$type,\"open\":$open_t,\"blockedBy\":[$blocked],\"frontier\":$frontier}";
       } else { die "board.sh: bad page data record \"$kind\"\n" }
     }

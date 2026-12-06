@@ -238,8 +238,10 @@ t_kinds() {   # features charted with a map, and Specs with no tickets
 PAGE=.scratch/.status/index.html
 page_data() {
   [ -f "$PAGE" ] || { echo none; return; }
-  sed -n '/<script type="application\/json" id="board-data">/,/<\/script>/p' "$PAGE" | sed '1d;$d' | canonical
+  raw_page_data | canonical
 }
+# The data embedded in the written page, as written.
+raw_page_data() { sed -n '/<script type="application\/json" id="board-data">/,/<\/script>/p' "$PAGE" | sed '1d;$d'; }
 canonical() { perl -MJSON::PP -0777 -ne 'my $j = JSON::PP->new->utf8->canonical; print $j->encode($j->decode($_))'; }
 data() {   # data <name> <expected-json> [board-args...]: runs the board, then compares the page's data
   want "$1" || return 0
@@ -312,7 +314,7 @@ t_html() {   # --html writes the data page
   data "html: a backslash, a tab and non-ASCII round-trip" \
     "{\"all\":false,\"features\":[{\"name\":\"a\",\"note\":null}],\"counts\":{\"open\":2,\"closed\":0},\"tickets\":[$c1,$c2]}" --html
   if want "html: the data holds no raw <, > or &"; then
-    local raw; raw="$(sed -n '/<script type="application\/json" id="board-data">/,/<\/script>/p' "$PAGE" | sed '1d;$d')"
+    local raw; raw="$(raw_page_data)"
     if printf '%s' "$raw" | grep -q 'Ends' && ! printf '%s' "$raw" | grep -q '</script>\|[<>&]'; then pass "html: the data holds no raw <, > or &"
     else fail "html: the data holds no raw <, > or &" "data:"$'\n'"$raw"; fi
   fi
