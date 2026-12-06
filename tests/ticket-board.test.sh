@@ -249,6 +249,8 @@ t_kinds() {   # features charted with a map, and Specs with no tickets
   order "kinds: --all lists a resolved Spec as resolved" 'done' ' \(spec resolved, no tickets\)'
   args=(done)
   order "kinds: a resolved Spec can be named" 'No tickets under .scratch/done/.' 'done' ' \(spec resolved, no tickets\)'
+  args=(ticketed)
+  lacks "kinds: a resolved Spec with tickets has no note" '\((spec|no open tickets)'
   args=(emboldened)
   order "kinds: a bold resolved Status on a Spec is read too" 'emboldened' ' \(spec resolved, no tickets\)'
 }

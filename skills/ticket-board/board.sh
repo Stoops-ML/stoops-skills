@@ -7,9 +7,10 @@
 # note when it has no tickets yet). --all adds the closed tickets, and a feature
 # name limits the board to that feature. A Spec with no tickets whose own Status
 # is resolved or wontfix is noted `(spec resolved, no tickets)` or `(spec wontfix,
-# no tickets)` rather than `(spec, no tickets yet)`, in every view. Each line is the number, the title,
-# then the ticket status, the type (when the ticket has one), blocked or free
-# (open tickets only), and the frontier marker, each in brackets.
+# no tickets)` rather than `(spec, no tickets yet)`, in every view. Each line is
+# the number, the title, then the ticket status, the type (when the ticket has
+# one), blocked or free (open tickets only), and the frontier marker, each in
+# brackets.
 # --html also writes the same tickets as JSON into a self-contained page at
 # .scratch/.status/index.html (rewritten each run, ignored by git through its own
 # .gitignore) and prints its path last.
@@ -113,11 +114,8 @@ for i in "${!features[@]}"; do
   if [ -z "${feature_tickets[$i]}" ]; then
     if [ -f "$feature/spec.md" ]; then
       # A Spec worked without tickets is closed on its own Status line.
-      spec_status="$(status_of "$feature/spec.md")"
-      case "$spec_status" in
-        resolved|wontfix) note="spec $spec_status, no tickets" ;;
-        *) note="spec, no tickets yet" ;;
-      esac
+      if is_open "$feature/spec.md"; then note="spec, no tickets yet"
+      else note="spec $(status_of "$feature/spec.md"), no tickets"; fi
     else note="map, no tickets yet"; fi
     echo "  ($note)"
   fi

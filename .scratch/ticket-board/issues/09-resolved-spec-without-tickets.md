@@ -10,7 +10,7 @@ Found while asking what `conform-adrs` still needed (2026-12-06).
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] A feature whose `spec.md` says `Status: resolved` and which has no tickets is listed with `(spec resolved, no tickets)`, in the default view, with `--all`, and when named. Checked by new cases in the `kinds` section of `tests/ticket-board.test.sh`, for both the plain `Status:` and the bold `**Status:**` forms
 - [x] `Status: wontfix` gives `(spec wontfix, no tickets)` (a new case in the same section)
@@ -27,3 +27,4 @@ Found while asking what `conform-adrs` still needed (2026-12-06).
 - Tests: a new repo `kinds-closed` in the `kinds` section (so the existing `kinds` and `empty` cases run unedited) with a plain `Status: resolved` Spec, a bold `**Status:** resolved` Spec (checked by name, since `order` matches the first note line), a `wontfix` Spec, a `ready-for-agent` Spec, and a resolved Spec with a ticket; the resolved note is checked in the default view, with `--all` and named. A new repo `html-closed` in the `html` section checks the feature's `"note"` in the page data. The new cases failed before the change.
 - In this repo, `bash skills/ticket-board/board.sh` now shows `conform-adrs` with `(spec resolved, no tickets)`.
 - Full suite (`bash tests/all.sh`): every suite passed; `drift-check.test.sh` 168 passed, `ticket-board.test.sh` 76 cases in 620 s, existing cases unedited.
+- Review (`/code-review 660a869`, Standards and Spec sub-agents): nothing missing and no scope creep. In the follow-up commit, the closed check calls `is_open` from `lib/tickets.sh` instead of restating `resolved|wontfix` (`CODING_STANDARDS.md`, shared rules live in `lib/`), the header comment is re-wrapped to its 80 columns, and a new case checks a resolved Spec with tickets prints no note (`kinds`, `empty` and `html` sections re-run: 32 passed). Left as is: the bold `**Status:**` form is checked only when named, since `order` matches the first note line and `status_of` reads both forms with the same code.
