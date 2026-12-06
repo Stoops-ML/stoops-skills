@@ -8,7 +8,14 @@ Found when trying ticket 05's page (2026-12-04).
 
 **Status:** ready-for-agent
 
-- [ ] Within one feature, the markers of a title with non-ASCII characters (`→`, `é`, an em dash) start in the same column as those of an ASCII title, whichever of them is longest. Checked by a new case in `tests/ticket-board.test.sh` that compares the character offset of `[` on each row.
-- [ ] The same holds under `LC_ALL=C` and under a UTF-8 locale, so the result doesn't depend on the user's locale (the same case, run under both)
-- [ ] An all-ASCII board prints exactly as before (the existing cases pass unedited)
-- [ ] `bash tests/ticket-board.test.sh` passes
+- [x] Within one feature, the markers of a title with non-ASCII characters (`→`, `é`, an em dash) start in the same column as those of an ASCII title, whichever of them is longest. Checked by a new case in `tests/ticket-board.test.sh` that compares the character offset of `[` on each row.
+- [x] The same holds under `LC_ALL=C` and under a UTF-8 locale, so the result doesn't depend on the user's locale (the same case, run under both)
+- [x] An all-ASCII board prints exactly as before (the existing cases pass unedited)
+- [x] `bash tests/ticket-board.test.sh` passes
+
+## Notes
+
+- `board.sh` counts a title's length as its bytes less the UTF-8 continuation bytes (`0x80`-`0xBF`), with a bash pattern substitution (no process per ticket), and pads each title by hand with `printf '%s%*s'`. The script still runs under `LC_ALL=C`, so the count doesn't depend on the caller's locale. Characters that take two terminal columns (CJK, most emoji) still count as one; the ticket asks for the width in characters.
+- New section `align` in `tests/ticket-board.test.sh`: two features, one where an ASCII title is longest and one where a title with `→` and `é` is longest. It reads the raw output as UTF-8 (`perl -CS`) and checks every ticket row of a feature has its first `[` at the same character offset, under `LC_ALL=C` and `LC_ALL=C.UTF-8`. Both cases failed before the change (offsets 41, 44, 47 in one feature) and pass after.
+- In this repo, `bash skills/ticket-board/board.sh --all stoops-skills-plugin` now prints ticket 08's `[resolved]` in line with 07 and 09.
+- Full suite (`bash tests/all.sh`): every suite passed; `drift-check.test.sh` 168 passed, `ticket-board.test.sh` 68 cases in 345 s, existing cases unedited.

@@ -320,6 +320,27 @@ t_html() {   # --html writes the data page
   fi
 }
 
+t_align() {   # markers line up whatever bytes a title holds, under any locale
+  new_repo align
+  # a: an ASCII title is longest; b: a title with non-ASCII characters is longest.
+  ticket .scratch/a 01 ready-for-agent "" "Plain ASCII title, the longest one here"
+  ticket .scratch/a 02 ready-for-agent "" $'Arrows \xe2\x86\x92 then \xe2\x86\x92 and \xe2\x86\x92'
+  ticket .scratch/a 03 ready-for-agent "" $'Caf\xc3\xa9 \xe2\x80\x94 dash'
+  ticket .scratch/b 01 ready-for-agent "" "Short"
+  ticket .scratch/b 02 ready-for-agent "" $'\xe2\x86\x92 \xe2\x86\x92 \xe2\x86\x92 arrows lead the longest title, caf\xc3\xa9'
+  local loc name offsets
+  for loc in C C.UTF-8; do
+    name="align: markers start in one column per feature (LC_ALL=$loc)"
+    want "$name" || continue
+    # Per feature, the distinct character offsets of the first `[` on its ticket rows.
+    offsets="$(LC_ALL=$loc bash "$BOARD" | tr -d '\r' | perl -CS -ne '
+      if (/^(\S+)$/) { $f = $1; next }
+      if (/^  \d/) { $o{$f}{index($_, "[")} = 1 }
+      END { print join(" ", map { "$_:" . join(",", sort keys %{$o{$_}}) } sort keys %o), "\n" }')"
+    if [[ "$offsets" =~ ^a:[0-9]+\ b:[0-9]+$ ]]; then pass "$name"; else fail "$name" "offsets by feature: $offsets"$'\n'"$(LC_ALL=$loc bash "$BOARD")"; fi
+  done
+}
+
 t_read-only() {
   new_repo read-only
   ticket .scratch/a 01 ready-for-agent; ticket .scratch/a 02 resolved; commit
@@ -346,7 +367,7 @@ t_readme() {   # the sample board in the README is what the board prints, paddin
   else fail "readme: the sample board matches the board's output" "README has:"$'\n'"$sample"$'\n'"board prints:"$'\n'"$got"; fi
 }
 
-for s in empty open order blocked frontier notes fields summary all feature kinds read-only readme html; do
+for s in empty open order blocked frontier notes fields summary all feature kinds align read-only readme html; do
   section "$s" && "t_$s"
 done
 if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi

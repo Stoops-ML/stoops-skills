@@ -115,7 +115,7 @@ for i in "${!features[@]}"; do
   [ "$html" = yes ] && record F "$fname" "$note"
   [ -n "$note" ] && continue
   frontier="$(frontier_of "$feature/issues")"
-  nums=(); titles=(); attrs=(); width=0
+  nums=(); titles=(); lens=(); attrs=(); width=0
   while IFS= read -r f; do
     # The open blockers' numbers, comma-separated for the board and space-separated for the page.
     blockers=""; blocked_raw=""
@@ -137,13 +137,17 @@ for i in "${!features[@]}"; do
     [ -n "$marker" ] && attr="$attr $marker"
     if [ "$f" = "$frontier" ]; then frontier_json=true; attr="$attr [frontier]"; else frontier_json=false; fi
     title="$(title_of "$f")"; num="$(num_of "$f")"
-    [ "${#title}" -gt "$width" ] && width="${#title}"
-    nums+=("$num"); titles+=("$title"); attrs+=("$attr")
+    # The title's length in characters: its bytes less the UTF-8 continuation bytes
+    # (0x80-0xBF), the same under any locale (here LC_ALL=C, where ${#...} counts bytes).
+    len="${title//[$'\x80'-$'\xbf']/}"; len="${#len}"
+    [ "$len" -gt "$width" ] && width="$len"
+    nums+=("$num"); titles+=("$title"); lens+=("$len"); attrs+=("$attr")
     [ "$html" = yes ] && record T "$fname" "$num" "$title" "$status" "$type" "$open_json" "$frontier_json" "$blocked_raw"
   done <<< "${feature_tickets[$i]}"
   [ "${#nums[@]}" = 0 ] && echo "  (no open tickets)"
   for j in "${!nums[@]}"; do
-    printf '  %-3s %-*s  %s\n' "${nums[$j]}" "$width" "${titles[$j]}" "${attrs[$j]}"
+    # Padded to the width in characters by hand: printf's %-*s pads by bytes.
+    printf '  %-3s %s%*s  %s\n' "${nums[$j]}" "${titles[$j]}" "$((width - lens[j]))" "" "${attrs[$j]}"
   done
 done
 
