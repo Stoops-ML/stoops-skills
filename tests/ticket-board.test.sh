@@ -232,6 +232,25 @@ t_kinds() {   # features charted with a map, and Specs with no tickets
   order "kinds: a Spec with no tickets can be named" 'No tickets under .scratch/planned/.' 'planned' ' \(spec, no tickets yet\)'
   exact "kinds: an unknown name lists every kind of feature" \
     "No feature named 'gamma' under .scratch/. Known features: charted, mapped, planned."$'\n'"exit 1" gamma
+  # A Spec closed without tickets: its own Status line.
+  new_repo kinds-closed
+  mkdir -p .scratch/done .scratch/emboldened .scratch/dropped .scratch/readied .scratch/ticketed
+  printf '# Spec\n\nStatus: resolved\n' > .scratch/done/spec.md
+  printf '# Spec\n\n**Status:** resolved\n' > .scratch/emboldened/spec.md
+  printf '# Spec\n\n**Status:** wontfix\n' > .scratch/dropped/spec.md
+  printf '# Spec\n\n**Status:** ready-for-agent\n' > .scratch/readied/spec.md
+  printf '# Spec\n\n**Status:** resolved\n' > .scratch/ticketed/spec.md
+  ticket .scratch/ticketed 01 ready-for-agent "" "Still to do"
+  order "kinds: a resolved Spec with no tickets is listed as resolved" 'done' ' \(spec resolved, no tickets\)'
+  order "kinds: a wontfix Spec with no tickets is listed as wontfix" 'dropped' ' \(spec wontfix, no tickets\)'
+  order "kinds: a ready-for-agent Spec keeps the no-tickets-yet note" 'readied' ' \(spec, no tickets yet\)'
+  order "kinds: a resolved Spec with tickets lists its tickets" 'ticketed' ' 01 Still to do \[ready-for-agent\] \[free\] \[frontier\]'
+  args=(--all)
+  order "kinds: --all lists a resolved Spec as resolved" 'done' ' \(spec resolved, no tickets\)'
+  args=(done)
+  order "kinds: a resolved Spec can be named" 'No tickets under .scratch/done/.' 'done' ' \(spec resolved, no tickets\)'
+  args=(emboldened)
+  order "kinds: a bold resolved Status on a Spec is read too" 'emboldened' ' \(spec resolved, no tickets\)'
 }
 
 # The data embedded in the written page, canonical JSON (keys sorted), or `none` with no page.
@@ -305,6 +324,13 @@ t_html() {   # --html writes the data page
   if want "html: an unknown feature writes no page"; then
     rm -rf .scratch/.status; bash "$BOARD" --html nope >/dev/null 2>&1
     if [ ! -e "$PAGE" ]; then pass "html: an unknown feature writes no page"; else fail "html: an unknown feature writes no page" "page written"; fi
+  fi
+  new_repo html-closed; mkdir -p .scratch/d; printf '# Spec\n\n**Status:** resolved\n' > .scratch/d/spec.md
+  if want "html: a resolved Spec's note is in the data"; then
+    bash "$BOARD" --html >/dev/null 2>&1
+    note="$(raw_page_data | perl -MJSON::PP -0777 -ne 'print JSON::PP->new->utf8->decode($_)->{features}[0]{note}')"
+    if [ "$note" = "spec resolved, no tickets" ]; then pass "html: a resolved Spec's note is in the data"
+    else fail "html: a resolved Spec's note is in the data" "note '$note'"; fi
   fi
   new_repo html-chars; mkdir -p .scratch/a/issues
   printf '# 01: Back\\slash\ttab caf\xc3\xa9 \xe2\x80\x94 dash\n\n**Status:** claimed\n' > .scratch/a/issues/01-t.md

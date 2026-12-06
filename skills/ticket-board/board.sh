@@ -5,7 +5,9 @@
 # Every directory under .scratch/ with tickets in issues/, a spec.md or a map.md
 # is a feature, listed in name order with its Open tickets in number order (or a
 # note when it has no tickets yet). --all adds the closed tickets, and a feature
-# name limits the board to that feature. Each line is the number, the title,
+# name limits the board to that feature. A Spec with no tickets whose own Status
+# is resolved or wontfix is noted `(spec resolved, no tickets)` or `(spec wontfix,
+# no tickets)` rather than `(spec, no tickets yet)`, in every view. Each line is the number, the title,
 # then the ticket status, the type (when the ticket has one), blocked or free
 # (open tickets only), and the frontier marker, each in brackets.
 # --html also writes the same tickets as JSON into a self-contained page at
@@ -109,7 +111,14 @@ for i in "${!features[@]}"; do
   echo "$fname"
   note=""
   if [ -z "${feature_tickets[$i]}" ]; then
-    if [ -f "$feature/spec.md" ]; then note="spec, no tickets yet"; else note="map, no tickets yet"; fi
+    if [ -f "$feature/spec.md" ]; then
+      # A Spec worked without tickets is closed on its own Status line.
+      spec_status="$(status_of "$feature/spec.md")"
+      case "$spec_status" in
+        resolved|wontfix) note="spec $spec_status, no tickets" ;;
+        *) note="spec, no tickets yet" ;;
+      esac
+    else note="map, no tickets yet"; fi
     echo "  ($note)"
   fi
   [ "$html" = yes ] && record F "$fname" "$note"
