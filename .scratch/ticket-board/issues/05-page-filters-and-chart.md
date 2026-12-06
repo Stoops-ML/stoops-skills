@@ -6,15 +6,15 @@ Spec: `.scratch/ticket-board/spec.md` (Implementation Decisions: HTML output; us
 
 **Blocked by:** 04 (`--html` writes the data page)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 All criteria here except the last are manual: the page's behaviour has no mechanical form. Tick a box only after the page was opened in a browser and tried, and say in the trial notes that it was.
 
-- [ ] Each filter (feature, status, type, blocked or free) narrows the list, and they combine
-- [ ] Title search narrows the list
-- [ ] The chart shows a stacked bar of statuses per feature and a headline of open against resolved
-- [ ] Every status has a text label, so colour is never the only cue
-- [ ] Light and dark schemes are both readable and the page follows the viewer's setting
+- [x] Each filter (feature, status, type, blocked or free) narrows the list, and they combine
+- [x] Title search narrows the list
+- [x] The chart shows a stacked bar of statuses per feature and a headline of open against resolved
+- [x] Every status has a text label, so colour is never the only cue
+- [x] Light and dark schemes are both readable and the page follows the viewer's setting
 - [x] `bash tests/ticket-board.test.sh` still passes
 
 ## Notes
@@ -47,3 +47,5 @@ Not changed:
 - Different unrecognised statuses share the "other" colour. Their labels and tooltips name them.
 
 Re-rendered after the fixes (headless Edge, light and dark, this repo and the all-status scratch repo), and the `html` test section passes (11 cases). This is still not an interactive try. The manual boxes stay open and Status is `ready-for-human`: run the hand check above, tick the boxes that hold, and resolve the ticket.
+
+Hand check (2026-12-06): the user tried the page from `board.sh --html --all` and resolved the ticket, so the manual boxes are ticked. The headline stays Open against Closed.
