@@ -139,7 +139,7 @@ for i in "${!features[@]}"; do
     title="$(title_of "$f")"; num="$(num_of "$f")"
     # The title's length in characters: its bytes less the UTF-8 continuation bytes
     # (0x80-0xBF), the same under any locale (here LC_ALL=C, where ${#...} counts bytes).
-    len="${title//[$'\x80'-$'\xbf']/}"; len="${#len}"
+    stripped="${title//[$'\x80'-$'\xbf']/}"; len="${#stripped}"
     [ "$len" -gt "$width" ] && width="$len"
     nums+=("$num"); titles+=("$title"); lens+=("$len"); attrs+=("$attr")
     [ "$html" = yes ] && record T "$fname" "$num" "$title" "$status" "$type" "$open_json" "$frontier_json" "$blocked_raw"

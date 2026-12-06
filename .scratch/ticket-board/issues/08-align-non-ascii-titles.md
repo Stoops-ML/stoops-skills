@@ -6,7 +6,7 @@ Found when trying ticket 05's page (2026-12-04).
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Within one feature, the markers of a title with non-ASCII characters (`→`, `é`, an em dash) start in the same column as those of an ASCII title, whichever of them is longest. Checked by a new case in `tests/ticket-board.test.sh` that compares the character offset of `[` on each row.
 - [x] The same holds under `LC_ALL=C` and under a UTF-8 locale, so the result doesn't depend on the user's locale (the same case, run under both)
@@ -19,3 +19,4 @@ Found when trying ticket 05's page (2026-12-04).
 - New section `align` in `tests/ticket-board.test.sh`: two features, one where an ASCII title is longest and one where a title with `→` and `é` is longest. It reads the raw output as UTF-8 (`perl -CS`) and checks every ticket row of a feature has its first `[` at the same character offset, under `LC_ALL=C` and `LC_ALL=C.UTF-8`. Both cases failed before the change (offsets 41, 44, 47 in one feature) and pass after.
 - In this repo, `bash skills/ticket-board/board.sh --all stoops-skills-plugin` now prints ticket 08's `[resolved]` in line with 07 and 09.
 - Full suite (`bash tests/all.sh`): every suite passed; `drift-check.test.sh` 168 passed, `ticket-board.test.sh` 68 cases in 345 s, existing cases unedited.
+- Review (`/code-review 9dff517`, Standards and Spec sub-agents): no hard violations, nothing missing. In the follow-up commit, the stripped title gets its own variable (`stripped`) instead of reusing `len` for two values. Left as is: the parallel `lens` array, which matches the existing `nums`/`titles`/`attrs` pattern, and the `C.UTF-8` run of the test. Because `board.sh` pins `LC_ALL=C`, that run takes the same path as the `C` run, but the ticket asks for it, and it guards against that line being removed.
