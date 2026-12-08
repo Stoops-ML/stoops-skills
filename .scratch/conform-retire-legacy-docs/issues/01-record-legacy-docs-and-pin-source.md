@@ -15,10 +15,22 @@ The trial fixture gains a legacy requirements doc so later tickets can use it.
 
 ## Acceptance criteria
 
-- [ ] The requirements README template carries the v5 format marker and the pinned `Source` rule, including the one allowed append. `tests/templates.test.sh` checks both and passes.
-- [ ] The `conform` skill proposes legacy requirements docs after the Legacy ID patterns, never from the excluded directories, and records a confirmed non-empty list in `progress.md` as `## Legacy requirements docs` with `State: pending`. The `progress.md` template in the skill shows the section.
-- [ ] The no-source path skips the step and writes no section. Manual (read the no-source branch).
-- [ ] The `conform` skill's draft step writes doc-based `Source:` entries as `<path> @ <sha>`.
-- [ ] `conform-trial-setup.sh --legacy` adds a `docs/specs/` legacy requirements doc. The doc carries Legacy ID tokens and one section no code covers, and an ADR and another doc link to it. It combines with `--installed` and `--adrs`.
-- [ ] `conform-trial-check.sh <repo> --legacy` checks that `progress.md` lists the fixture doc under `## Legacy requirements docs` with `State: pending`.
-- [ ] Trial: install in a `--legacy` scratch repo and draft one Area. `conform-trial-check.sh --legacy` passes, and the drafted area file has a pinned `Source:` for the fixture doc (manual).
+- [x] The requirements README template carries the v5 format marker and the pinned `Source` rule, including the one allowed append. `tests/templates.test.sh` checks both and passes.
+- [x] The `conform` skill proposes legacy requirements docs after the Legacy ID patterns, never from the excluded directories, and records a confirmed non-empty list in `progress.md` as `## Legacy requirements docs` with `State: pending`. The `progress.md` template in the skill shows the section.
+- [x] The no-source path skips the step and writes no section. Manual (read the no-source branch).
+- [x] The `conform` skill's draft step writes doc-based `Source:` entries as `<path> @ <sha>`.
+- [x] `conform-trial-setup.sh --legacy` adds a `docs/specs/` legacy requirements doc. The doc carries Legacy ID tokens and one section no code covers, and an ADR and another doc link to it. It combines with `--installed` and `--adrs`.
+- [x] `conform-trial-check.sh <repo> --legacy` checks that `progress.md` lists the fixture doc under `## Legacy requirements docs` with `State: pending`.
+- [x] Trial: install in a `--legacy` scratch repo and draft one Area. `conform-trial-check.sh --legacy` passes, and the drafted area file has a pinned `Source:` for the fixture doc (manual).
+
+## Trial notes
+
+Followed by hand from the repo root: the `conform` skill changed on this branch, so the installed plugin is older, and a nested `claude -p` run is refused in auto mode. Trial repo: `../stoops-trial-legacy-01`, built with `conform-trial-setup.sh ../stoops-trial-legacy-01 --legacy`.
+
+- Step 4 proposed two candidates: `docs/specs/authentication.md` (in `docs/specs/`, holds AUTH-12, AUTH-13, AUTH-14) and `docs/notes.md` (holds AUTH-12). Playing the user, I dropped `docs/notes.md` (general notes, not a requirements doc). Nothing under `docs/adr/` or `docs/agents/` was proposed.
+- Install commit, then the ADR pass (nothing to change; `## ADRs` set to `reviewed`), then `aut` drafted, reviewed and committed. Two requirements drew on the fixture doc and carry `Source: docs/specs/authentication.md @ b30384e…` (full sha, the `HEAD` at read time); `git show <sha>:docs/specs/authentication.md` succeeds for both.
+- `conform-trial-check.sh <repo> --legacy`: 4/4 ok. `conform-trial-check.sh <repo> aut authentication.md src/auth/login.py src/billing/charge.py`: 10/10 ok.
+- Setup combinations tried: `--installed --adrs --legacy` (link appended to `0001-use-postgres.md`), `--legacy` alone (creates `0001-lock-accounts.md`), and `--empty --legacy` in both orders (refused before creating the directory).
+- No-source path (manual): `no-source.md` skips step 4, which now holds the proposal, and writes no `progress.md`, so no section is written.
+- `templates.test.sh`: the existing "conform never mentions docs/stories" check now allows the one mention in step 4's exclusion list.
+- Full suite (`tests/all.sh`): every suite passes; `drift-check.test.sh` 168 passed, 0 failed.

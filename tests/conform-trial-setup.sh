@@ -7,11 +7,14 @@
 # trials of re-runs. Pass --empty for a repo with no source (docs and Matt's
 # setup only), for the no-source path.
 # Add --adrs (after the first option, or alone) to include docs/adr/ for the ADR pass.
-#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --empty] [--adrs]
+# Add --legacy (likewise; not with --empty) to include a legacy requirements doc,
+# docs/specs/authentication.md, linked from an ADR and from docs/notes.md.
+#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --empty] [--adrs] [--legacy]
 
 set -eu
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --empty] [--adrs]}"
+dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --empty] [--adrs] [--legacy]}"
+case " $* " in *" --legacy "*) case " $* " in *" --empty "*) echo "--legacy needs source; it does not combine with --empty" >&2; exit 1 ;; esac ;; esac
 [ ! -e "$dir" ] || { echo "$dir already exists" >&2; exit 1; }
 mkdir -p "$dir"
 cd "$dir"
@@ -71,6 +74,35 @@ case " $* " in *" --adrs "*)
   printf '# Use a cache\n\nReads go through a cache.\n' > docs/adr/0003-cache-choice.md
   printf '# Retry policy\n\nFailed jobs retry three times.\n' > docs/adr/retry-policy.md
   printf '\nSee [the retry policy](adr/retry-policy.md).\n' >> docs/notes.md ;;
+esac
+
+# --legacy adds a legacy requirements doc with AUTH Legacy IDs. AUTH-12 and AUTH-13
+# have code (login, audit); AUTH-14 (password reset) is the section no code covers.
+# An ADR links to it (0001-use-postgres.md with --adrs, else a new 0001), and so
+# does docs/notes.md.
+case " $* " in *" --legacy "*)
+  mkdir -p docs/specs docs/adr
+  cat > docs/specs/authentication.md <<'MD'
+# Authentication requirements
+
+## AUTH-12: Lockout
+
+After 5 failed sign-ins the account is locked.
+
+## AUTH-13: Audit trail
+
+Every sign-in attempt is recorded as `audit:<user>`.
+
+## AUTH-14: Password reset
+
+A locked-out user can reset their password from a link sent by email.
+MD
+  if [ -f docs/adr/0001-use-postgres.md ]; then
+    printf '\nThe account rules are in [the authentication spec](../specs/authentication.md).\n' >> docs/adr/0001-use-postgres.md
+  else
+    printf '# Lock accounts instead of throttling\n\nRepeated failed sign-ins lock the account; see [the authentication spec](../specs/authentication.md).\n' > docs/adr/0001-lock-accounts.md
+  fi
+  printf '\nSign-in rules: [authentication spec](specs/authentication.md).\n' >> docs/notes.md ;;
 esac
 
 if [ "${2:-}" != "--no-setup" ]; then

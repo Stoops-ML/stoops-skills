@@ -15,6 +15,10 @@
 # For the ADR pass (repo built with `conform-trial-setup.sh <dir> --adrs`, after /conform):
 #   bash tests/conform-trial-check.sh <trial-repo> --adrs <install-commit>
 #   bash tests/conform-trial-check.sh <trial-repo> --adrs-absent   (a repo with no docs/adr/)
+# For the legacy requirements docs list (repo built with `conform-trial-setup.sh <dir> --legacy`,
+# after the install): progress.md lists the fixture doc under ## Legacy requirements docs,
+# State: pending, and nothing from the directories conform never proposes.
+#   bash tests/conform-trial-check.sh <trial-repo> --legacy
 # The "re-run changes nothing" fact is checked here only as a clean tree; the
 # re-run itself is followed by hand (the skill reads the repo as fully conformed).
 
@@ -22,12 +26,24 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="${1:?usage: conform-trial-check.sh <trial-repo> (--empty | <code> <area-file> <reviewed-source> <pending-source>)}"
 code="${2:?area code (or --empty)}"; file="${3:-}"; reviewed_src="${4:-}"; pending_src="${5:-}"
-if [ "$code" != "--empty" ] && [ "$code" != "--adrs" ] && [ "$code" != "--adrs-absent" ]; then : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}"; fi
+case "$code" in --empty|--adrs|--adrs-absent|--legacy) ;; *) : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}" ;; esac
 failed=0
 fail() { echo "FAIL - $1"; failed=1; }
 ok() { echo "ok   - $1"; }
 
 cd "$repo" || exit 1
+
+# --legacy: the install recorded the confirmed legacy requirements docs.
+if [ "$code" = "--legacy" ]; then
+  [ -f .scratch/conform/progress.md ] || { fail "progress.md is missing"; exit 1; }
+  sect="$(tr -d '\r' < .scratch/conform/progress.md | sed -n '/^## Legacy requirements docs$/,/^## /p' | sed '1d;/^## /d')"
+  [ -n "$sect" ] && ok "progress.md has a ## Legacy requirements docs section" || fail "progress.md has no ## Legacy requirements docs section"
+  [ "$(printf '%s\n' "$sect" | grep -c '^State: ')" = 1 ] && printf '%s\n' "$sect" | grep -q -x 'State: pending' && ok "its state is pending" || fail "its state is not a single State: pending"
+  printf '%s\n' "$sect" | grep -q -x -- '- docs/specs/authentication.md' && ok "it lists docs/specs/authentication.md" || fail "it does not list docs/specs/authentication.md"
+  excluded="$(printf '%s\n' "$sect" | grep -E '^- (\.scratch/|docs/(requirements|stories|adr|agents)/)' || true)"
+  [ -z "$excluded" ] && ok "it lists nothing from the excluded directories" || fail "it lists excluded paths: $excluded"
+  exit "$failed"
+fi
 
 # --adrs-absent: a repo with no docs/adr/ must get none and no ADR commit.
 if [ "$code" = "--adrs-absent" ]; then
