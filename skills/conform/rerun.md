@@ -39,6 +39,12 @@ Do these, then commit once (`Upgrade stoops-skills conventions to vN`, body list
 2. **`CLAUDE.md` section**: replace between its markers as in "Partly conformed", step 1.
 3. **`CODING_STANDARDS.md` `## Requirements`**: never overwrite it. Compare the file's `## Requirements` section (to the next `##` heading or end of file) with `${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md`. If they differ, show the diff, explain what changed, and ask whether to apply the plugin's text, keep the user's, or merge by hand. Apply only on a yes, and only to that section. If they are identical, or the file has no such section, say so (offer the text if it's missing) and write nothing. This file may be changed after the upgrade commit if the user answers later; commit it alone as `Update CODING_STANDARDS Requirements section`.
 
-4. **`.scratch/conform/progress.md`**, when it exists: set its `Format version:` line to the new version. The file is expected to be uncommitted, so leave it out of the commit.
+4. **Pin doc `Source:` entries**, when the repo's version is below v5. In each area file under `docs/requirements/`, find the `Source:` lines whose value is a bare repo path (no ` @ `) that names a legacy requirements doc listed under `## Legacy requirements docs` in `progress.md`. When `progress.md` records no such list, take any bare repo path instead. Either way these values stay as written: `conform (derived from code)`, stories files, Specs and tickets (anything under `.scratch/`), and entries already ending in ` @ <sha>`. For each line found:
+   - `<sha>` is the oldest commit that added that line, which is when the doc was read: `git log -S '<the Source: line>' --format=%H --reverse -- docs/requirements/`, first result. A line no commit has added yet (in a `drafted` Area's uncommitted file) takes `git rev-parse HEAD`, and that file stays out of the commit.
+   - Check that `git show <sha>:<path>` succeeds. If it does, append ` @ <sha>` (the full sha) to the line, keeping the line's ending. If it doesn't, leave the line bare.
 
-Report what was replaced, what was left alone, and the answer on `CODING_STANDARDS.md`.
+   Then confirm no `Source:` line in the area files holds ` @ ` twice.
+
+5. **`.scratch/conform/progress.md`**, when it exists: set its `Format version:` line to the new version. The file is expected to be uncommitted, so leave it out of the commit.
+
+Report what was replaced, what was left alone, and the answer on `CODING_STANDARDS.md`. List each pinned entry (area file, Requirement ID, path, sha) and each doc `Source:` left bare with the reason, so the user can pin it by hand.

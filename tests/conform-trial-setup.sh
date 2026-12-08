@@ -8,7 +8,9 @@
 # setup only), for the no-source path.
 # Add --adrs (after the first option, or alone) to include docs/adr/ for the ADR pass.
 # Add --legacy (likewise; not with --empty) to include a legacy requirements doc,
-# docs/specs/authentication.md, linked from an ADR and from docs/notes.md.
+# docs/specs/authentication.md, linked from an ADR and from docs/notes.md. With
+# --installed it also commits aut's area file with a bare Source: to that doc,
+# for the upgrade's pin rule.
 #   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --empty] [--adrs] [--legacy]
 
 set -eu
@@ -128,5 +130,59 @@ if [ "${2:-}" = "--installed" ]; then
   printf '# Conform progress\n\nFormat version: v1\n\n## Areas\n\n1. aut — Authentication — reviewed\n   - paths: /src/auth/\n2. bil — Billing — pending\n   - paths: /src/billing/\n3. cfg — Configuration — pending\n   - paths: /src/config/\n\n## Open items\n\n- none yet\n' > .scratch/conform/progress.md
   git add -A
   git -c user.name=trial -c user.email=trial@example.com commit -q -m "Install stoops-skills Requirements conventions"
+  # With --legacy, aut's area file is committed as an older format left it: a bare
+  # Source: to the legacy doc (req-aut-001), one already pinned (req-aut-003, to
+  # the initial commit), and entries the upgrade leaves alone: conform (derived
+  # from code) and a Spec path (req-aut-002, req-aut-004).
+  case " $* " in *" --legacy "*)
+    pin="$(git rev-parse HEAD~1)"
+    cat > docs/requirements/authentication.md <<MD
+# Authentication (aut)
+
+Sign-in, lockout and the audit trail.
+
+## Requirements
+
+### req-aut-001: Lock after repeated failures
+
+When a user fails sign-in 3 times, the system shall lock the account.
+
+- Status: implemented
+- Rationale: Slows password guessing.
+- Verification: test: tests/test_auth.py "test_locks_after_5_failures"
+- Source: docs/specs/authentication.md
+- Legacy ID: AUTH-12
+
+### req-aut-002: Record every sign-in attempt
+
+When a user attempts to sign in, the system shall record \`audit:<user>\`.
+
+- Status: implemented
+- Rationale: unknown (derived from code)
+- Verification: TBD
+- Source: conform (derived from code)
+- Legacy ID: AUTH-13
+
+### req-aut-003: Reject a locked account
+
+When a locked account signs in, the system shall refuse with "account locked".
+
+- Status: implemented
+- Rationale: A lock that sign-in ignores protects nothing.
+- Verification: inspection: src/auth/login.py raises PermissionError
+- Source: docs/specs/authentication.md @ $pin
+
+### req-aut-004: Accept a valid password
+
+When a user signs in with a valid password, the system shall let them in.
+
+- Status: implemented
+- Rationale: Sign-in is the point of the Area.
+- Verification: test: tests/test_auth.py "test_login_succeeds_with_valid_password"
+- Source: .scratch/login-hardening/spec.md
+MD
+    git add -A
+    git -c user.name=trial -c user.email=trial@example.com commit -q -m "Conform aut: Authentication requirements" ;;
+  esac
 fi
 echo "built $dir"

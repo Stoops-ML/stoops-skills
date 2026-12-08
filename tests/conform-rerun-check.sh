@@ -9,7 +9,10 @@
 # Cases:
 #   same     fully conformed at the plugin's version: nothing changed, no commit
 #   upgrade  format version bumped: README format span and CLAUDE.md section
-#            replaced, area table and ## Conventions untouched
+#            replaced, area table and ## Conventions untouched; with the
+#            --legacy fixture, aut's bare doc Source: pinned to the commit
+#            that added it in the upgrade commit, its other Source: entries
+#            (derived from code, already pinned, a Spec) unchanged
 #   adrs     after an upgrade re-run with ADRs: ADR commit made, files renamed
 #   resume   partly conformed: pending block and progress.md agree, every pending
 #            Area is in the README table, reviewed Areas unchanged
@@ -40,6 +43,31 @@ case "$case_" in
     [ "$(tail_of "$before")" = "$(tr -d '\r' < "$readme" | sed -n '/^## Areas/,$p')" ] && ok "area table and Conventions untouched" || fail "area table or Conventions changed"
     tr -d '\r' < "$readme" | grep -q -x '<!-- /stoops-skills:format -->' && ok "format span still closed" || fail "format close marker missing"
     echo "info - plugin template marker: $new; repo marker: $now"
+    # Built with --installed --legacy: the pin rule on aut's area file.
+    area=docs/requirements/authentication.md
+    doc=docs/specs/authentication.md
+    if git cat-file -e "$before:$doc" 2>/dev/null && git cat-file -e "$before:$area" 2>/dev/null; then
+      src_of() { tr -d '\r' | sed -n "/^### $1:/,/^### /p" | grep -m1 '^- Source: '; }
+      was1="$(git show "$before:$area" | src_of req-aut-001)"
+      now1="$(src_of req-aut-001 < "$area")"
+      sha="${now1##* @ }"
+      if [ "$now1" != "$was1" ] && [ "$now1" = "$was1 @ $sha" ] && printf '%s' "$sha" | grep -q -E '^[0-9a-f]{40}$'; then
+        ok "bare doc Source: now ends in @ <sha>"
+        git show "$sha:$doc" >/dev/null 2>&1 && ok "git show <sha>:$doc succeeds" || fail "git show $sha:$doc fails"
+        added="$(git log -S "$was1" --format=%H --reverse "$before" -- docs/requirements/ | head -n1)"
+        [ "$sha" = "$added" ] && ok "<sha> is the commit that added the Source: line" || fail "<sha> is $sha, expected $added"
+      else
+        fail "bare doc Source: not pinned as expected: '$now1'"
+      fi
+      for id in req-aut-002 req-aut-003 req-aut-004; do
+        was="$(git show "$before:$area" | src_of "$id")"
+        [ -n "$was" ] && [ "$(src_of "$id" < "$area")" = "$was" ] && ok "$id Source: unchanged ($was)" || fail "$id Source: changed"
+      done
+      [ -z "$(git status --porcelain -- "$area")" ] && git log --format=%s "$before..HEAD" -- "$area" | grep -q '^Upgrade stoops-skills conventions to v' \
+        && ok "pins are in the upgrade commit" || fail "pins are not committed in the upgrade commit"
+    else
+      echo "info - no legacy fixture doc: pin checks skipped"
+    fi
     ;;
   adrs)
     # After an upgrade re-run on a repo built with --installed --adrs: the ADR commit
