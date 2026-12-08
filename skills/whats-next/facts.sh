@@ -11,8 +11,10 @@
 #                                                        (same two tests as skills/conform/rerun.md)
 #   conform_retire       pending|drafted|kept|none       State: line of `## Legacy requirements docs`
 #                                                        in progress.md; none when the file or the
-#                                                        section is missing (the retire step removes
-#                                                        progress.md, so retired reads as none)
+#                                                        section is missing (the retire step deletes
+#                                                        progress.md with the docs, so that reads as
+#                                                        none); the states of skills/conform/SKILL.md,
+#                                                        step 9 "When to offer"
 #   claimed              <ticket files> | none           tickets with Status: claimed
 #   dirty                yes|no                          uncommitted changes outside the claimed tickets
 #   branch               <name>

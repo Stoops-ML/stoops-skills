@@ -1,6 +1,6 @@
 # 05: `/whats-next` recommends finishing the retire step
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 
 ## What to build
@@ -18,6 +18,7 @@ Its decision table gains a rule placed just after "the repo isn't conformed". Wh
 ## Notes
 
 - `facts.sh` prints `conform_retire` right after `conform_partial`. Only `pending`, `drafted` and `kept` are passed through; any other value, a missing section or a missing `progress.md` prints `none`. A retired repo has no `progress.md` (the retire step removes it), so it reads as `none`.
-- The new `whats-next-facts.test.sh` cases (`conform_retire:`) put the section between two others, with a `State:` line in the following `## ADRs` section and a `- State:` line under `## Open items` in the no-section case, so a `State:` outside the section isn't read.
-- The decision table's new rule is row 6, just after `conformed=no`; the rows after it are renumbered, along with the notes that cite them (now rows 15, 19 and 20). A new Row 6 note says the user types `/conform` and that `kept` and `none` match nothing. The table is a prompt, checked by reading it, not by a trial.
+- The new `whats-next-facts.test.sh` cases (`conform_retire:`) put a bare `State:` line in another section: under `## Open items` in the no-section case, and under an `## ADRs` section placed before `## Legacy requirements docs` in the others. A `State: reviewed` case checks that an unknown value prints `none`. Mutation check after review: with the section scoping removed from `facts.sh`, five of the seven cases fail.
+- The decision table's new rule is row 6, just after `conformed=no`; the rows after it are renumbered, along with the notes that cite them (now rows 15, 19 and 20). A new Row 6 note points to conform's "When to offer" (step 9).
+- Known edge, as the spec words it: row 6 needs `conform_partial=no`, which a leftover pending block in `.drift-ignore` also turns to `yes`, while conform's own offer checks only `progress.md`. In that case `/whats-next` recommends row 2 (`/conform` resume) instead, which still leads to the offer. The table is a prompt, checked by reading it, not by a trial.
 - Full suite (`bash tests/all.sh`) passes; `drift-check.test.sh` 168 passed, 0 failed.

@@ -55,17 +55,30 @@ printf '# conform: pending areas\n# bil: Billing\n/src/billing/\n' > docs/requir
 expect "conform_partial: pending block alone" conform_partial yes
 
 new_repo retire --setup; mkdir -p docs/requirements .scratch/conform; : > docs/requirements/README.md
-expect "conform_retire: no progress.md" conform_retire none
-printf '1. aut — Auth — reviewed\n\n## Open items\n\n- State: pending\n' > .scratch/conform/progress.md
-expect "conform_retire: no section" conform_retire none
-legacy() {   # legacy <state> [eol]: progress.md with the section between others
-  printf '1. aut — Auth — reviewed%s\n%s\n## Legacy requirements docs%s\n%s\nState: %s%s\n%s\n- docs/specs/auth.md%s\n%s\n## ADRs%s\n%s\nState: other%s\n' \
-    "${2:-}" "${2:-}" "${2:-}" "${2:-}" "$1" "${2:-}" "${2:-}" "${2:-}" "${2:-}" "${2:-}" "${2:-}" "${2:-}" > .scratch/conform/progress.md
+expect "conform_retire: no progress.md (retired)" conform_retire none
+printf '1. aut — Auth — reviewed\n\n## Open items\n\nState: pending\n' > .scratch/conform/progress.md
+expect "conform_retire: no section, State: line elsewhere" conform_retire none
+legacy() {   # legacy <state> [eol]: progress.md with the section after one holding its own State: line
+  local eol="${2:-}"
+  sed "s/\$/$eol/" > .scratch/conform/progress.md <<EOF
+1. aut — Auth — reviewed
+
+## ADRs
+
+State: kept
+
+## Legacy requirements docs
+
+State: $1
+
+- docs/specs/auth.md
+EOF
 }
 legacy pending;                                     expect "conform_retire: pending" conform_retire pending
 legacy drafted;                                     expect "conform_retire: drafted" conform_retire drafted
 legacy kept;                                        expect "conform_retire: kept" conform_retire kept
 legacy drafted $'\r';                               expect "conform_retire: CRLF progress.md" conform_retire drafted
+legacy reviewed;                                    expect "conform_retire: unknown state" conform_retire none
 
 new_repo claimed --setup; ticket .scratch/f 01 claimed; commit
 expect "claimed: lists the ticket" claimed '\.scratch/f/issues/01-t\.md'
