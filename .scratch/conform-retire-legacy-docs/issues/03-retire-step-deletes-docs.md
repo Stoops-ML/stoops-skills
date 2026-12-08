@@ -1,6 +1,6 @@
 # 03: The retire step deletes legacy requirements docs once you approve
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 
 ## What to build
@@ -27,7 +27,7 @@ Stale docs that are not legacy requirements docs are never deleted. They only tr
 
 ## Acceptance criteria
 
-- [x] The `conform` skill offers the retire step after the last Area's commit and on re-runs, as above, and proposes a list when none is recorded.
+- [x] The `conform` skill offers the retire step after the last Area's commit and on re-runs, as above, and proposes a list when none is recorded (that branch manual: no fixture builds it).
 - [x] A decline sets `State: kept`. The `kept` case of `conform-rerun-check.sh` checks that no commit was made and the state is `kept`.
 - [x] On a yes, the delete commit removes exactly the listed docs, applies the link fixes and removes `progress.md`. The `retire` case of `conform-rerun-check.sh` checks:
   - the docs are gone;
@@ -52,3 +52,17 @@ Followed by hand from the repo root: the `conform` skill changed on this branch,
 - The "no recorded list" branch (proposal at retire time) is prose only: no fixture builds a v5 repo with every Area reviewed and no list. Manual.
 - `--reviewed`, `--reviewed --adrs --legacy`, `--installed --legacy` and `--legacy` all build.
 - Full suite (`tests/all.sh`): every suite passes; `drift-check.test.sh` 168 passed, 0 failed.
+
+### After review
+
+The review (Standards and Spec sub-agents, base `1540461`) found, and the follow-up commit fixes:
+
+- **Resumability of the follow-ups ticket**: the `moved to` line was written after the ticket commit, so a session lost in between would file it twice. Now the ticket is written, then `progress.md` gets the `moved to` line, then the ticket is committed; a resumed session commits a named but uncommitted ticket.
+- **One place per rule**: `retire.md`'s Decline no longer restates step 9's offer rule; its commit step points at step 5 of `SKILL.md` for staging; its doc filter points at the Upgrade rule in `rerun.md`; `rerun.md` item 6 is a bare pointer.
+- **Resume guard named the wrong step** (fixes only appear in step 5); it now asks for step 4's yes again. A non-yes at step 4 now ends the step with the state as it is.
+- **"retired" beside a pinned link** clashed with the glossary's retired requirement; it now says the doc was deleted. A bare `Source:` pin is stated to count as a link fix, so the delete commit still holds only deletions, link fixes and `progress.md` (ticket 04).
+- `workflow.md` lists the new check cases; the check gets a `section_of` helper, the `kept` case first asserts the section lists docs, and the trailer check's stand-in for `DEFAULT_EXEMPT` is labelled as one.
+
+Left as is: `State: drafted` in step 9's offer rule, which ticket 04 writes. For ticket 04: its coverage pass has to run before step 3, so the follow-ups ticket can list the new requirements.
+
+Re-checked on `../stoops-trial-legacy-03`: `retire` 18/18 ok; a fresh `--reviewed --legacy` repo with `State: kept`: `kept` 5/5 ok.

@@ -34,6 +34,8 @@ ok() { echo "ok   - $1"; }
 cd "$repo" || exit 1
 readme=docs/requirements/README.md
 tail_of() { git show "$1:$readme" | tr -d '\r' | sed -n '/^## Areas/,$p'; }
+# section_of <heading> <text>: the lines of <text> from '## <heading>' to the next ## heading.
+section_of() { printf '%s\n' "$2" | sed -n "/^## $1\$/,/^## /p"; }
 format_of() { git show "$1:$readme" | tr -d '\r' | grep -o -m1 'stoops-skills:format v[0-9]*'; }
 progress="$( { tr -d '\r' < .scratch/conform/progress.md; } 2>/dev/null)"
 # md_links_to <rev> <path>: the Markdown links in <rev>'s tracked files (outside
@@ -115,10 +117,12 @@ case "$case_" in
   kept)
     # The user declined the retire step: no commit, State: kept in progress.md.
     [ "$(git rev-parse HEAD)" = "$(git rev-parse "$before")" ] && ok "no commit made" || fail "a commit was made"
-    section="$(printf '%s\n' "$progress" | sed -n '/^## Legacy requirements docs$/,/^## /p')"
+    section="$(section_of 'Legacy requirements docs' "$progress")"
     [ -n "$section" ] && ok "progress.md has a ## Legacy requirements docs section" || fail "no ## Legacy requirements docs section in progress.md"
     printf '%s\n' "$section" | grep -q -x 'State: kept' && ok "state is kept" || fail "state is not kept"
-    for doc in $(printf '%s\n' "$section" | sed -n 's/^- //p'); do
+    kept_docs="$(printf '%s\n' "$section" | sed -n 's/^- //p')"
+    [ -n "$kept_docs" ] && ok "the section lists docs" || fail "the section lists no docs"
+    for doc in $kept_docs; do
       [ -f "$doc" ] && ok "$doc still there" || fail "$doc was deleted"
     done
     ;;
@@ -126,7 +130,7 @@ case "$case_" in
     # The user accepted the retire step, on a repo built with --reviewed --legacy.
     was_progress="$(git show "$before:.scratch/conform/progress.md" 2>/dev/null | tr -d '\r')"
     [ -n "$was_progress" ] || { fail "progress.md is not tracked at $before; this case needs a fixture that commits it"; exit 1; }
-    docs="$(printf '%s\n' "$was_progress" | sed -n '/^## Legacy requirements docs$/,/^## /p' | sed -n 's/^- //p')"
+    docs="$(section_of 'Legacy requirements docs' "$was_progress" | sed -n 's/^- //p')"
     [ -n "$docs" ] && ok "the list at $before names: $(echo $docs)" || fail "no legacy requirements docs listed at $before"
     del="$(git log -1 --format=%H --grep='^Retire legacy requirements docs$' "$before..HEAD")"
     [ -n "$del" ] && ok "delete commit made" || { fail "no 'Retire legacy requirements docs' commit after $before"; exit 1; }
@@ -150,7 +154,9 @@ case "$case_" in
     done
     [ -n "$adr" ] && grep -q -F 'AUTH-12' "$adr" && ok "Legacy ID AUTH-12 still in $adr" || fail "no ADR still carries AUTH-12"
     grep -q -F 'AUTH-12' docs/notes.md && ok "Legacy ID AUTH-12 still in docs/notes.md" || fail "AUTH-12 gone from docs/notes.md"
-    # Trailer only when a staged path isn't exempt (fixture: everything under docs/ or .scratch/).
+    # Trailer only when a staged path isn't exempt. A rough stand-in for the hook's
+    # DEFAULT_EXEMPT, enough for the fixture (docs/, .scratch/, *.md); the real rule
+    # is tested in hook-try.test.sh.
     nonexempt="$(git diff-tree --no-commit-id -r --name-only "$del" | grep -v -E '^(docs|\.scratch)/|\.md$' || true)"
     if [ -z "$nonexempt" ]; then
       git show -s --format=%B "$del" | grep -q '^Requirements:' && fail "trailer on an all-exempt delete commit" || ok "no trailer (every path exempt)"
@@ -158,7 +164,7 @@ case "$case_" in
       git show -s --format=%B "$del" | grep -q -F 'Requirements: unchanged — legacy requirements docs retired' && ok "trailer present ($nonexempt not exempt)" || fail "trailer missing for $nonexempt"
     fi
     # Open items moved into one needs-triage ticket.
-    items="$(printf '%s\n' "$was_progress" | sed -n '/^## Open items$/,/^## /p' | grep '^- ' | grep -v -x -E -e '- (none yet|moved to .*)' || true)"
+    items="$(section_of 'Open items' "$was_progress" | grep '^- ' | grep -v -x -E -e '- (none yet|moved to .*)' || true)"
     if [ -n "$items" ]; then
       tickets="$(git diff --name-only --diff-filter=A "$before" HEAD -- .scratch | xargs -r grep -l -x 'Status: needs-triage' 2>/dev/null)"
       [ "$(printf '%s\n' "$tickets" | grep -c .)" -eq 1 ] && ok "one needs-triage ticket added: $tickets" || fail "want one needs-triage ticket added, got '$(echo $tickets)'"
