@@ -24,6 +24,10 @@ _Avoid_: spec ID, requirement number
 An identifier a requirement carried before the repo adopted Requirement IDs, kept as an alias so existing references still trace to it.
 _Avoid_: old ID, external ID
 
+**Legacy requirements doc**:
+A document that described what the system should do before the repo was conformed, replaced by Requirements once its Areas are reviewed and then deleted. Its Legacy IDs live on as aliases on the requirements that replaced it.
+_Avoid_: legacy spec, old spec
+
 **Requirement status**:
 Where a requirement stands in its lifecycle: proposed, approved, implemented, or retired. A retired requirement stays in place and its Requirement ID is never reused. Whether a requirement is verified is not a status: it is found by checking the requirement's pass criterion, never recorded.
 _Avoid_: state, deleted requirement, verified (as a status)
