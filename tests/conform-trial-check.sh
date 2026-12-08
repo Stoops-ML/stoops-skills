@@ -24,7 +24,7 @@
 
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-repo="${1:?usage: conform-trial-check.sh <trial-repo> (--empty | <code> <area-file> <reviewed-source> <pending-source>)}"
+repo="${1:?usage: conform-trial-check.sh <trial-repo> (--empty | --legacy | --adrs <install-commit> | --adrs-absent | <code> <area-file> <reviewed-source> <pending-source>)}"
 code="${2:?area code (or --empty)}"; file="${3:-}"; reviewed_src="${4:-}"; pending_src="${5:-}"
 case "$code" in --empty|--adrs|--adrs-absent|--legacy) ;; *) : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}" ;; esac
 failed=0

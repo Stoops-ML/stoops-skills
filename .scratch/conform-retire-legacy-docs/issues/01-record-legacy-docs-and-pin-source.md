@@ -1,6 +1,6 @@
 # 01: Install records legacy requirements docs, and drafting pins `Source:` (format v5)
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: None (can start immediately)
 
 ## What to build
