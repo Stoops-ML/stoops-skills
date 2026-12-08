@@ -11,11 +11,30 @@ When step 5 moves an item, it writes each path naming a listed doc as `` `<path>
 
 ## Acceptance criteria
 
-- [ ] The `conform` skill's retire step pins each listed doc path in the open items it moves into the follow-ups ticket, with the same `<sha>` rule as step 4's pinned path, and changes nothing else in the item.
-- [ ] `conform-trial-setup.sh --reviewed --legacy` adds an open item naming `docs/specs/authentication.md`, so the retire trial exercises the pin.
-- [ ] The `retire` case of `conform-rerun-check.sh` checks:
+- [x] The `conform` skill's retire step pins each listed doc path in the open items it moves into the follow-ups ticket, with the same `<sha>` rule as step 4's pinned path, and changes nothing else in the item.
+- [x] `conform-trial-setup.sh --reviewed --legacy` adds an open item naming `docs/specs/authentication.md`, so the retire trial exercises the pin.
+- [x] The `retire` case of `conform-rerun-check.sh` checks:
   - each moved item's text is in the ticket, with any listed doc path compared in its pinned form (today it matches each item verbatim, which a pinned item would fail);
   - no bare path to a listed doc is left in the ticket (every mention is followed by ` @ <sha>`);
   - `git show <sha>:<path>` succeeds for each pin.
-- [ ] Trial: in a `--reviewed --legacy` scratch repo, run the retire step. The `retire` case of `conform-rerun-check.sh` passes. Record in the trial notes whether the trial was followed by hand.
-- [ ] `bash tests/all.sh` passes.
+- [x] Trial: in a `--reviewed --legacy` scratch repo, run the retire step. The `retire` case of `conform-rerun-check.sh` passes. Record in the trial notes whether the trial was followed by hand.
+- [x] `bash tests/all.sh` passes.
+
+## Notes
+
+- `retire.md` step 5: an open item moved into the follow-ups ticket has every path naming a listed doc written as `` `<path> @ <sha>` `` (`<sha>` = `git rev-parse HEAD`, as step 4's pinned path); a path already in backticks keeps one pair; nothing else in the item changes.
+- `conform-trial-setup.sh --reviewed --legacy` adds a third open item, `Stale docs: docs/specs/authentication.md (lockout at 5; the code locks at 3)`. `docs/agents/workflow.md` says so.
+- `conform-rerun-check.sh retire`: items compare against the ticket with each listed doc path unpinned on both sides (backticks and ` @ <sha>` dropped), so a pinned copy matches; then no listed doc path may be left in the ticket once its pinned mentions are removed; each pin must be readable with `git show <sha>:<path>`, and an item naming a listed doc with no pin in the ticket fails.
+
+### Trial
+
+Followed `skills/conform/retire.md` by hand from this repo (the installed plugin is older than the branch, and a nested `claude -p` is refused in auto mode); Claude also played the user's side of each answer and approval.
+
+- Repo `../stoops-trial-legacy-07`, built with `conform-trial-setup.sh <dir> --reviewed --legacy`; `<before>` = `0834ed9`.
+- Coverage pass: AUTH-12 and AUTH-13 covered by Legacy ID; AUTH-14 answered `requirement (aut)` → req-aut-003, `proposed`, pinned `Source:` (`64b503c`).
+- Follow-ups ticket `.scratch/conform/issues/02-conform-follow-ups.md` (`4a07c8c`): the stale-docs item reads `` `docs/specs/authentication.md @ 64b503c…` (lockout at 5; the code locks at 3) ``; the other two items verbatim.
+- Delete commit `3a2d697`: the doc and `progress.md` removed, `docs/notes.md`'s link pointed at the aut area file, no trailer.
+- `conform-rerun-check.sh ../stoops-trial-legacy-07 0834ed9 retire`: all ok, exit 0.
+- Regression: on `../stoops-trial-legacy-06` (ticket 06's trial, whose ticket kept the bare path) the check now fails with "bare path to docs/specs/authentication.md in the ticket" and "no pinned path", as it should; its other checks still pass.
+
+Full suite (`bash tests/all.sh`) passes; `drift-check.test.sh` 168 passed, 0 failed.

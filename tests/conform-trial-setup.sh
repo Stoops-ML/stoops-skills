@@ -5,7 +5,8 @@
 # docs/agents/, for the prerequisite case. Pass --installed to start from a
 # partly conformed repo (format v1, aut reviewed, bil and cfg pending), for
 # trials of re-runs. Pass --reviewed for a repo with every Area reviewed at the
-# plugin's current format and two open items, for the retire step (step 9).
+# plugin's current format and two open items (a third with --legacy, naming the
+# legacy doc), for the retire step (step 9).
 # Pass --empty for a repo with no source (docs and Matt's setup only), for the
 # no-source path.
 # Add --adrs (after the first option, or alone) to include docs/adr/ for the ADR pass.
@@ -267,6 +268,8 @@ MD
       case " $* " in *" --adrs "*) printf '## ADRs\n\nState: pending\n\n' ;; *) printf '## ADRs\n\nState: reviewed\n\n' ;; esac
     fi
     printf '## Open items\n\n- Stale docs: docs/notes.md says the system emails receipts (removed in v2)\n- aut verification gaps: .scratch/conform/issues/01-aut-verification-gaps.md\n'
+    # A stale-docs item naming the listed doc: the follow-ups ticket must pin it.
+    case " $* " in *" --legacy "*) printf -- '- Stale docs: docs/specs/authentication.md (lockout at 5; the code locks at 3)\n' ;; esac
   } > .scratch/conform/progress.md
   git add -A
   git -c user.name=trial -c user.email=trial@example.com commit -q -m "Conform all Areas (trial fixture)"

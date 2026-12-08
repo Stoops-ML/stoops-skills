@@ -19,7 +19,9 @@
 #   retire   the retire step accepted (repo built with --reviewed --legacy): one
 #            last commit deletes exactly the listed docs and progress.md, links
 #            to them fixed with Legacy IDs kept, trailer only for a non-exempt
-#            path, open items moved into one needs-triage ticket; the fixture's
+#            path, open items moved into one needs-triage ticket (each listed
+#            doc path in them pinned as `<path> @ <sha>` that git show reads,
+#            none left bare); the fixture's
 #            uncovered section (AUTH-14) kept as an ADR (next free number, docs/adr/
 #            created at 0001 when missing) or a proposed requirement (next free ID,
 #            pinned Source:), in one commit before the delete commit, which adds
@@ -236,10 +238,33 @@ case "$case_" in
       # detection can pair it with the deleted progress.md and hide the add.
       tickets="$(git diff --no-renames --name-only --diff-filter=A "$before" HEAD -- .scratch | xargs -r grep -l -x 'Status: needs-triage' 2>/dev/null)"
       [ "$(printf '%s\n' "$tickets" | grep -c .)" -eq 1 ] && ok "one needs-triage ticket added: $tickets" || fail "want one needs-triage ticket added, got '$(echo $tickets)'"
+      # A listed doc path in a moved item is pinned in the ticket (`<path> @ <sha>`).
+      # unpin: each listed doc path, pinned or not, backticks dropped, as the bare
+      # path, so an item compares with its pinned copy.
+      unpin() {
+        local text="$1" doc esc
+        for doc in $docs; do
+          esc="$(printf '%s' "$doc" | sed 's/[][\.*^$#]/\\&/g')"
+          text="$(printf '%s\n' "$text" | sed -E "s#\`?$esc( @ [0-9a-f]{7,40})?\`?#$doc#g")"
+        done
+        printf '%s\n' "$text"
+      }
+      ticket_text="$( [ -n "$tickets" ] && tr -d '\r' < $tickets )"
+      ticket_unpinned="$(unpin "$ticket_text")"
       while IFS= read -r item; do
         [ -n "$item" ] || continue
-        [ -n "$tickets" ] && grep -q -F -- "${item#- }" $tickets && ok "ticket carries: ${item#- }" || fail "ticket lacks: ${item#- }"
+        printf '%s\n' "$ticket_unpinned" | grep -q -F -- "$(unpin "${item#- }")" && ok "ticket carries: ${item#- }" || fail "ticket lacks: ${item#- }"
       done <<< "$items"
+      for doc in $docs; do
+        esc="$(printf '%s' "$doc" | sed 's/[][\.*^$#]/\\&/g')"
+        bare="$(printf '%s\n' "$ticket_text" | sed -E "s#$esc @ [0-9a-f]{7,40}##g" | grep -n -F -- "$doc" || true)"
+        [ -z "$bare" ] && ok "no bare path to $doc in the ticket" || fail "bare path to $doc in the ticket: $bare"
+        pins="$(printf '%s\n' "$ticket_text" | grep -o -E "$esc @ [0-9a-f]{7,40}" | sed 's/.* @ //' | sort -u)"
+        [ -n "$pins" ] || { printf '%s\n' "$items" | grep -q -F -- "$doc" && fail "no pinned path to $doc in the ticket"; }
+        for sha in $pins; do
+          git show "$sha:$doc" >/dev/null 2>&1 && ok "pin $doc @ $sha: git show reads it" || fail "pin $doc @ $sha: git show can't read it"
+        done
+      done
       [ -z "$new_req" ] || { [ -n "$tickets" ] && grep -q -F -- "$new_req" $tickets && ok "ticket lists the new requirement $new_req" || fail "ticket doesn't list $new_req"; }
     else
       echo "info - no open items and no new requirement at $before: ticket check skipped"
