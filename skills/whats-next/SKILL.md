@@ -18,7 +18,7 @@ Recommend exactly one next step. Read the repo, read the conversation, walk the 
 - a grilling just finished
 - an open question needs a runnable answer (a state model or a UI to poke at)
 - implementation just finished, or a build just finished (or went sideways)
-- `/code-review` ran on this branch
+- which range each `/code-review` in this session covered, and the branch tip it reviewed
 - `/retro` just ran
 - what the user said is done (a ticket, a Spec)
 
@@ -36,8 +36,8 @@ First match wins.
 | 4 | `claimed` isn't `none` and `dirty=yes` | `/implement <that ticket>` |
 | 5 | `conformed=no` | `/conform` |
 | 6 | `conform_partial=no` and `conform_retire` is `pending` or `drafted` | `/conform` (retire the legacy requirements docs) |
-| 7 | Implementation just finished, or `ahead` is above 0, and `/code-review` hasn't run in this session | `/code-review <base>`, with `main` as the base |
-| 8 | `ahead` is above 0 and `/code-review` ran in this session | `/pr` if `remote=yes`, else merge to main |
+| 7 | Implementation just finished, or `ahead` is above 0, and no `/code-review` in this session covered the branch as it is now | `/code-review <base>`, with `main` as the base |
+| 8 | `ahead` is above 0 and a `/code-review` in this session covered the branch as it is now | `/pr` if `remote=yes`, else merge to main |
 | 9 | A build just finished in this session | `/retro` |
 | 10 | `/retro` just ran in this session | `/clear` |
 | 11 | `tbd_implemented` isn't `none` | fill in the `TBD` pass criterion in that file |
@@ -56,6 +56,7 @@ Notes:
 
 - **Who starts it.** Claude can start a skill only if it appears in the session's skill list for the Skill tool; one with `disable-model-invocation` doesn't, so the user types it. `/clear` is always the user's. A merge is a command Claude can run once the user agrees.
 - **Row 6.** The last step of conforming, retiring the legacy requirements docs, isn't done; a `/conform` re-run offers it (its "When to offer", step 9).
+- **Rows 7 and 8.** "Covered the branch as it is now": the review's range was the current branch's `main..HEAD`, and no commit has landed on the branch since. A review of another branch doesn't count, and a commit added after the review (a review fix, say) makes the branch unreviewed again.
 - **Row 15.** The first frontier ticket is the first entry of `frontier` (space-separated): `ready-for-agent` or with no triage role, unblocked, unclaimed, first by number within a feature. Issues still at `needs-triage`, `needs-info` or `ready-for-human` are not frontier; triaged `/conform` issues are. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
 - **Row 19 vs row 20.** A foggy effort is too big for one session; a scoped idea fits in one.
 
