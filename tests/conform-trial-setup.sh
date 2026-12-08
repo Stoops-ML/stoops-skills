@@ -130,10 +130,11 @@ if [ "${2:-}" = "--installed" ]; then
   printf '# Conform progress\n\nFormat version: v1\n\n## Areas\n\n1. aut — Authentication — reviewed\n   - paths: /src/auth/\n2. bil — Billing — pending\n   - paths: /src/billing/\n3. cfg — Configuration — pending\n   - paths: /src/config/\n\n## Open items\n\n- none yet\n' > .scratch/conform/progress.md
   git add -A
   git -c user.name=trial -c user.email=trial@example.com commit -q -m "Install stoops-skills Requirements conventions"
-  # With --legacy, aut's area file is committed as an older format left it: a bare
-  # Source: to the legacy doc (req-aut-001), one already pinned (req-aut-003, to
-  # the initial commit), and entries the upgrade leaves alone: conform (derived
-  # from code) and a Spec path (req-aut-002, req-aut-004).
+  # With --legacy, aut's area file is committed as an older format left it: bare
+  # Source: entries to the legacy doc (req-aut-001, and req-aut-006 in a later
+  # commit), one already pinned (req-aut-003, to the initial commit), and entries
+  # the upgrade leaves alone: conform (derived from code), a Spec path and a
+  # stories file (req-aut-002, req-aut-004, req-aut-005).
   case " $* " in *" --legacy "*)
     pin="$(git rev-parse HEAD~1)"
     cat > docs/requirements/authentication.md <<MD
@@ -180,9 +181,33 @@ When a user signs in with a valid password, the system shall let them in.
 - Rationale: Sign-in is the point of the Area.
 - Verification: test: tests/test_auth.py "test_login_succeeds_with_valid_password"
 - Source: .scratch/login-hardening/spec.md
+
+### req-aut-005: Show the lock message
+
+When sign-in is refused for a locked account, the system shall say the account is locked.
+
+- Status: implemented
+- Rationale: Users need to know why sign-in failed.
+- Verification: inspection: src/auth/login.py message "account locked"
+- Source: docs/stories/login-hardening.md
 MD
     git add -A
-    git -c user.name=trial -c user.email=trial@example.com commit -q -m "Conform aut: Authentication requirements" ;;
+    git -c user.name=trial -c user.email=trial@example.com commit -q -m "Conform aut: Authentication requirements"
+    # A later requirement with the same bare Source: text as req-aut-001: its pin
+    # must be this commit, not the one that first added that text.
+    cat >> docs/requirements/authentication.md <<'MD'
+
+### req-aut-006: Write the audit entry before checking the password
+
+When a user attempts to sign in, the system shall write the audit entry before checking the password.
+
+- Status: proposed
+- Rationale: unknown (derived from code)
+- Verification: TBD
+- Source: docs/specs/authentication.md
+MD
+    git add -A
+    git -c user.name=trial -c user.email=trial@example.com commit -q -m "Add req-aut-006" ;;
   esac
 fi
 echo "built $dir"

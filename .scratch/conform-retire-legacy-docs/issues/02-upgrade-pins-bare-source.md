@@ -1,6 +1,6 @@
 # 02: Upgrading from v4 pins bare doc `Source:` entries
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 
 ## What to build
@@ -28,3 +28,16 @@ Followed by hand from the repo root: the `conform` skill changed on this branch,
 - After: `conform-rerun-check.sh <repo> 5893a2b upgrade` 11/11 ok, including that the sha is the commit that added the line and the three other entries are unchanged.
 - `--installed` alone: the check prints "pin checks skipped". `--installed --adrs --legacy` and `--legacy` alone still build.
 - Full suite (`tests/all.sh`): every suite passes; `drift-check.test.sh` 168 passed, 0 failed.
+
+### After review
+
+The review (Standards and Spec sub-agents, base `5f0c607`) found, and the follow-up commit fixes:
+
+- **`git log -S` picks the wrong commit for repeated lines.** It matches text, and many requirements share the same `Source:` text, so a requirement added later got the commit of the first one. The rule now uses `git blame --porcelain -L <n>,<n> HEAD` on the line itself, which is what "the commit that added that `Source:` line" means; this departs from the ticket's "(found with `git log -S`)". The fixture adds req-aut-006 in a later commit with the same bare text; `-S` gives `00e5e21` for it, blame gives `3380bc7`, the commit that added it.
+- **Stories files could be pinned** in the no-list branch (they live outside `.scratch/`), and "any bare repo path" was wider than "any doc path". The rule now takes bare doc paths that aren't a stories file, Spec or ticket. The fixture adds a stories-file entry (req-aut-005).
+- **The version test and the `drafted` file.** Step 4 now reads the version from before item 1 (which has already replaced the marker), and leaves a `drafted` Area's uncommitted file alone, as the file's top guard says, listing it in the report instead.
+- **The check no longer re-runs the rule to get its expected sha**: it finds each fixture commit by subject.
+
+Re-trial on `../stoops-trial-legacy-02b` (new fixture): red before (3 fails), then the upgrade by hand with the blame rule pinned lines 14 and 61 only; `conform-rerun-check.sh <repo> 3380bc7 upgrade` 13/13 ok.
+
+Untried: the branch where `progress.md` records a `## Legacy requirements docs` list. A v1 fixture never has one; ticket 03's retire trial (a v5 repo) is where a recorded list meets pinned entries.

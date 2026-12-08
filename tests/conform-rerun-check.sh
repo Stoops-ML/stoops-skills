@@ -10,9 +10,10 @@
 #   same     fully conformed at the plugin's version: nothing changed, no commit
 #   upgrade  format version bumped: README format span and CLAUDE.md section
 #            replaced, area table and ## Conventions untouched; with the
-#            --legacy fixture, aut's bare doc Source: pinned to the commit
-#            that added it in the upgrade commit, its other Source: entries
-#            (derived from code, already pinned, a Spec) unchanged
+#            --legacy fixture, aut's bare doc Source: entries each pinned to
+#            the commit that added that line, in the upgrade commit, its other
+#            Source: entries (derived from code, already pinned, a Spec, a
+#            stories file) unchanged
 #   adrs     after an upgrade re-run with ADRs: ADR commit made, files renamed
 #   resume   partly conformed: pending block and progress.md agree, every pending
 #            Area is in the README table, reviewed Areas unchanged
@@ -30,6 +31,12 @@ readme=docs/requirements/README.md
 tail_of() { git show "$1:$readme" | tr -d '\r' | sed -n '/^## Areas/,$p'; }
 format_of() { git show "$1:$readme" | tr -d '\r' | grep -o -m1 'stoops-skills:format v[0-9]*'; }
 progress="$(tr -d '\r' < .scratch/conform/progress.md 2>/dev/null)"
+# src_at <rev|""> <req-id>: the requirement's Source: line in aut's area file at
+# <rev>, or in the working tree when <rev> is empty.
+src_at() {
+  if [ -n "$1" ]; then git show "$1:docs/requirements/authentication.md"; else cat docs/requirements/authentication.md; fi \
+    | tr -d '\r' | sed -n "/^### $2:/,/^### /p" | grep -m1 '^- Source: '
+}
 
 case "$case_" in
   same)
@@ -47,21 +54,21 @@ case "$case_" in
     area=docs/requirements/authentication.md
     doc=docs/specs/authentication.md
     if git cat-file -e "$before:$doc" 2>/dev/null && git cat-file -e "$before:$area" 2>/dev/null; then
-      src_of() { tr -d '\r' | sed -n "/^### $1:/,/^### /p" | grep -m1 '^- Source: '; }
-      was1="$(git show "$before:$area" | src_of req-aut-001)"
-      now1="$(src_of req-aut-001 < "$area")"
-      sha="${now1##* @ }"
-      if [ "$now1" != "$was1" ] && [ "$now1" = "$was1 @ $sha" ] && printf '%s' "$sha" | grep -q -E '^[0-9a-f]{40}$'; then
-        ok "bare doc Source: now ends in @ <sha>"
-        git show "$sha:$doc" >/dev/null 2>&1 && ok "git show <sha>:$doc succeeds" || fail "git show $sha:$doc fails"
-        added="$(git log -S "$was1" --format=%H --reverse "$before" -- docs/requirements/ | head -n1)"
-        [ "$sha" = "$added" ] && ok "<sha> is the commit that added the Source: line" || fail "<sha> is $sha, expected $added"
-      else
-        fail "bare doc Source: not pinned as expected: '$now1'"
-      fi
-      for id in req-aut-002 req-aut-003 req-aut-004; do
-        was="$(git show "$before:$area" | src_of "$id")"
-        [ -n "$was" ] && [ "$(src_of "$id" < "$area")" = "$was" ] && ok "$id Source: unchanged ($was)" || fail "$id Source: changed"
+      # Each bare entry's expected pin is the fixture commit that added it, found by subject.
+      for pair in "req-aut-001:^Conform aut: " "req-aut-006:^Add req-aut-006$"; do
+        id="${pair%%:*}"
+        added="$(git log -1 --format=%H --grep="${pair#*:}" "$before")"
+        was="$(src_at "$before" "$id")"; now="$(src_at "" "$id")"
+        if [ -n "$was" ] && [ -n "$added" ] && [ "$now" = "$was @ $added" ]; then
+          ok "$id bare doc Source: pinned to the commit that added its line"
+          git show "$added:$doc" >/dev/null 2>&1 && ok "git show <sha>:$doc succeeds for $id" || fail "git show $added:$doc fails"
+        else
+          fail "$id not pinned to ${added:-?}: '$now'"
+        fi
+      done
+      for id in req-aut-002 req-aut-003 req-aut-004 req-aut-005; do
+        was="$(src_at "$before" "$id")"
+        [ -n "$was" ] && [ "$(src_at "" "$id")" = "$was" ] && ok "$id Source: unchanged ($was)" || fail "$id Source: changed"
       done
       [ -z "$(git status --porcelain -- "$area")" ] && git log --format=%s "$before..HEAD" -- "$area" | grep -q '^Upgrade stoops-skills conventions to v' \
         && ok "pins are in the upgrade commit" || fail "pins are not committed in the upgrade commit"
