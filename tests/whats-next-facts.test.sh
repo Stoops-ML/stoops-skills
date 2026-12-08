@@ -24,6 +24,7 @@ new_repo() {   # new_repo <name> [--setup]
   : > .keep; git add -A; git -c user.name=t -c user.email=t@e commit -q -m init
 }
 commit() { git add -A; git -c user.name=t -c user.email=t@e commit -q -m "${1:-c}"; }
+merge() { git -c user.name=t -c user.email=t@e merge -q --no-ff -m merge "$1"; }   # merge <branch>, always a merge commit
 ticket() {   # ticket <dir> <nn> <status> [blocked-by]
   mkdir -p "$1/issues"
   printf '# %s\n\n**Blocked by:** %s\n\n**Status:** %s\n' "$2" "${4:-none}" "$3" > "$1/issues/$2-t.md"
@@ -99,7 +100,7 @@ git init -q --bare "$tmp/nopush-origin.git"; git remote add origin "$tmp/nopush-
 git push -q -u origin main 2>/dev/null;             expect "unpushed: main level with upstream" unpushed 0
 expect "upstream: main tracks origin" upstream 'origin/main'
 git checkout -q -b feat; echo y > a; commit; git checkout -q main
-git -c user.name=t -c user.email=t@e merge -q --no-ff -m merge feat
+merge feat
 expect "unpushed: branch merged into local main, not pushed" unpushed 2
 expect "ahead: zero on main after the merge" ahead 0
 git checkout -q -b other;                           expect "unpushed: counts main from another branch" unpushed 2

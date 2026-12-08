@@ -22,7 +22,7 @@ Recommend exactly one next step. Read the repo, read the conversation, walk the 
 - `/retro` just ran
 - what the user said is done (a ticket, a Spec)
 
-There is no review marker. After a `/clear` nothing says the branch was reviewed, so a branch ahead of main, or a `main` with unpushed commits, gets `/code-review` again.
+There is no review marker. After a `/clear` nothing says a review happened, so row 7 recommends `/code-review` again.
 
 ## 2. Walk the table
 
@@ -36,8 +36,8 @@ First match wins.
 | 4 | `claimed` isn't `none` and `dirty=yes` | `/implement <that ticket>` |
 | 5 | `conformed=no` | `/conform` |
 | 6 | `conform_partial=no` and `conform_retire` is `pending` or `drafted` | `/conform` (retire the legacy requirements docs) |
-| 7 | Implementation just finished, or `ahead` or `unpushed` is above 0, and no `/code-review` in this session covered the branch as it is now | `/code-review <base>`, with the `upstream` (such as `origin/main`) as the base if `unpushed` is above 0, else `main` |
-| 8 | `ahead` or `unpushed` is above 0 and a `/code-review` in this session covered the branch as it is now | `/pr` if `remote=yes`, else merge to main |
+| 7 | Implementation just finished, or there is a range in flight, and no `/code-review` in this session covered it as it is now | `/code-review <base>`, with the range's base |
+| 8 | There is a range in flight and a `/code-review` in this session covered it as it is now | On a branch: `/pr` if `remote=yes`, else merge to main. On `main`: push `main`, then `/pr` |
 | 9 | A build just finished in this session | `/retro` |
 | 10 | `/retro` just ran in this session | `/clear` |
 | 11 | `tbd_implemented` isn't `none` | fill in the `TBD` pass criterion in that file |
@@ -56,7 +56,12 @@ Notes:
 
 - **Who starts it.** Claude can start a skill only if it appears in the session's skill list for the Skill tool; one with `disable-model-invocation` doesn't, so the user types it. `/clear` is always the user's. A merge is a command Claude can run once the user agrees.
 - **Row 6.** The last step of conforming, retiring the legacy requirements docs, isn't done; a `/conform` re-run offers it (its "When to offer", step 9).
-- **Rows 7 and 8.** "Covered the branch as it is now": the review's range was the current branch's `<base>..HEAD`, with the base row 7 names, and no commit has landed on the branch since. A review of another branch doesn't count, and a commit added after the review (a review fix, say) makes the branch unreviewed again. With `unpushed` above 0, `main` holds commits its upstream lacks, such as a branch merged into local `main` before review; `ahead` is 0 once you are back on `main`, so `unpushed` is what keeps that work in view. A review of only `main..HEAD` doesn't cover them.
+- **Rows 7 and 8.** The range in flight depends on `branch`:
+  - On a branch other than `main` (or `master`), with `ahead` above 0: `main..HEAD`, base `main`. Commits on `main` that its upstream lacks are left for when you are back on `main`.
+  - On `main`, with `unpushed` above 0: `<upstream>..main`, base the `upstream` (such as `origin/main`). These are commits merged into local `main` but not pushed, often merged before review.
+  - Otherwise there is none.
+
+  "Covered it as it is now": a review in this session had that range, and no commit has landed on the branch since. A review of another range doesn't count, and a commit added after the review (a review fix, say) makes the range unreviewed again.
 - **Row 15.** The first frontier ticket is the first entry of `frontier` (space-separated): `ready-for-agent` or with no triage role, unblocked, unclaimed, first by number within a feature. Issues still at `needs-triage`, `needs-info` or `ready-for-human` are not frontier; triaged `/conform` issues are. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
 - **Row 19 vs row 20.** A foggy effort is too big for one session; a scoped idea fits in one.
 
