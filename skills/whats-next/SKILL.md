@@ -18,11 +18,11 @@ Recommend exactly one next step. Read the repo, read the conversation, walk the 
 - a grilling just finished
 - an open question needs a runnable answer (a state model or a UI to poke at)
 - implementation just finished, or a build just finished (or went sideways)
-- which range each `/code-review` in this session covered, and the branch tip it reviewed
+- which range each review in this session covered, and the branch tip it reviewed. `/mattpocock-skills:code-review <base>` and the built-in `/code-review <base>..HEAD` cover the range; a built-in `/code-review` of one commit does not count (given a bare commit, the built-in reviews that commit alone)
 - `/retro` just ran
 - what the user said is done (a ticket, a Spec)
 
-There is no review marker. After a `/clear` nothing says a review happened, so row 7 recommends `/code-review` again.
+There is no review marker. After a `/clear` nothing says a review happened, so row 7 recommends the review again.
 
 ## 2. Walk the table
 
@@ -36,8 +36,8 @@ First match wins.
 | 4 | `claimed` isn't `none` and `dirty=yes` | `/implement <that ticket>` |
 | 5 | `conformed=no` | `/conform` |
 | 6 | `conform_partial=no` and `conform_retire` is `pending` or `drafted` | `/conform` (retire the legacy requirements docs) |
-| 7 | Implementation just finished, or there is a range in flight, and no `/code-review` in this session covered it as it is now | `/code-review <base>`, with the range's base |
-| 8 | There is a range in flight and a `/code-review` in this session covered it as it is now | On a branch: `/pr` if `remote=yes`, else merge to main. On `main`: push `main`, then `/pr` |
+| 7 | Implementation just finished, or there is a range in flight, and no review in this session covered it as it is now | `/mattpocock-skills:code-review <base>`, with the range's base (not the plain `/code-review`, which reads a bare `<base>` as one commit) |
+| 8 | There is a range in flight and a review in this session covered it as it is now | On a branch: `/pr` if `remote=yes`, else merge to main. On `main`: push `main`, then `/pr` |
 | 9 | A build just finished in this session | `/retro` |
 | 10 | `/retro` just ran in this session | `/clear` |
 | 11 | `tbd_implemented` isn't `none` | fill in the `TBD` pass criterion in that file |

@@ -190,8 +190,8 @@ Along the way:
 | The repo isn't conformed | `/conform` |
 | Every Area is reviewed, and retiring the legacy requirements docs is offered or under way | `/conform` |
 | You're describing something broken | `/diagnosing-bugs` |
-| A branch is ahead of `main` and hasn't been reviewed | `/code-review main` |
-| Local `main` has unpushed commits (a branch merged before review) | `/code-review origin/main` (its upstream) |
+| A branch is ahead of `main` and hasn't been reviewed | `/mattpocock-skills:code-review main` |
+| Local `main` has unpushed commits (a branch merged before review) | `/mattpocock-skills:code-review origin/main` (its upstream) |
 | It's been reviewed | `/pr`, or merge to main when there's no remote (on `main`: push it, then `/pr`) |
 | A build just finished | `/retro`, then `/clear` |
 | A grilling just finished | `/to-spec` |
@@ -201,7 +201,9 @@ Along the way:
 | A scoped idea | `/grill-with-docs` |
 | Nothing in flight | `/ask-matt` |
 
-It forgets the conversation after `/clear`. The repo's state survives, but facts like "I just reviewed this branch" don't, so a branch ahead of `main`, or a `main` ahead of its upstream, gets `/code-review` again.
+It forgets the conversation after `/clear`. The repo's state survives, but facts like "I just reviewed this branch" don't, so a branch ahead of `main`, or a `main` ahead of its upstream, gets a review again.
+
+The review is Matt's skill, typed in full as `/mattpocock-skills:code-review`. The plain `/code-review` is Claude Code's built-in review: given a bare commit it reviews that one commit, not the changes since it. If you use the built-in, give it the range: `/code-review <base>..HEAD`.
 
 ## The ticket board
 

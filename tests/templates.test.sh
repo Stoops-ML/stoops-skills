@@ -113,6 +113,13 @@ grep -q -F 'references/matt-setup.md' "$wn" && ok "whats-next points at the shar
 grep -q -F 'skills/whats-next/facts.sh' "$wn" && [ -f "$ROOT/skills/whats-next/facts.sh" ] && ok "whats-next points at an existing facts.sh" || fail "whats-next must point at skills/whats-next/facts.sh, which must exist"
 rows="$(grep -c -E '^\| [1-9][0-9]* \|' "$wn")"
 [ "$rows" = 21 ] && ok "whats-next table has rows 1 to 21" || fail "whats-next table has $rows numbered rows, want 21"
+# The plain /code-review is Claude Code's built-in skill: given a bare commit it reviews that one
+# commit, not the changes since it. Recommendations must name Matt's skill in full, or give
+# the built-in a range (`/code-review <base>..HEAD`).
+plain_review="$(cd "$ROOT" && git grep -n -E '`/code-review [^`]+`' -- CLAUDE.md README.md skills templates docs/agents references | grep -v -E '`/code-review [^`]*\.\.[^`]*`' || true)"
+[ -z "$plain_review" ] && ok "no file recommends the plain /code-review with an argument" || fail "plain /code-review with an argument (use /mattpocock-skills:code-review): $plain_review"
+lines "$wn" | grep -E '^\| 7 \|' | grep -q -F '`/mattpocock-skills:code-review <base>`' && ok "whats-next row 7 names /mattpocock-skills:code-review" || fail "whats-next row 7 must recommend \`/mattpocock-skills:code-review <base>\`"
+lines "$wn" | grep -F 'range each' | grep -q -F 'a built-in `/code-review` of one commit does not count' && ok "whats-next does not count a one-commit built-in review" || fail "whats-next's review fact must say a built-in /code-review of one commit does not count"
 readme_rules="$(lines "$ROOT/README.md" | grep -o -E 'walks [0-9]+ rules' | grep -o -E '[0-9]+')"
 [ "$readme_rules" = "$rows" ] && ok "README gives the whats-next rule count ($rows)" || fail "README says $readme_rules whats-next rules, the table has $rows"
 

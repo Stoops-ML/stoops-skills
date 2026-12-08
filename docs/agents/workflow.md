@@ -65,7 +65,7 @@ Name a skill in an acceptance criterion by its name ("the `conform` skill has…
 1. Note the base before starting: `git rev-parse HEAD`.
 2. Implement and run the tests.
 3. Tick the ticket's criteria and add its trial notes (saying so when a trial was followed by hand, and giving the `drift-check.test.sh` pass count when it was run), then commit the work.
-4. Review with the base as the fixed point: `/code-review <base>`. Run its Standards and Spec sub-agents in parallel; sub-agents are authorised for this step in this repo.
+4. Review with the base as the fixed point: `/mattpocock-skills:code-review <base>` (not the plain `/code-review`; see step 4 of the conventions trial). Run its Standards and Spec sub-agents in parallel; sub-agents are authorised for this step in this repo.
 5. Fix what the review finds in a follow-up commit.
 6. Set the ticket's `Status: resolved` in that commit. `/whats-next` reads the `Status:` lines, so a finished ticket left at `ready-for-agent` gets recommended again. When the input was a spec with no tickets, set `Status: resolved` on the spec file itself and tick nothing. When a manual criterion needs the user (a browser, hardware, an account), leave its box open, set `Status: ready-for-human` instead, and end the ticket's notes with the exact check to run; the user ticks it and resolves the ticket. A `ready-for-human` ticket still blocks the tickets that name it in `Blocked by:`, so check each of them: when one needs only the code that landed, take this ticket off its `Blocked by:` line and say why in its notes.
 
