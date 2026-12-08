@@ -239,13 +239,19 @@ case "$case_" in
       tickets="$(git diff --no-renames --name-only --diff-filter=A "$before" HEAD -- .scratch | xargs -r grep -l -x 'Status: needs-triage' 2>/dev/null)"
       [ "$(printf '%s\n' "$tickets" | grep -c .)" -eq 1 ] && ok "one needs-triage ticket added: $tickets" || fail "want one needs-triage ticket added, got '$(echo $tickets)'"
       # A listed doc path in a moved item is pinned in the ticket (`<path> @ <sha>`).
+      # ERE pieces, one place each: a doc path is matched only on its own, not
+      # inside a longer path (legacy/docs/x.md); a pin is " @ <sha>".
+      pre='(^|[^A-Za-z0-9_./-])'; post='([^A-Za-z0-9_/-]|$)'; pin_ere=' @ [0-9a-f]{7,40}'
+      esc_of() { printf '%s' "$1" | sed 's/[][\.*^$#(){}+?|]/\\&/g'; }
       # unpin: each listed doc path, pinned or not, backticks dropped, as the bare
       # path, so an item compares with its pinned copy.
       unpin() {
-        local text="$1" doc esc
+        local text="$1" doc rep
         for doc in $docs; do
-          esc="$(printf '%s' "$doc" | sed 's/[][\.*^$#]/\\&/g')"
-          text="$(printf '%s\n' "$text" | sed -E "s#\`?$esc( @ [0-9a-f]{7,40})?\`?#$doc#g")"
+          rep="$(printf '%s' "$doc" | sed 's/[&\\#]/\\&/g')"
+          # The boundary after excludes a backtick, so the optional closing
+          # backtick, not the boundary, takes it.
+          text="$(printf '%s\n' "$text" | sed -E "s#$pre\`?$(esc_of "$doc")($pin_ere)?\`?([^A-Za-z0-9_/\`-]|\$)#\\1$rep\\3#g")"
         done
         printf '%s\n' "$text"
       }
@@ -255,14 +261,19 @@ case "$case_" in
         [ -n "$item" ] || continue
         printf '%s\n' "$ticket_unpinned" | grep -q -F -- "$(unpin "${item#- }")" && ok "ticket carries: ${item#- }" || fail "ticket lacks: ${item#- }"
       done <<< "$items"
+      # Step 4's <sha> rule: HEAD when step 5 wrote the ticket, the parent of the
+      # commit that added it.
+      ticket_commit="$( [ -n "$tickets" ] && git log -1 --format=%H --diff-filter=A "$before..HEAD" -- $tickets )"
+      want_pin="$( [ -n "$ticket_commit" ] && git rev-parse "$ticket_commit^" )"
       for doc in $docs; do
-        esc="$(printf '%s' "$doc" | sed 's/[][\.*^$#]/\\&/g')"
-        bare="$(printf '%s\n' "$ticket_text" | sed -E "s#$esc @ [0-9a-f]{7,40}##g" | grep -n -F -- "$doc" || true)"
+        esc="$(esc_of "$doc")"
+        bare="$(printf '%s\n' "$ticket_text" | sed -E "s#$esc$pin_ere##g" | grep -n -E -- "$pre$esc$post" || true)"
         [ -z "$bare" ] && ok "no bare path to $doc in the ticket" || fail "bare path to $doc in the ticket: $bare"
-        pins="$(printf '%s\n' "$ticket_text" | grep -o -E "$esc @ [0-9a-f]{7,40}" | sed 's/.* @ //' | sort -u)"
-        [ -n "$pins" ] || { printf '%s\n' "$items" | grep -q -F -- "$doc" && fail "no pinned path to $doc in the ticket"; }
+        pins="$(printf '%s\n' "$ticket_text" | grep -o -E "$esc$pin_ere" | sed 's/.* @ //' | sort -u)"
+        [ -n "$pins" ] || { printf '%s\n' "$items" | grep -q -E -- "$pre$esc$post" && fail "no pinned path to $doc in the ticket"; }
         for sha in $pins; do
           git show "$sha:$doc" >/dev/null 2>&1 && ok "pin $doc @ $sha: git show reads it" || fail "pin $doc @ $sha: git show can't read it"
+          [ "$(git rev-parse -q --verify "$sha^{commit}")" = "$want_pin" ] && ok "pin $doc @ $sha is HEAD when the ticket was written" || fail "pin $doc @ $sha: want $want_pin (the parent of the ticket's commit)"
         done
       done
       [ -z "$new_req" ] || { [ -n "$tickets" ] && grep -q -F -- "$new_req" $tickets && ok "ticket lists the new requirement $new_req" || fail "ticket doesn't list $new_req"; }

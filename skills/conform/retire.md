@@ -81,7 +81,7 @@ The ticket carries what must outlive `progress.md`:
 
 - **New requirements**: each `requirement (<code>)` answer, as Requirement ID, title and area file, to be implemented.
 - **Needs an Area**: each `requirement (no Area)` answer, as doc section and `<path> @ <sha>`, flagged as needing an Area before it can be written.
-- **Open items**: the items left in `## Open items` (stale docs, gap and bug issues, unresolved conflicts, duplicate ADR numbers), each as it stood, except that every path naming a listed doc is written as `` `<path> @ <sha>` ``, with `<sha>` as in step 4's pinned path (`git rev-parse HEAD`). Step 4's link scan doesn't read this ticket, so a bare path here would dangle once step 7 deletes the doc. A path already in backticks keeps one pair. Legacy ID tokens, paths to other files and the rest of the item stay as written.
+- **Open items**: the items left in `## Open items` (stale docs, gap and bug issues, unresolved conflicts, duplicate ADR numbers), each as it stood, except that every path naming a listed doc is written as `` `<path> @ <sha>` ``, with `<sha>` as in step 4's pinned path. Step 4's link scan doesn't read this ticket, so a bare path here would dangle once step 7 deletes the doc. A path already in backticks keeps one pair. Legacy ID tokens, paths to other files and the rest of the item stay as written.
 
 Skip the ticket when all three are empty (`## Open items` holding only `- none yet` or `- moved to …` lines counts as empty).
 

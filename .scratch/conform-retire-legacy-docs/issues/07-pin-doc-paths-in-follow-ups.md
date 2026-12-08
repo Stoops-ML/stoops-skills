@@ -1,6 +1,6 @@
 # 07: The follow-ups ticket pins paths to the docs it deletes
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 06
 
 ## What to build
@@ -38,3 +38,15 @@ Followed `skills/conform/retire.md` by hand from this repo (the installed plugin
 - Regression: on `../stoops-trial-legacy-06` (ticket 06's trial, whose ticket kept the bare path) the check now fails with "bare path to docs/specs/authentication.md in the ticket" and "no pinned path", as it should; its other checks still pass.
 
 Full suite (`bash tests/all.sh`) passes; `drift-check.test.sh` 168 passed, 0 failed.
+
+### Review
+
+`/code-review f5c23c9` (Standards and Spec sub-agents in parallel). Fixed in the follow-up commit:
+
+- `retire.md` step 5 repeated step 4's `git rev-parse HEAD`; it now only points at step 4 (one place per rule).
+- The check didn't test "the same `<sha>` rule as step 4": any commit holding the doc passed. Each pin must now be the parent of the commit that added the ticket (HEAD when step 5 wrote it).
+- A longer path holding a listed one (`legacy/docs/specs/authentication.md`) counted as a bare mention; the path is now matched only between non-path characters.
+- The escape missed ERE characters `( ) { } + ? |`, and `unpin` put `$doc` unescaped into a sed replacement; both fixed, with the escape, boundaries and pin pattern each defined once.
+- Found while testing the fixes: `unpin` left a closing backtick when the pin ended the line, because the boundary after the path could take it; that boundary now excludes a backtick. Edge cases tried by hand (pinned in and out of backticks, a path in a longer path, a sentence-ending period, a bare path in backticks, a path with `(`, `)` and `+`) all give the expected result; trial 07 still passes, trial 06 still fails on its bare path.
+
+Left as is: a relative path or bare file name naming a listed doc in an open item isn't caught (stale-docs items name repo paths, and step 5 says "every path naming a listed doc"); comparing items with backticks around the path dropped hides a change to those backticks only; unquoted `$docs`/`$tickets` match the rest of the script, and no rule covers path spaces in `tests/`.
