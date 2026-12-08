@@ -1,6 +1,6 @@
 # 06: README and an end-to-end trial
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 02, 03, 04, 05
 
 ## What to build
@@ -21,7 +21,7 @@ The README describes the feature, and one trial runs it from start to finish:
   - `conform-rerun-check.sh <repo> <before> retire` passes after the retire step;
   - `/whats-next` recommends `/conform` between the last Area and the retire, and doesn't after (manual).
 - [x] `bash tests/all.sh` passes.
-- [ ] The plugin version is 0.4.0, in a commit touching only `plugin.json`.
+- [x] The plugin version is 0.4.0, in a commit touching only `plugin.json`.
 
 ## Notes
 
@@ -49,3 +49,14 @@ Regression: the fixed check still passes on `stoops-trial-legacy-04a`, `-04b`, `
 Observation, not fixed (the retire step is ticket 03/04's, out of this ticket's scope): the follow-ups ticket copies Open items as they stood, so a stale-docs item naming a doc being deleted (`docs/specs/authentication.md`) lands in the ticket as a bare path after step 4's link scan has run. The doc is still readable through the pinned `Source:` lines, but the ticket's own mention dangles. A fix would pin listed doc paths when step 5 moves the items.
 
 Full suite (`bash tests/all.sh`) passes; `drift-check.test.sh` 168 passed, 0 failed.
+
+### Review
+
+`/code-review 73dc95b` (Standards and Spec sub-agents in parallel). Fixed in the follow-up commit:
+
+- README step 5 said the step is offered "until you answer"; it is offered until the user finishes or declines it (an unfinished accept stays `pending` or `drafted`). It also said a ticket is always filed; it is filed only when there are follow-ups.
+- README `/whats-next` row read as true for a repo with no recorded list (`conform_retire=none`, where row 6 doesn't fire); it now says the retire step is offered or under way.
+- The `Source:` paragraph stacked "never … the one exception … only"; reworded as one clause.
+- `templates.test.sh` row regex capped at 29, the same silent ceiling that hid row 21; it now matches any row number.
+
+Left as is: "retire" for docs alongside the `retired` Requirement status (the glossary and Spec use it for docs too); the removed-line filter dropping a content line starting `-- a/` (no such line in Markdown fixtures); the README table's row order, which lists common answers, not the table order; the literal 21 in the test, now cross-checked against the README.

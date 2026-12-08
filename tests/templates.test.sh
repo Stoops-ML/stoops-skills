@@ -111,7 +111,7 @@ grep -q -F '`<path> @ <sha>`' "$draft" && ok "draft-area.md pins a doc Source as
 wn="$ROOT/skills/whats-next/SKILL.md"
 grep -q -F 'references/matt-setup.md' "$wn" && ok "whats-next points at the shared setup check" || fail "whats-next must point at references/matt-setup.md"
 grep -q -F 'skills/whats-next/facts.sh' "$wn" && [ -f "$ROOT/skills/whats-next/facts.sh" ] && ok "whats-next points at an existing facts.sh" || fail "whats-next must point at skills/whats-next/facts.sh, which must exist"
-rows="$(grep -c -E '^\| ([1-9]|1[0-9]|2[0-9]) \|' "$wn")"
+rows="$(grep -c -E '^\| [1-9][0-9]* \|' "$wn")"
 [ "$rows" = 21 ] && ok "whats-next table has rows 1 to 21" || fail "whats-next table has $rows numbered rows, want 21"
 readme_rules="$(lines "$ROOT/README.md" | grep -o -E 'walks [0-9]+ rules' | grep -o -E '[0-9]+')"
 [ "$readme_rules" = "$rows" ] && ok "README gives the whats-next rule count ($rows)" || fail "README says $readme_rules whats-next rules, the table has $rows"
