@@ -37,7 +37,7 @@ First match wins.
 | 5 | `conformed=no` | `/conform` |
 | 6 | `conform_partial=no` and `conform_retire` is `pending` or `drafted` | `/conform` (retire the legacy requirements docs) |
 | 7 | Implementation just finished, or there is a range in flight, and no review in this session covered it as it is now | `/mattpocock-skills:code-review <base>`, with the range's base (not the plain `/code-review`, which reads a bare `<base>` as one commit) |
-| 8 | There is a range in flight and a review in this session covered it as it is now | On a branch: `/pr` if `remote=yes`, else merge to main. On `main`: push `main`, then `/pr` |
+| 8 | There is a range in flight and a review in this session covered it as it is now | On a branch: if the range's ticket isn't resolved yet, first commit its `Status: resolved` on the branch, then `/pr` if `remote=yes`, else merge to main. On `main`: push `main`, then `/pr` |
 | 9 | A build just finished in this session | `/retro` |
 | 10 | `/retro` just ran in this session | `/clear` |
 | 11 | `tbd_implemented` isn't `none` | fill in the `TBD` pass criterion in that file |
@@ -61,7 +61,7 @@ Notes:
   - On `main`, with `unpushed` above 0: `<upstream>..main`, base the `upstream` (such as `origin/main`). These are commits merged into local `main` but not pushed, often merged before review.
   - Otherwise there is none.
 
-  "Covered it as it is now": a review in this session had that range, and no commit has landed on the branch since. A review of another range doesn't count, and a commit added after the review (a review fix, say) makes the range unreviewed again.
+  "Covered it as it is now": a review in this session had that range, and no commit has landed on the branch since. A review of another range doesn't count, and a commit added after the review (a review fix, say) makes the range unreviewed again. A commit that only changes `Status:` lines in ticket or spec files (the resolve commit) doesn't.
 - **Row 15.** The first frontier ticket is the first entry of `frontier` (space-separated): `ready-for-agent` or with no triage role, unblocked, unclaimed, first by number within a feature. Issues still at `needs-triage`, `needs-info` or `ready-for-human` are not frontier; triaged `/conform` issues are. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
 - **Row 19 vs row 20.** A foggy effort is too big for one session; a scoped idea fits in one.
 

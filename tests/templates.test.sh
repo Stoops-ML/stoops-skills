@@ -28,6 +28,12 @@ for w in 'docs/stories/<slug>.md' 'exactly as written' 'Spec: <path>' 'never edi
   echo "$rule2" | grep -q -F "$w" && ok "Stories-copy rule mentions '$w'" || fail "Stories-copy rule must mention '$w'"
 done
 lines "$section" | grep -E '^4\. ' | grep -q -F 'the stories file for work from a Spec, the ticket otherwise' && ok "rule 4 appends the stories file or the ticket as source" || fail "rule 4 must name the stories file or ticket as the source"
+# Rule 7: the resolve commit goes on the ticket's branch before it leaves it, and the
+# issue tracker's wayfinding Resolve bullet is not the procedure for every ticket.
+rule7="$(lines "$section" | grep -E '^7\. ')"
+for w in "on the ticket's branch" 'before the branch is merged or its PR is opened' '**Resolve**' '/wayfinder'; do
+  echo "$rule7" | grep -q -F -- "$w" && ok "resolve rule mentions '$w'" || fail "resolve rule must mention '$w'"
+done
 
 readme="$T/requirements-readme.md"
 lines "$readme" | grep -q -E '^<!-- stoops-skills:format v[0-9]+ -->$' && ok "README has a versioned format marker" || fail "README format marker"
@@ -119,6 +125,9 @@ rows="$(grep -c -E '^\| [1-9][0-9]* \|' "$wn")"
 plain_review="$(cd "$ROOT" && git grep -n -E '`/code-review [^`]+`' -- CLAUDE.md README.md skills templates docs/agents references | grep -v -E '`/code-review [^`]*\.\.[^`]*`' || true)"
 [ -z "$plain_review" ] && ok "no file recommends the plain /code-review with an argument" || fail "plain /code-review with an argument (use /mattpocock-skills:code-review): $plain_review"
 lines "$wn" | grep -E '^\| 7 \|' | grep -q -F '`/mattpocock-skills:code-review <base>`' && ok "whats-next row 7 names /mattpocock-skills:code-review" || fail "whats-next row 7 must recommend \`/mattpocock-skills:code-review <base>\`"
+row8="$(lines "$wn" | grep -E '^\| 8 \|')"
+echo "$row8" | grep -q -E 'Status: resolved`[^|]*, then `/pr` if `remote=yes`, else merge to main' && ok "whats-next row 8 resolves the ticket before /pr or merge" || fail "whats-next row 8 must resolve the ticket on the branch before /pr or merge"
+lines "$wn" | grep -F 'Covered it as it is now' | grep -q -F 'only changes `Status:` lines' && ok "whats-next: a resolve-only commit doesn't undo a review" || fail "whats-next must say a commit that only changes Status: lines keeps the review"
 lines "$wn" | grep -F 'range each' | grep -q -F 'a built-in `/code-review` of one commit does not count' && ok "whats-next does not count a one-commit built-in review" || fail "whats-next's review fact must say a built-in /code-review of one commit does not count"
 readme_rules="$(lines "$ROOT/README.md" | grep -o -E 'walks [0-9]+ rules' | grep -o -E '[0-9]+')"
 [ "$readme_rules" = "$rows" ] && ok "README gives the whats-next rule count ($rows)" || fail "README says $readme_rules whats-next rules, the table has $rows"
