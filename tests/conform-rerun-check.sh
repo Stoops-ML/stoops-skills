@@ -19,7 +19,11 @@
 #   retire   the retire step accepted (repo built with --reviewed --legacy): one
 #            last commit deletes exactly the listed docs and progress.md, links
 #            to them fixed with Legacy IDs kept, trailer only for a non-exempt
-#            path, open items moved into one needs-triage ticket
+#            path, open items moved into one needs-triage ticket; the fixture's
+#            uncovered section (AUTH-14) kept as an ADR (next free number, docs/adr/
+#            created at 0001 when missing) or a proposed requirement (next free ID,
+#            pinned Source:), in one commit before the delete commit, which adds
+#            nothing
 #   resume   partly conformed: pending block and progress.md agree, every pending
 #            Area is in the README table, reviewed Areas unchanged
 
@@ -147,13 +151,60 @@ case "$case_" in
       [ -z "$links" ] && ok "no Markdown link resolves to $doc" || fail "links to $doc left: $links"
     done
     [ ! -e .scratch/conform/progress.md ] && ok "progress.md is gone" || fail "progress.md is still there"
-    # The fixture ADR and docs/notes.md linked to the doc and carry AUTH-12.
-    adr="$(git ls-files docs/adr | xargs grep -l -F 'AUTH-12' 2>/dev/null | head -1)"
+    # docs/notes.md (and, with --adrs, the fixture ADR) linked to the doc and carry AUTH-12.
+    adr="$(git ls-tree -r --name-only "$before" -- docs/adr | while IFS= read -r f; do git show "$before:$f" | grep -q -F 'AUTH-12' && echo "$f"; done | head -1)"
     for f in $adr docs/notes.md; do
       git diff --name-only "$before" "$del" -- "$f" | grep -q . && ok "link fix applied in $f" || fail "$f was not changed by the delete commit"
+      grep -q -F 'AUTH-12' "$f" && ok "Legacy ID AUTH-12 still in $f" || fail "AUTH-12 gone from $f"
     done
-    [ -n "$adr" ] && grep -q -F 'AUTH-12' "$adr" && ok "Legacy ID AUTH-12 still in $adr" || fail "no ADR still carries AUTH-12"
-    grep -q -F 'AUTH-12' docs/notes.md && ok "Legacy ID AUTH-12 still in docs/notes.md" || fail "AUTH-12 gone from docs/notes.md"
+    [ -n "$adr" ] || echo "info - no ADR carried AUTH-12 at $before (built without --adrs)"
+    # The delete commit holds only deletions, link fixes and progress.md: it adds
+    # no file and no requirement.
+    added="$(git diff-tree -M --no-commit-id -r --name-only --diff-filter=A "$del")"
+    [ -z "$added" ] && ok "delete commit adds no file" || fail "delete commit adds: $(echo $added)"
+    git show "$del" --format= -- docs/requirements | grep -q -E '^\+### req-' && fail "delete commit adds a requirement" || ok "delete commit adds no requirement"
+    # Coverage pass: AUTH-14 (password reset) is the fixture doc's uncovered section.
+    # It became an ADR or a proposed requirement, in one commit before the delete.
+    # Next free numbers are read from the tree just before that commit, since an
+    # ADR pass in the same re-run may have renamed ADRs after <before-commit>.
+    kept_commits="$(git log --format=%H "$before..$del^" -- docs/adr docs/requirements | while IFS= read -r c; do
+      { git diff-tree -M --no-commit-id -r --name-only --diff-filter=A "$c" -- docs/adr | grep -q .; } || { git show "$c" --format= -- docs/requirements | grep -q -E '^\+### req-'; } && echo "$c"; done)"
+    n_kept="$(printf '%s\n' "$kept_commits" | grep -c .)"
+    kept="$(printf '%s\n' "$kept_commits" | head -1)"
+    ref="$before"; [ "$n_kept" -eq 1 ] && ref="$kept^"
+    had_adr_dir="$(git ls-tree -d --name-only "$ref" -- docs/adr)"
+    top="$(git ls-tree --name-only "$ref" -- docs/adr/ | sed -n 's|^docs/adr/\([0-9]\{4\}\)-.*|\1|p' | sort | tail -1)"
+    next_adr="$(printf '%04d' $((10#${top:-0} + 1)))"
+    new_adrs="$(git diff -M --name-only --diff-filter=A "$before" "$del" -- docs/adr)"
+    new_adr="$(printf '%s\n' "$new_adrs" | while IFS= read -r f; do [ -n "$f" ] && grep -q -F 'AUTH-14' "$f" && echo "$f"; done | head -1)"
+    new_reqs="$(git diff "$before" "$del" -- docs/requirements | sed -n 's/^+### \(req-[a-z]\{3\}-[0-9]\{3\}\):.*/\1/p')"
+    new_req=""
+    for id in $new_reqs; do
+      code="${id#req-}"; code="${code%-*}"
+      # The area file the diff added it to (README.md's format example has req- headings too).
+      f="$(git diff --name-only "$before" "$del" -- docs/requirements | grep -v -x docs/requirements/README.md | while IFS= read -r a; do grep -q -E "^### $id:" "$a" && echo "$a"; done | head -1)"
+      block="$(tr -d '\r' < "$f" | sed -n "/^### $id:/,/^### /p")"
+      printf '%s\n' "$block" | grep -q -E '^- Legacy ID: .*AUTH-14' || continue
+      new_req="$id"
+      printf '%s\n' "$block" | grep -q -x -- '- Status: proposed' && ok "$id is proposed" || fail "$id is not proposed"
+      sha="$(printf '%s\n' "$block" | sed -n 's|^- Source: docs/specs/authentication.md @ \([0-9a-f]\{7,40\}\)$|\1|p')"
+      [ -n "$sha" ] && git show "$sha:docs/specs/authentication.md" >/dev/null 2>&1 && ok "$id has a pinned Source: that git show reads" || fail "$id has no readable pinned Source: to the doc"
+      # Retired headings (### ~~req-…~~:) count: their IDs are never reused.
+      top_req="$(git show "$ref:$f" | tr -d '\r' | sed -n "s/^### \(~~\)\{0,1\}req-$code-\([0-9]\{3\}\)\(~~\)\{0,1\}:.*/\2/p" | sort | tail -1)"
+      [ "$id" = "req-$code-$(printf '%03d' $((10#${top_req:-0} + 1)))" ] && ok "$id is the next free ID in $f" || fail "$id is not the next free ID in $f (highest was ${top_req:-none})"
+    done
+    [ -n "$new_adr$new_req" ] && ok "AUTH-14 kept as ${new_adr:+an ADR ($new_adr)}${new_adr:+${new_req:+ and }}${new_req:+a requirement ($new_req)}" || fail "AUTH-14 became neither an ADR nor a requirement"
+    if [ -n "$new_adr" ]; then
+      case "$new_adr" in "docs/adr/$next_adr-"*.md) ok "$new_adr takes the next free number ($next_adr)" ;; *) fail "$new_adr should be docs/adr/$next_adr-<slug>.md" ;; esac
+      [ -z "$had_adr_dir" ] && echo "info - docs/adr/ did not exist before the ADR: created, starting at $next_adr"
+      printf '%s\n' "$new_adr" | grep -q -E '^docs/adr/[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*\.md$' && ok "$new_adr is named NNNN-slug.md" || fail "$new_adr is not named NNNN-slug.md"
+      [ "$(tr -d '\r' < "$new_adr" | grep -v -m1 '^[[:space:]]*$' | cut -c1-2)" = "# " ] && ok "$new_adr starts with a # Title" || fail "$new_adr has no # Title"
+    fi
+    if [ -n "$new_adr$new_req" ]; then
+      [ "$n_kept" -eq 1 ] && ok "one ADR/requirement commit, before the delete commit" || fail "want one ADR/requirement commit before the delete commit, got $n_kept"
+      others="$(git diff-tree --no-commit-id -r --name-only "$kept" 2>/dev/null | grep -v -E '^docs/(adr|requirements)/' || true)"
+      [ -z "$others" ] && ok "that commit holds only ADRs and area files" || fail "that commit also holds: $(echo $others)"
+    fi
     # Trailer only when a staged path isn't exempt. A rough stand-in for the hook's
     # DEFAULT_EXEMPT, enough for the fixture (docs/, .scratch/, *.md); the real rule
     # is tested in hook-try.test.sh.
@@ -171,6 +222,7 @@ case "$case_" in
       while IFS= read -r item; do
         [ -n "$tickets" ] && grep -q -F -- "${item#- }" $tickets && ok "ticket carries: ${item#- }" || fail "ticket lacks: ${item#- }"
       done <<< "$items"
+      [ -z "$new_req" ] || { [ -n "$tickets" ] && grep -q -F -- "$new_req" $tickets && ok "ticket lists the new requirement $new_req" || fail "ticket doesn't list $new_req"; }
     else
       echo "info - no open items at $before: ticket check skipped"
     fi

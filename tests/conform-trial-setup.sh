@@ -10,7 +10,8 @@
 # no-source path.
 # Add --adrs (after the first option, or alone) to include docs/adr/ for the ADR pass.
 # Add --legacy (likewise; not with --empty) to include a legacy requirements doc,
-# docs/specs/authentication.md, linked from an ADR and from docs/notes.md. With
+# docs/specs/authentication.md, linked from docs/notes.md (and from an ADR with
+# --adrs; without it there is no docs/adr/). With
 # --installed it also commits aut's area file with a bare Source: to that doc,
 # for the upgrade's pin rule.
 #   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --empty] [--adrs] [--legacy]
@@ -82,10 +83,11 @@ esac
 
 # --legacy adds a legacy requirements doc with AUTH Legacy IDs. AUTH-12 and AUTH-13
 # have code (login, audit); AUTH-14 (password reset) is the section no code covers.
-# An ADR links to it (0001-use-postgres.md with --adrs, else a new 0001), and so
-# does docs/notes.md.
+# With --adrs an ADR (0001-use-postgres.md) links to it; docs/notes.md always does.
+# Without --adrs there is no docs/adr/, so the retire step's coverage pass must
+# create it for an ADR answer.
 case " $* " in *" --legacy "*)
-  mkdir -p docs/specs docs/adr
+  mkdir -p docs/specs
   cat > docs/specs/authentication.md <<'MD'
 # Authentication requirements
 
@@ -103,8 +105,6 @@ A locked-out user can reset their password from a link sent by email.
 MD
   if [ -f docs/adr/0001-use-postgres.md ]; then
     printf '\nThe account rules (AUTH-12) are in [the authentication spec](../specs/authentication.md).\n' >> docs/adr/0001-use-postgres.md
-  else
-    printf '# Lock accounts instead of throttling\n\nRepeated failed sign-ins lock the account (AUTH-12); see [the authentication spec](../specs/authentication.md).\n' > docs/adr/0001-lock-accounts.md
   fi
   printf '\nSign-in rules: [authentication spec](specs/authentication.md).\n' >> docs/notes.md ;;
 esac
