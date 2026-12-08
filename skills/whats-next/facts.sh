@@ -20,6 +20,10 @@
 #   branch               <name>
 #   ahead                <n>                             commits on this branch that main lacks
 #   remote               yes|no
+#   upstream             <ref> | none                    the upstream main (or master) tracks; none when
+#                                                        it tracks nothing or the tracked ref is gone
+#   unpushed             <n> | none                      commits on main its upstream lacks (merged
+#                                                        locally, not pushed); none when upstream is none
 #   specs_without_tickets <features> | none              spec.md present, no tickets
 #   frontier             <ticket files, first by number> | none   (tickets of a Spec or loose ticket set,
 #                                                        triaged /conform issues included; only Status
@@ -82,6 +86,11 @@ ahead=0
 if git rev-parse -q --verify "$base" >/dev/null 2>&1; then ahead="$(git rev-list --count "$base"..HEAD 2>/dev/null || echo 0)"; fi
 echo "ahead=$ahead"
 if [ -n "$(git remote 2>/dev/null)" ]; then echo "remote=yes"; else echo "remote=no"; fi
+upstream="$(git rev-parse -q --abbrev-ref --symbolic-full-name "$base@{upstream}" 2>/dev/null)" || upstream=""
+unpushed=none
+if [ -n "$upstream" ]; then unpushed="$(git rev-list --count "$upstream..$base" 2>/dev/null)" || { upstream=""; unpushed=none; }; fi
+echo "upstream=$(list_or_none "$upstream")"
+echo "unpushed=$unpushed"
 
 # --- specs, maps, frontier ---
 nospectickets=""; frontier=""; mapsclear=""; mapsfrontier=""

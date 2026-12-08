@@ -90,6 +90,21 @@ new_repo branch --setup;                            expect "ahead: on main" ahea
 expect "remote: none" remote no
 git checkout -q -b feat; echo y > a; commit;        expect "ahead: one commit" ahead 1
 git remote add origin /nowhere;                     expect "remote: present" remote yes
+expect "unpushed: remote but main tracks nothing" unpushed none
+expect "upstream: remote but main tracks nothing" upstream none
+
+new_repo nopush --setup;                            expect "unpushed: no remote" unpushed none
+expect "upstream: no remote" upstream none
+git init -q --bare "$tmp/nopush-origin.git"; git remote add origin "$tmp/nopush-origin.git"
+git push -q -u origin main 2>/dev/null;             expect "unpushed: main level with upstream" unpushed 0
+expect "upstream: main tracks origin" upstream 'origin/main'
+git checkout -q -b feat; echo y > a; commit; git checkout -q main
+git -c user.name=t -c user.email=t@e merge -q --no-ff -m merge feat
+expect "unpushed: branch merged into local main, not pushed" unpushed 2
+expect "ahead: zero on main after the merge" ahead 0
+git checkout -q -b other;                           expect "unpushed: counts main from another branch" unpushed 2
+git update-ref -d refs/remotes/origin/main;         expect "unpushed: tracked ref gone" unpushed none
+expect "upstream: tracked ref gone" upstream none
 
 new_repo spec --setup; mkdir -p .scratch/f; echo '# Spec' > .scratch/f/spec.md
 expect "spec without tickets" specs_without_tickets 'f'

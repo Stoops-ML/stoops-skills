@@ -191,6 +191,7 @@ Along the way:
 | Every Area is reviewed, and retiring the legacy requirements docs is offered or under way | `/conform` |
 | You're describing something broken | `/diagnosing-bugs` |
 | A branch is ahead of `main` and hasn't been reviewed | `/code-review main` |
+| Local `main` has unpushed commits (a branch merged before review) | `/code-review origin/main` (its upstream) |
 | It's been reviewed | `/pr`, or merge to main when there's no remote |
 | A build just finished | `/retro`, then `/clear` |
 | A grilling just finished | `/to-spec` |
@@ -200,7 +201,7 @@ Along the way:
 | A scoped idea | `/grill-with-docs` |
 | Nothing in flight | `/ask-matt` |
 
-It forgets the conversation after `/clear`. The repo's state survives, but facts like "I just reviewed this branch" don't, so a branch ahead of `main` gets `/code-review` again.
+It forgets the conversation after `/clear`. The repo's state survives, but facts like "I just reviewed this branch" don't, so a branch ahead of `main`, or a `main` ahead of its upstream, gets `/code-review` again.
 
 ## The ticket board
 
