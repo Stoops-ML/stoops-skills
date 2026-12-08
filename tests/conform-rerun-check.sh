@@ -166,7 +166,9 @@ case "$case_" in
     [ -n "$changed" ] && ok "delete commit changes: $(echo $changed)" || fail "delete commit changes no file (no link fix)"
     while IFS= read -r m; do
       [ -n "$m" ] || continue
-      removed="$(git show "$del" --format= -- "$m" | grep -E '^-[^-]' || true)"
+      # Removed lines, keeping a removed Markdown list item ("-- …"); only the
+      # "--- a/<path>" header is dropped.
+      removed="$(git show "$del" --format= -- "$m" | grep -E '^-' | grep -v -E '^--- (a/|/dev/null)' || true)"
       hit=""; for doc in $docs; do printf '%s\n' "$removed" | grep -q -F "$(basename "$doc")" && hit=1; done
       [ -n "$hit" ] && ok "$m: the delete commit replaces a line naming a listed doc" || fail "$m: changed by the delete commit, but no line naming a listed doc removed"
     done <<< "$changed"
@@ -230,7 +232,9 @@ case "$case_" in
     # One needs-triage ticket carries the open items and the new requirement.
     items="$(section_of 'Open items' "$was_progress" | grep '^- ' | grep -v -x -E -e '- (none yet|moved to .*)' || true)"
     if [ -n "$items$new_req" ]; then
-      tickets="$(git diff --name-only --diff-filter=A "$before" HEAD -- .scratch | xargs -r grep -l -x 'Status: needs-triage' 2>/dev/null)"
+      # --no-renames: the ticket copies progress.md's open items, so rename
+      # detection can pair it with the deleted progress.md and hide the add.
+      tickets="$(git diff --no-renames --name-only --diff-filter=A "$before" HEAD -- .scratch | xargs -r grep -l -x 'Status: needs-triage' 2>/dev/null)"
       [ "$(printf '%s\n' "$tickets" | grep -c .)" -eq 1 ] && ok "one needs-triage ticket added: $tickets" || fail "want one needs-triage ticket added, got '$(echo $tickets)'"
       while IFS= read -r item; do
         [ -n "$item" ] || continue

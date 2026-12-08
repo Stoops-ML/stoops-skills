@@ -117,7 +117,7 @@ A Spec opens with user stories: who wants a behaviour, and why. When `/to-spec` 
 
 A stories file is written once and never maintained. It has no IDs and no status, and it is not a requirement: the Requirements stay the only record of what the system does, and a story never overrides one. A requirement written from a Spec names the stories file as its `Source:`, as in the example above. A bug fix with no Spec names its ticket instead.
 
-A repo that doesn't keep `.scratch/` loses nothing: the trace goes through the stories file, so `Source:` never points at a file that isn't kept. Only the stories file's `Spec:` line may dangle. Existing `Source:` entries are left as written; the convention applies to Specs written from now on.
+A repo that doesn't keep `.scratch/` loses nothing: the trace goes through the stories file, so `Source:` never points at a file that isn't kept. The one exception is a legacy requirements doc, which `/conform` may delete once every Area is reviewed: a `Source:` drawn from one is pinned as `<path> @ <sha>`, so `git show <sha>:<path>` still reads it after the delete. Only the stories file's `Spec:` line may dangle. Existing `Source:` entries are left as written; the convention applies to Specs written from now on.
 
 ### Status lifecycle
 
@@ -165,9 +165,10 @@ The `## Requirements` section of `CODING_STANDARDS.md` tells `/code-review` to:
 ## Conforming an existing repo
 
 1. **Run `/setup-matt-pocock-skills`.** You start it; Claude can't. `/conform` stops with that instruction if Matt's setup hasn't run.
-2. **Run `/conform` and approve the Areas.** It proposes Areas, `.drift-ignore` patterns and Legacy ID patterns, and you edit them until you approve. It then installs the conventions in one commit, which switches the drift check on. Until you review an Area, the drift check ignores its files.
+2. **Run `/conform` and approve the Areas.** It proposes Areas, `.drift-ignore` patterns, Legacy ID patterns and the repo's legacy requirements docs (older docs, such as those under `docs/specs/`, that the Requirements will replace), and you edit them until you approve. It then installs the conventions in one commit, which switches the drift check on. Until you review an Area, the drift check ignores its files.
 3. **Review each Area.** `/conform` drafts that Area's requirements from the code, shows them with the conflicts, stale docs and suspected bugs it found, and commits them once you approve. One Area per commit; you can stop and carry on in a later session.
 4. **Re-run `/conform`** to resume the next pending Area, or to upgrade the installed conventions when the plugin's format version has moved on. If nothing has changed it says so and does nothing.
+5. **Retire the legacy requirements docs.** Once every Area is reviewed, `/conform` offers this step: right after the last Area's commit, and again on each later re-run until you answer. It lists each doc's sections that no requirement covers, asks you per section for an ADR, a *proposed* requirement or discard, and commits what you keep. It files one `needs-triage` ticket for the follow-ups (the new requirements, content that fits no Area, the remaining open items), then shows the files it would delete and waits for an explicit yes; nothing is deleted without it. The delete commit removes the docs and `.scratch/conform/progress.md` and fixes links to the docs; Legacy IDs such as `AUTH-12` stay as written. You can decline: the docs are kept, `/conform` stops offering, and you can still ask for the step later.
 
 A repo with no source (nothing tracked outside the drift check's exempt patterns) has nothing to propose: `/conform` skips steps 2 and 3 and just installs the conventions in one commit, with an empty Area table. `/to-spec` proposes the first Area when your first idea reaches it.
 
@@ -177,15 +178,17 @@ Along the way:
 - **Conflicts become issues.** Suspected bugs are filed as `needs-triage` issues, and each Area's untested requirements go into one verification-gaps issue.
 - **Existing tests keep their names.** `/conform` never renames a test or adds an ID to one; it records the test's name as it is.
 - **Old IDs become Legacy IDs.** Tokens such as `AUTH-12` that you confirm as requirement IDs are carried on the matching requirement as `Legacy ID`.
+- **Doc sources are pinned to a commit.** A requirement drawn from a doc names it as `Source: <path> @ <sha>`, the commit the doc was read at, so its origin stays readable after the doc is deleted. Upgrading a repo conformed at an older format pins its existing bare doc paths the same way.
 
 ## Not sure what's next?
 
-`/whats-next` reads the repo and the conversation, and recommends exactly one next step, naming whether you or Claude starts it. It changes nothing. Some common answers (it walks 20 rules top to bottom and the first match wins; if the repo and the conversation disagree it warns first):
+`/whats-next` reads the repo and the conversation, and recommends exactly one next step, naming whether you or Claude starts it. It changes nothing. Some common answers (it walks 21 rules top to bottom and the first match wins; if the repo and the conversation disagree it warns first):
 
 | When | It recommends |
 |---|---|
 | Matt's setup hasn't run | `/setup-matt-pocock-skills` |
 | The repo isn't conformed | `/conform` |
+| Every Area is reviewed, but the legacy requirements docs aren't retired or kept | `/conform` |
 | You're describing something broken | `/diagnosing-bugs` |
 | A branch is ahead of `main` and hasn't been reviewed | `/code-review main` |
 | It's been reviewed | `/pr`, or merge to main when there's no remote |
