@@ -27,14 +27,28 @@ Stale docs that are not legacy requirements docs are never deleted. They only tr
 
 ## Acceptance criteria
 
-- [ ] The `conform` skill offers the retire step after the last Area's commit and on re-runs, as above, and proposes a list when none is recorded.
-- [ ] A decline sets `State: kept`. The `kept` case of `conform-rerun-check.sh` checks that no commit was made and the state is `kept`.
-- [ ] On a yes, the delete commit removes exactly the listed docs, applies the link fixes and removes `progress.md`. The `retire` case of `conform-rerun-check.sh` checks:
+- [x] The `conform` skill offers the retire step after the last Area's commit and on re-runs, as above, and proposes a list when none is recorded.
+- [x] A decline sets `State: kept`. The `kept` case of `conform-rerun-check.sh` checks that no commit was made and the state is `kept`.
+- [x] On a yes, the delete commit removes exactly the listed docs, applies the link fixes and removes `progress.md`. The `retire` case of `conform-rerun-check.sh` checks:
   - the docs are gone;
   - the fixture ADR and doc no longer link to the deleted path;
   - Legacy ID tokens are still in the ADR;
   - `progress.md` is gone.
-- [ ] The open items ticket exists with `Status: needs-triage` when there were open items (checked by the `retire` case).
-- [ ] The delete waits for an explicit yes to the shown list. Manual.
-- [ ] Trailer rule: with `hook-try.sh`, a delete commit staging a non-exempt doc (such as a `.pdf` at the root) is denied without the trailer and allowed with it, and an all-exempt delete is allowed without it.
-- [ ] Trial: in a `--legacy` scratch repo with every Area reviewed, run the retire step. Decline once (the `kept` case passes), then ask again and accept (the `retire` case passes).
+- [x] The open items ticket exists with `Status: needs-triage` when there were open items (checked by the `retire` case).
+- [x] The delete waits for an explicit yes to the shown list. Manual.
+- [x] Trailer rule: with `hook-try.sh`, a delete commit staging a non-exempt doc (such as a `.pdf` at the root) is denied without the trailer and allowed with it, and an all-exempt delete is allowed without it.
+- [x] Trial: in a `--legacy` scratch repo with every Area reviewed, run the retire step. Decline once (the `kept` case passes), then ask again and accept (the `retire` case passes).
+
+## Trial notes
+
+Followed by hand from the repo root: the `conform` skill changed on this branch, so the installed plugin is older, and a nested `claude -p` run is refused in auto mode. Trial repo: `../stoops-trial-legacy-03`, built with `conform-trial-setup.sh ../stoops-trial-legacy-03 --reviewed --legacy`.
+
+- `--reviewed` is new in `conform-trial-setup.sh`: every Area reviewed at the plugin's current format (v5), `progress.md` committed with `## Legacy requirements docs` `State: pending` and two open items, aut's `Source:` pinned to the fixture doc. The fixture ADR (and the `--adrs` one) now carries `AUTH-12`, so "Legacy ID tokens are still in the ADR" has something to check.
+- Before the run (red): the `kept` case failed on the state, the `retire` case on the missing delete commit.
+- Re-run (step 7): fully conformed, equal v5, ADR pass found nothing, step 9 offered. Declined: `State: kept`, no commit. `conform-rerun-check.sh <repo> fc44634 kept`: 4/4 ok.
+- Asked again and accepted (`retire.md`). Links: the ADR and `docs/notes.md` (the README row and the pinned `Source:` share the file name but resolve elsewhere). Fixes: the ADR now points at req-aut-001 in the area file, `docs/notes.md` at the area file plus `` `docs/specs/authentication.md @ fc44634…` ``. Follow-ups ticket `02-conform-follow-ups.md` (`needs-triage`, both open items) committed on its own, then the delete commit after the yes. `hook-try.sh` said allow with no trailer (all exempt). `conform-rerun-check.sh <repo> fc44634 retire`: 18/18 ok.
+- Found by the trial: `git rm` refuses `progress.md` because its uncommitted changes (here `State: kept`, the `moved to` line) are expected; `retire.md` now says `git rm -f`.
+- Trailer rule: `tests/hook-try.test.sh` stages a root `spec.pdf` delete (denied without the trailer, allowed with it) and a `docs/specs/` delete alone (allowed without).
+- The "no recorded list" branch (proposal at retire time) is prose only: no fixture builds a v5 repo with every Area reviewed and no list. Manual.
+- `--reviewed`, `--reviewed --adrs --legacy`, `--installed --legacy` and `--legacy` all build.
+- Full suite (`tests/all.sh`): every suite passes; `drift-check.test.sh` 168 passed, 0 failed.

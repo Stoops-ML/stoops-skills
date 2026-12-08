@@ -24,12 +24,15 @@ Compare format versions. The repo's is in the `<!-- stoops-skills:format vN -->`
    - Coverage: every non-exempt tracked path is in exactly one Area or in the ignored list (see step 2 of `SKILL.md`; exempt paths are the `DEFAULT_EXEMPT` in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh`). Show any path matched by none or by two, and fix it. Paths that moved into a pending Area must leave the Area they came from, and paths of a reviewed Area are never given to another.
 4. **Commit** what changed (one commit, stage and commit in separate commands, no paths and no `-a`; every file is exempt, so no trailer). Message: `Refresh conform conventions` or `Re-plan pending conform Areas` as fits, with a body naming what changed. If nothing changed, skip the commit.
 5. **ADR pass.** Run step 8 (`${CLAUDE_PLUGIN_ROOT}/skills/conform/adr-pass.md`). It is its own commit, after the one above.
-6. **Continue** with step 6 for the next `pending` Area in the agreed order (or the `drafted` one a lost session left), or the Area the user names. The user may stop here and continue in a later session.
+6. **Retire offer.** Check step 9's "When to offer" in `SKILL.md`. It holds here only when every Area is already reviewed (a `.drift-ignore` block left behind); otherwise it comes after the last Area's commit.
+7. **Continue** with step 6 for the next `pending` Area in the agreed order (or the `drafted` one a lost session left), or the Area the user names. The user may stop here and continue in a later session.
 
 ## Fully conformed
 
 - **Equal format version**: change nothing in the conventions, make no commit for them, and say the repo's conventions are already at the plugin's version (`vN`). There is no coverage sweep, no Area review and no `CLAUDE.md` rewrite. Then run the ADR pass (step 8); on conformed ADRs it finds nothing and changes nothing.
 - **Repo version behind**: upgrade (below), then run the ADR pass in its own commit. This is how a repo conformed at v3 gets the ADR pass. Never ask about Areas.
+
+In both, check step 9's "When to offer" in `SKILL.md` last.
 
 ## Upgrade
 

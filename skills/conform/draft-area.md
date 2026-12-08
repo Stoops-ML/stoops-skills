@@ -68,4 +68,4 @@ Issues go in the tracker `docs/agents/issue-tracker.md` describes, with the role
 
 The commit comes after the issues are filed, so the area file can be corrected if filing shows a mistake.
 
-Then report: the Area, requirement counts by status, gap and bug issues filed, the cleanup list, and the next pending Area.
+Then report: the Area, requirement counts by status, gap and bug issues filed, the cleanup list, and the next pending Area. When none is left, check step 9's "When to offer" in `SKILL.md`.

@@ -104,6 +104,8 @@ grep -q -F 'docs/adr/' "$draft" && grep -q -F 'once per Area' "$draft" && ok "dr
 grep -q -F '## ADRs' "$skill" && ok "progress.md form has an ## ADRs section" || fail "SKILL.md progress form needs ## ADRs"
 legacy_form="$(lines "$skill" | sed -n '/^   ## Legacy requirements docs$/,/^   ## /p')"
 echo "$legacy_form" | grep -q -x '   State: pending' && echo "$legacy_form" | grep -q -E '^   - docs/' && ok "progress.md form has a ## Legacy requirements docs section, pending, with a doc path" || fail "SKILL.md progress form needs ## Legacy requirements docs with State: pending and a path"
+retire="$ROOT/skills/conform/retire.md"
+grep -q -E '^## 9. Retire legacy requirements docs' "$skill" && grep -q -F 'skills/conform/retire.md' "$skill" && [ -f "$retire" ] && ok "conform step 9 points at an existing retire.md" || fail "step 9 must point at skills/conform/retire.md, which must exist"
 grep -q -F '`<path> @ <sha>`' "$draft" && ok "draft-area.md pins a doc Source as <path> @ <sha>" || fail 'draft-area.md must write a doc Source as `<path> @ <sha>`'
 
 wn="$ROOT/skills/whats-next/SKILL.md"

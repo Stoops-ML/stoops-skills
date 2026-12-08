@@ -111,8 +111,14 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/draft-area.md` and follow it for the 
 
 ## 7. Re-runs
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/rerun.md` and follow it. It covers a partly conformed repo (refresh the conventions, report progress, adjust pending Areas, continue with step 6) and a fully conformed one (upgrade the conventions only when the format version is behind). Both end with the ADR pass (step 8).
+Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/rerun.md` and follow it. It covers a partly conformed repo (refresh the conventions, report progress, adjust pending Areas, continue with step 6) and a fully conformed one (upgrade the conventions only when the format version is behind). Both end with the ADR pass (step 8), then the retire offer (step 9).
 
 ## 8. ADR pass
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/adr-pass.md` and follow it: it fixes the filenames and titles of existing ADRs in `docs/adr/`, in its own commit after the install commit, and skips quietly when that directory doesn't exist. On a first run it comes right after the install commit, before step 6, so drafting can link requirements to the ADRs.
+
+## 9. Retire legacy requirements docs
+
+**When to offer.** Check this straight after the commit of an Area (step 6) and at the end of a re-run (step 7). Offer the step when every Area in `.scratch/conform/progress.md` is `reviewed` and its `## Legacy requirements docs` section says `State: pending` or `State: drafted`. When the state is `kept`, say nothing. When `progress.md` exists with every Area reviewed but has no such section (a repo conformed before v5, or one whose list was empty), say in one line that the user can ask for the retire step. Otherwise there is nothing to offer.
+
+The user may also ask for the step at any time once every Area is reviewed, whatever the state. When they accept or ask, read `${CLAUDE_PLUGIN_ROOT}/skills/conform/retire.md` and follow it; when they decline, follow its "Decline".
