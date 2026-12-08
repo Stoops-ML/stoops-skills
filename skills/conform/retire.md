@@ -2,10 +2,12 @@
 
 Step 9 of `/conform`, read from `SKILL.md` when the retire step is offered and accepted, or when the user asks for it. It keeps what the repo's legacy requirements docs say that no requirement covers (as ADRs or `proposed` requirements, in one commit), then deletes the docs (ADR 0002 in the plugin's `docs/adr/` says why), fixes links to them and removes `progress.md`, in a second commit. Terms (Legacy requirements doc, Legacy ID, Area, Requirement ID) are in the plugin's `GLOSSARY.md`. Stale docs that are not legacy requirements docs stay in the repo: they travel only in the follow-ups ticket (step 5).
 
-Stop first if the working tree has uncommitted changes to the docs on the list, to a tracked file that links to them, to an area file under `docs/requirements/` or under `docs/adr/`, so each commit holds only this step's changes. Two exceptions, each meaning a lost session stopped partway:
+Stop first if the working tree has uncommitted changes to the docs on the list, to a tracked file that links to them, to an area file under `docs/requirements/` or under `docs/adr/`, so each commit holds only this step's changes. A lost session leaves state this step picks up from:
 
-- ADRs and requirements named on `→` lines in `progress.md` (step 3): go to step 3's commit.
-- Deleted listed docs and the link fixes and pins of step 4: the session was inside step 7. Show them and ask for the yes of step 6 again before committing.
+- **Uncovered sections already listed** under the doc paths in `## Legacy requirements docs` (state `drafted`, or `kept` after a decline that followed them): skip step 2's "Sections" and "Record", show the list as recorded, answers and targets included, and carry on at "Answers".
+- **ADRs and requirements named on `→` lines** (step 3): these uncommitted files are expected. Carry on at step 3's "Write", which writes only the targets missing from disk, then commits.
+- **A `- moved to <ticket>` line** under `## Open items` (step 5): the ticket is filed. Commit it if it is uncommitted (step 5's item 3), and skip step 5.
+- **Deleted listed docs and the link fixes and pins of step 4**: the session was inside step 7. Show them and ask for the yes of step 6 again before committing.
 
 ## 1. The list
 
@@ -17,9 +19,9 @@ Keep only the listed paths that still exist in the working tree; report the othe
 
 ## 2. Coverage pass
 
-Find what the docs say that no requirement holds, and ask the user what to keep. When the section already says `State: drafted`, a lost session recorded the list: skip to "Answers" and show it as recorded, answers included.
+Find what the docs say that no requirement holds, and ask the user what to keep.
 
-**Sections.** Split each listed doc into its sections, by its headings (for a binary doc such as a `.docx` or `.pdf` that can't be read, ask the user for its sections). Leave out sections with nothing to keep: a title, a table of contents, an introduction that states no behaviour or reason. A section is covered when a requirement in an area file under `docs/requirements/` carries one of its Legacy IDs, or names this doc in its `Source:` and states the section's behaviour. The rest are its uncovered sections.
+**Sections.** Split each listed doc into its sections, by its headings (for a binary doc such as a `.docx` or `.pdf` that can't be read, ask the user for its sections). Leave out sections with nothing to keep: a title, a table of contents, an introduction that states no behaviour or reason. A section is covered when a requirement in an area file under `docs/requirements/` carries one of its Legacy IDs. A section with no Legacy ID is covered when a requirement whose `Source:` names this doc states its behaviour; show those matches (section → Requirement ID) so the user can move one back. The rest are its uncovered sections.
 
 **Record.** Show the uncovered sections per doc: the heading, one line on what it says, the Area whose scope it fits (or "no Area"), and a proposed answer:
 
@@ -40,20 +42,23 @@ State: drafted
 
 A doc with no uncovered section gets one line, `  - no uncovered sections`.
 
-**Answers.** The user answers each section: `requirement (<code>)`, `requirement (no Area)`, `ADR` or `discard`. Replace `unanswered` with each answer in `progress.md` as it is given. Go on to step 3 once no line says `unanswered`; until then, nothing is written or deleted.
+**Answers.** The user answers each section: `requirement (<code>)`, `requirement (no Area)`, `ADR` or `discard`. Replace `unanswered` with each answer in `progress.md` as it is given. Go on to step 3 once no line says `unanswered`, so every section has an answer before anything is written or deleted.
 
 ## 3. Keep: ADRs and requirements
 
 Skip this step when no answer is `ADR` or `requirement (<code>)`. A `requirement (no Area)` answer writes nothing here; step 5 lists it.
 
-Read each section from the committed doc. If the doc has uncommitted changes, ask the user to commit them first. The pin `<sha>` below is `git rev-parse HEAD` at that read.
+**Targets.** Before writing any file, give each such answer its target and append it to the answer line in `progress.md`, in the order of the recorded list: `— ADR → docs/adr/0001-password-reset.md`, `— requirement (aut) → req-aut-003`.
 
-- **ADR**: `docs/adr/NNNN-slug.md` in the format the ADR pass (step 8, `adr-pass.md`) enforces. `NNNN` is one above the highest four-digit prefix in `docs/adr/`; when `docs/adr/` doesn't exist, create it and start at `0001`. Several ADRs take consecutive numbers in the order of the list. The title is the section's heading without its Legacy IDs, and the slug is its kebab-case. The body is the section's text as written (Legacy ID tokens kept), then a line `Drawn from <path> @ <sha>, section "<heading>".`
-- **requirement (`<code>`)**: one requirement appended to that Area's area file, in the README's format, its ID one above the highest `nnn` among the file's headings (retired ones included). `Status: proposed`, `Verification: test: TBD`, and Rationale, Source and Legacy ID as in `draft-area.md`'s Draft rules, the Source being `<path> @ <sha>`.
+- **ADR**: numbered and named as step 2 of `adr-pass.md` numbers a numberless ADR, the next number going to each ADR in turn, with the section's heading (Legacy IDs dropped) as its title. When `docs/adr/` doesn't exist, the first number is `0001`.
+- **requirement (`<code>`)**: the next free Requirement ID in that Area's area file: one above the highest `nnn` among its headings, retired ones included.
 
-After writing each one, append its target to the answer line in `progress.md`: `— ADR → docs/adr/0001-password-reset.md`, `— requirement (aut) → req-aut-003`.
+**Write.** For each target not yet on disk (all of them, unless resuming), read the section from the committed doc and pin it as `draft-area.md`'s Source rule says:
 
-Commit the new ADRs and area files on their own, staging and committing as in step 5 of `SKILL.md`; leave `progress.md` unstaged. Every file is exempt (`docs/**`), so no trailer. Message: `Keep uncovered sections of legacy requirements docs`, with a body listing each ADR and Requirement ID and the doc section it came from. A resumed session whose `→` targets are already committed goes on to step 4.
+- **ADR**: create `docs/adr/` if it is missing. The file holds `# <title>`, the section's text below its heading as written (Legacy ID tokens kept), then a line `Drawn from <path> @ <sha>, section "<heading>".`
+- **requirement**: appended to the area file in the README's format: `Status: proposed`, `Verification: test: TBD`, and Rationale, Source and Legacy ID as in `draft-area.md`'s Draft rules.
+
+**Commit** the new ADRs and area files on their own, staging and committing as in step 5 of `SKILL.md`; leave `progress.md` unstaged. Every file is exempt (`docs/**`), so no trailer. Message: `Keep uncovered sections of legacy requirements docs`, with a body listing each ADR and Requirement ID and the doc section it came from. When every target is already committed, there is nothing to commit: go on to step 4.
 
 ## 4. Links
 
@@ -81,8 +86,8 @@ The ticket carries what must outlive `progress.md`:
 Skip the ticket when all three are empty (`## Open items` holding only `- none yet` or `- moved to …` lines counts as empty).
 
 1. File it in the tracker `docs/agents/issue-tracker.md` describes, with the role label from `docs/agents/triage-labels.md` for `needs-triage`. In the local-markdown tracker that is a new file under `.scratch/conform/issues/`, numbered after the highest one there, with a `Status: needs-triage` line, the title `Conform follow-ups`, and the three lists under their names.
-2. In `progress.md`, replace the moved open items with one line, `- moved to <ticket path or link>`, so a resumed session doesn't file them twice.
-3. Commit the ticket file on its own, staging and committing as in step 5 of `SKILL.md` (it is exempt, so no trailer); message `File conform follow-ups`. Skip the commit when git ignores the file, and say so. A resumed session that finds a `moved to` line naming an uncommitted ticket file commits it now.
+2. In `progress.md`, replace the moved open items under `## Open items` (or `- none yet`) with one line, `- moved to <ticket path or link>`. Write it even when no open item moved, so a resumed session doesn't file the ticket twice.
+3. Commit the ticket file on its own, staging and committing as in step 5 of `SKILL.md` (it is exempt, so no trailer); message `File conform follow-ups`. Skip the commit when git ignores the file, and say so.
 
 ## 6. Approval
 
@@ -102,4 +107,4 @@ Then report: the sections kept (ADRs and requirements) and discarded, the docs d
 
 ## Decline
 
-When the user declines the offer, set the section's line to `State: kept` in `progress.md`, keep the file, and make no commit.
+When the user declines the offer, set the section's line to `State: kept` in `progress.md`, keep the file and any uncovered sections recorded under the doc paths, and make no commit.

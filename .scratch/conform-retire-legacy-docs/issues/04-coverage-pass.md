@@ -1,6 +1,6 @@
 # 04: Sections no requirement covers are kept before the delete
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 03
 
 ## What to build
@@ -36,3 +36,36 @@ Followed by hand from the repo root: the `conform` skill changed on this branch,
 - Found by the trial: the link scan's `git grep` hit the new ADR's `Drawn from <path> @ <sha>` line; `retire.md` now leaves out every mention already pinned, not only `Source:` lines. The check found the README's format example (`req-aut-003`) before the area file, and counted the ADR pass's rename as an added ADR; both fixed (diff-limited lookup, `-M`, numbering read from the parent of the keep commit).
 - Not tried: a `requirement (no Area)` answer (listed under "Needs an Area" in the ticket) and a binary doc's sections. Prose only.
 - Full suite (`tests/all.sh`): every suite passes; `drift-check.test.sh` 168 passed, 0 failed.
+
+### After review
+
+The review (Standards and Spec sub-agents, base `a089d7e`) found these, and the follow-up commit fixes them:
+
+- **Resumable, step 3:** a session lost between writing a file and recording its `→` target left a file the guard stopped on. Step 3 now records every target first ("Targets"), then writes only the targets missing from disk ("Write"), then commits. All resume rules for the step now sit in the opening guard: recorded sections, `→` targets, the `moved to` line, and step 7's changes.
+- **Resumable, step 5:** the `moved to` line was the only marker against filing twice, and it was written only when open items moved. It is now always written.
+- **Decline after `drafted`:** the recorded sections stay under `State: kept`, and the guard resumes from them, so a later request doesn't re-ask sections or write a duplicate ADR.
+- **One place per rule:** step 3 points at `adr-pass.md` step 2 for numbering and slug, and at `draft-area.md` for the pin, instead of restating them. "The list" is now "the recorded list". Coverage by `Source:` alone (sections with no Legacy ID) is shown to the user as section → Requirement ID, so it can be checked. The prohibition at "Answers" is now a positive rule.
+- **ADR body:** the section text below its heading, so the title isn't repeated.
+- **Check:**
+  - every file the delete commit changes must have a line naming a listed doc removed;
+  - "link fix applied" now looks at the delete commit alone;
+  - the ticket check also runs when there are no open items but there is a new requirement;
+  - the add-ADR/add-requirement test is one function (`adds_adr_or_req`);
+  - the names are now `numbering_base`, `keep_commit` and `top_adr`.
+
+Left as is:
+
+- `Rationale: unknown (derived from code)` on a requirement drawn from a doc. It is the README's only "unknown" form; changing it is a template change outside this ticket.
+- The `--legacy` fixture without `--adrs` has no ADR link. This departs from the parent spec's "a link to it from an ADR and from a doc", but the `0001` criterion needs a repo with no `docs/adr/`. With `--adrs` the ADR link is still there.
+
+Re-checked on all three repos:
+
+- `retire` passes on `04a` and `04b`;
+- ticket 03's `../stoops-trial-legacy-03` still fails only on AUTH-14 (the red case);
+- a new `../stoops-trial-legacy-04c` (`--reviewed --legacy`, base `3500a2e`) passes `retire` with 25 ok.
+
+`04c` was the resume trial, followed by hand from the guard at each lost-session state:
+
+- target recorded, ADR not written: the ADR is written, then committed;
+- ADR written, not committed: the guard allows it, then it is committed;
+- `moved to` written, ticket not committed: the ticket is committed, not filed again.
