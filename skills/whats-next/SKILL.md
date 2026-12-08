@@ -35,27 +35,29 @@ First match wins.
 | 3 | The user is describing something broken | `/diagnosing-bugs` |
 | 4 | `claimed` isn't `none` and `dirty=yes` | `/implement <that ticket>` |
 | 5 | `conformed=no` | `/conform` |
-| 6 | Implementation just finished, or `ahead` is above 0, and `/code-review` hasn't run in this session | `/code-review <base>`, with `main` as the base |
-| 7 | `ahead` is above 0 and `/code-review` ran in this session | `/pr` if `remote=yes`, else merge to main |
-| 8 | A build just finished in this session | `/retro` |
-| 9 | `/retro` just ran in this session | `/clear` |
-| 10 | `tbd_implemented` isn't `none` | fill in the `TBD` pass criterion in that file |
-| 11 | An open question needs a runnable answer | `/prototype` |
-| 12 | A grilling just finished in this session, other than one run inside `/triage` (its agent brief is already the issue's contract) | `/to-spec` |
-| 13 | `specs_without_tickets` isn't `none` | `/to-tickets` |
-| 14 | `frontier` isn't `none` | `/clear`, then `/implement <first frontier ticket>` (or `/implement-spec`) |
-| 15 | `maps_clear` isn't `none` | `/to-spec` from that map |
-| 16 | `maps_frontier` isn't `none` | `/wayfinder <that map>` |
-| 17 | `needs_triage` isn't `none` | `/triage` |
-| 18 | The user floated a huge, foggy effort | `/wayfinder` (chart a map) |
-| 19 | The user floated a scoped idea | `/grill-with-docs` |
-| 20 | Nothing in flight | `/ask-matt` |
+| 6 | `conform_partial=no` and `conform_retire` is `pending` or `drafted` | `/conform` (retire the legacy requirements docs) |
+| 7 | Implementation just finished, or `ahead` is above 0, and `/code-review` hasn't run in this session | `/code-review <base>`, with `main` as the base |
+| 8 | `ahead` is above 0 and `/code-review` ran in this session | `/pr` if `remote=yes`, else merge to main |
+| 9 | A build just finished in this session | `/retro` |
+| 10 | `/retro` just ran in this session | `/clear` |
+| 11 | `tbd_implemented` isn't `none` | fill in the `TBD` pass criterion in that file |
+| 12 | An open question needs a runnable answer | `/prototype` |
+| 13 | A grilling just finished in this session, other than one run inside `/triage` (its agent brief is already the issue's contract) | `/to-spec` |
+| 14 | `specs_without_tickets` isn't `none` | `/to-tickets` |
+| 15 | `frontier` isn't `none` | `/clear`, then `/implement <first frontier ticket>` (or `/implement-spec`) |
+| 16 | `maps_clear` isn't `none` | `/to-spec` from that map |
+| 17 | `maps_frontier` isn't `none` | `/wayfinder <that map>` |
+| 18 | `needs_triage` isn't `none` | `/triage` |
+| 19 | The user floated a huge, foggy effort | `/wayfinder` (chart a map) |
+| 20 | The user floated a scoped idea | `/grill-with-docs` |
+| 21 | Nothing in flight | `/ask-matt` |
 
 Notes:
 
 - **Who starts it.** Claude can start a skill only if it appears in the session's skill list for the Skill tool; one with `disable-model-invocation` doesn't, so the user types it. `/clear` is always the user's. A merge is a command Claude can run once the user agrees.
-- **Row 14.** The first frontier ticket is the first entry of `frontier` (space-separated): `ready-for-agent` or with no triage role, unblocked, unclaimed, first by number within a feature. Issues still at `needs-triage`, `needs-info` or `ready-for-human` are not frontier; triaged `/conform` issues are. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
-- **Row 18 vs row 19.** A foggy effort is too big for one session; a scoped idea fits in one.
+- **Row 6.** The last step of conforming, retiring the legacy requirements docs, isn't done; the user types `/conform`, and its re-run offers the step. `kept` (the user declined) and `none` (no list, or the docs already retired) match nothing here.
+- **Row 15.** The first frontier ticket is the first entry of `frontier` (space-separated): `ready-for-agent` or with no triage role, unblocked, unclaimed, first by number within a feature. Issues still at `needs-triage`, `needs-info` or `ready-for-human` are not frontier; triaged `/conform` issues are. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
+- **Row 19 vs row 20.** A foggy effort is too big for one session; a scoped idea fits in one.
 
 ## 3. Warn on disagreement
 

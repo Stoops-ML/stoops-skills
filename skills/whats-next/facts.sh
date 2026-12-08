@@ -9,6 +9,10 @@
 #   conform_partial      yes|no                          progress.md has an Area not `reviewed`,
 #                                                        or .drift-ignore has pending-area lines
 #                                                        (same two tests as skills/conform/rerun.md)
+#   conform_retire       pending|drafted|kept|none       State: line of `## Legacy requirements docs`
+#                                                        in progress.md; none when the file or the
+#                                                        section is missing (the retire step removes
+#                                                        progress.md, so retired reads as none)
 #   claimed              <ticket files> | none           tickets with Status: claimed
 #   dirty                yes|no                          uncommitted changes outside the claimed tickets
 #   branch               <name>
@@ -44,6 +48,14 @@ partial=no
 if [ -f .scratch/conform/progress.md ] && tr -d '\r' < .scratch/conform/progress.md | grep -E '^[0-9]+\. ' | grep -vq ' — reviewed$'; then partial=yes; fi
 if [ -f docs/requirements/.drift-ignore ] && tr -d '\r' < docs/requirements/.drift-ignore | sed -n '/^# conform: pending areas/,$p' | grep -q '^# [a-z][a-z][a-z]:'; then partial=yes; fi
 echo "conform_partial=$partial"
+retire=none
+if [ -f .scratch/conform/progress.md ]; then
+  retire="$(tr -d '\r' < .scratch/conform/progress.md | awk '
+    /^## / { in_s = ($0 ~ /^## Legacy requirements docs[[:space:]]*$/); next }
+    in_s && /^State: / { sub(/^State: */, ""); sub(/[[:space:]]*$/, ""); print; exit }')"
+  case "$retire" in pending|drafted|kept) ;; *) retire=none ;; esac
+fi
+echo "conform_retire=$retire"
 
 # --- tickets ---
 claimed=""
