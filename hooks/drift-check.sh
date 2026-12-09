@@ -10,6 +10,9 @@
 # repo's own docs/requirements/.drift-ignore patterns) don't count as source.
 # A commit that stages an area file is denied when a requirement it adds, or
 # whose Statement it changes, has more than one "shall" (lib/req-check.sh).
+# A commit that stages an area file or a test file is denied when the index
+# has a broken trace that the base doesn't (lib/trace-check.sh); no trailer
+# overrides it.
 # Commits the hook can't fully see (-a, paths, staging in the same command, or
 # a message only an editor would supply) are denied with the fix.
 #
@@ -524,6 +527,71 @@ check_shalls() {
   deny "Drift check: a requirement this commit adds or rewrites has more than one \"shall\" ($list). Split it into requirements with one \"shall\" each; error or rejection behaviour is its own requirement."
 }
 
+TRACE_CHECK="$(dirname "${BASH_SOURCE[0]}")/../lib/trace-check.sh"
+
+# Checks out tree $1 into a new repo at $2 that borrows the checked repo's
+# objects, so lib/trace-check.sh can run there: it reads the working tree and
+# `git ls-files`. Blob bytes as stored (no autocrlf), on every OS. Runs in a
+# subshell without GIT_DIR and the like, which would point git at the checked
+# repo instead.
+checkout_tree() (
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
+  git init -q --template= "$2" &&
+    mkdir -p "$2/.git/objects/info" &&
+    printf '%s\n' "$objects" > "$2/.git/objects/info/alternates" &&
+    git -C "$2" read-tree "$1" &&
+    git -C "$2" -c core.autocrlf=false -c core.symlinks=false checkout-index -a -q
+)
+
+# Runs lib/trace-check.sh in the checkout at $1: findings to $1.out, stderr to
+# $1.err. Returns its exit code.
+run_trace_check() (
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
+  cd "$1" && bash "$TRACE_CHECK" > "$1.out" 2> "$1.err"
+)
+
+# Denies the commit when the index has a broken trace (lib/trace-check.sh)
+# that the base (HEAD, or HEAD's parent when amending) doesn't: old breakage
+# the commit doesn't add to doesn't block it. A trace check error on the
+# index denies; one on the base counts as no findings there: stricter, never
+# looser.
+check_traces() {
+  local objects index_tree base_tree status=0
+  objects="$(git -C "$repo_root" rev-parse --path-format=absolute --git-path objects)"
+  index_tree="$(git -C "$repo_root" write-tree)"
+  if [ "$amend" -eq 1 ]; then
+    base_tree="${diff_base[0]}"
+  elif ! base_tree="$(git -C "$repo_root" rev-parse -q --verify 'HEAD^{tree}')"; then
+    base_tree="$(git hash-object -t tree /dev/null)"
+  fi
+
+  checkout_tree "$index_tree" "$scratch/trace-index"
+  run_trace_check "$scratch/trace-index" || status=$?
+  [ "$status" -ne 0 ] || return 0
+  if [ "$status" -ne 1 ]; then
+    deny "Drift check can't run the trace check on the staged files ($(cat "$scratch/trace-index.err")). Fix the cause and stage it again."
+  fi
+
+  declare -A base_finding=()
+  local line list=""
+  status=0
+  if checkout_tree "$base_tree" "$scratch/trace-base" 2>/dev/null; then
+    run_trace_check "$scratch/trace-base" || status=$?
+    if [ "$status" -eq 1 ]; then
+      while IFS= read -r line; do
+        base_finding["$line"]=1
+      done < "$scratch/trace-base.out"
+    fi
+  fi
+  while IFS= read -r line; do
+    [ -n "$line" ] && [ -z "${base_finding["$line"]+set}" ] || continue
+    [ -z "$list" ] || list+="; "
+    list+="$line"
+  done < "$scratch/trace-index.out"
+  [ -n "$list" ] || return 0
+  deny "Drift check: this commit breaks a trace between docs/requirements/ and the tests ($list). Fix each one in this same commit: point the Verification at the test's current path and name, cite a live Requirement ID, or give an implemented requirement a test. No trailer overrides this."
+}
+
 # Sort the staged files into area files and source files.
 area_files=()
 sources=()
@@ -535,20 +603,48 @@ wait $!
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
-if [ "${#area_files[@]}" -gt 0 ]; then
-  check_shalls
-  exit 0
-fi
-[ "${#sources[@]}" -gt 0 ] || exit 0
-
-# Drop exempt files: ones that can't change behaviour. The test-file patterns
-# live in lib/test-patterns.gitignore, shared with the trace check; a missing
-# or unreadable file denies rather than dropping the exemption silently.
+# The test-file patterns live in lib/test-patterns.gitignore, shared with the
+# trace check; a missing or unreadable file denies rather than dropping the
+# exemption or the trace check silently.
 TEST_PATTERNS_FILE="$(dirname "${BASH_SOURCE[0]}")/../lib/test-patterns.gitignore"
 if ! test_patterns="$(cat -- "$TEST_PATTERNS_FILE" 2>/dev/null)" || [ -z "$test_patterns" ]; then
   deny "Drift check can't read its test-file patterns (lib/test-patterns.gitignore in the plugin). Reinstall the plugin."
 fi
 test_patterns="${test_patterns//$'\r'/}"   # a CRLF checkout must match the same files
+
+# git's own gitignore matcher, in an empty scratch repo so that the checked
+# repo's .gitignore files and exclude settings play no part.
+git init -q --template= "$scratch"   # no sample hooks to copy
+mkdir -p "$scratch/.git/info"
+
+# Prints, NUL-terminated, the paths given NUL-terminated on stdin that match
+# the gitignore patterns in $1.
+matching_paths() {
+  printf '%s\n' "$1" > "$scratch/.git/info/exclude"
+  local status=0
+  git -C "$scratch" -c core.excludesFile= -c core.ignoreCase=false \
+    check-ignore --no-index --stdin -z || status=$?
+  [ "$status" -le 1 ]   # 1 just means nothing matched
+}
+
+# Whether the commit stages a test file: added, changed, renamed or deleted
+# (renames as a delete plus an add, so both names count).
+stages_test_file() {
+  local path found=1
+  while IFS= read -r -d '' path; do
+    found=0
+  done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z --no-renames "${diff_base[@]+"${diff_base[@]}"}" -- |
+    matching_paths "$test_patterns")
+  wait $! || exit 1   # a diff failure must fail the hook, not read as "no test file"
+  return "$found"
+}
+
+if [ "${#area_files[@]}" -gt 0 ]; then check_shalls; fi
+if [ "${#area_files[@]}" -gt 0 ] || stages_test_file; then check_traces; fi
+if [ "${#area_files[@]}" -gt 0 ]; then exit 0; fi
+[ "${#sources[@]}" -gt 0 ] || exit 0
+
+# Drop exempt files: ones that can't change behaviour.
 DEFAULT_EXEMPT="# Tests
 $test_patterns"'
 # Lockfiles
@@ -570,19 +666,9 @@ go.sum
 /.claude/**
 LICENSE*'
 
-# git's own gitignore matcher, in an empty scratch repo so that the checked
-# repo's .gitignore files and exclude settings play no part.
-git init -q --template= "$scratch"   # no sample hooks to copy
-mkdir -p "$scratch/.git/info"
-
 # Prints, NUL-terminated, the sources that match the gitignore patterns in $1.
 matching_sources() {
-  printf '%s\n' "$1" > "$scratch/.git/info/exclude"
-  local status=0
-  printf '%s\0' "${sources[@]}" |
-    git -C "$scratch" -c core.excludesFile= -c core.ignoreCase=false \
-      check-ignore --no-index --stdin -z || status=$?
-  [ "$status" -le 1 ]   # 1 just means nothing matched
+  printf '%s\0' "${sources[@]}" | matching_paths "$1"
 }
 
 declare -A exempt=()

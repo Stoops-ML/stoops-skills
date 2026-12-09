@@ -873,7 +873,7 @@ if case_start "shall: editing only an attribute of a requirement whose Statement
   if ! git show HEAD:docs/requirements/auth.md | grep -q 'shall not mutate its inputs and shall have'; then
     fail "HEAD should hold the two-\"shall\" Statement"
   fi
-  area docs/requirements/auth.md "$ONE" "${TWO%approved}implemented"
+  area docs/requirements/auth.md "$ONE" "${TWO%approved}proposed"
   git add docs/requirements/auth.md
   if git diff --cached --quiet; then fail "the attribute edit should be staged"; fi
   run_hook Bash 'git commit -m "Parser done"'
@@ -981,6 +981,160 @@ if case_start "shall: a NUL byte can't cut a rewritten Statement short to match 
   if [ "$(git cat-file blob :docs/requirements/auth.md | tr -cd '\0' | wc -c)" -eq 0 ]; then fail "the staged file should hold a NUL byte"; fi
   run_hook Bash 'git commit -m "Reword parser requirement"'
   assert_deny "Drift check can't count \"shall\"s in the staged area files (req-check: docs/requirements/auth.md:7: contains a NUL byte). Fix the file and stage it again."
+  case_end
+fi
+
+# trace: a commit staging an area file or a test file may not add a broken
+# trace (lib/trace-check.sh), comparing the index with the base.
+deny_trace() {
+  echo "Drift check: this commit breaks a trace between docs/requirements/ and the tests ($1). Fix each one in this same commit: point the Verification at the test's current path and name, cite a live Requirement ID, or give an implemented requirement a test. No trailer overrides this."
+}
+
+# Commit a repo whose traces all resolve: an Areas table with aut (auth.md),
+# req-aut-001 implemented and tested by tests/auth.test.sh, req-aut-002
+# retired.
+trace_repo() {
+  mkdir -p docs/requirements tests
+  printf '# Requirements\n\n## Areas\n\n| Code | Area | File | Scope |\n|---|---|---|---|\n| aut | Authentication | auth.md | Sign-in. |\n' > docs/requirements/README.md
+  printf '# Area\n\nScope.\n\n## Requirements\n\n### req-aut-001: Lock\n\nThe system shall lock the account.\n\n- Status: implemented\n- Rationale: Users asked.\n- Verification: test: tests/auth.test.sh "req-aut-001 locks after 5 failures"\n\n### ~~req-aut-002~~: Old (retired)\n\nThe system shall not.\n\n- Status: retired\n- Rationale: Replaced.\n' > docs/requirements/auth.md
+  printf 'test "req-aut-001 locks after 5 failures"\n' > tests/auth.test.sh
+  git add docs/requirements tests
+  git commit -q -m 'Add traced requirement'
+}
+
+# test_file <path> <content>: write a file and stage it.
+test_file() {
+  mkdir -p "$(dirname "$1")"
+  printf '%s\n' "$2" > "$1"
+  git add -- "$1"
+}
+
+if case_start "trace: renaming a test named in an untouched area file's Verification is denied, naming the area file and ID"; then
+  adopt
+  trace_repo
+  git mv tests/auth.test.sh tests/login.test.sh
+  git diff --cached --quiet -- docs/requirements || fail "the area file should be untouched"
+  run_hook Bash 'git commit -m "Rename auth test"'
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: tests/auth.test.sh is not a tracked file')"
+  case_end
+fi
+
+if case_start "trace: deleting a test file named in a Verification is denied"; then
+  adopt
+  trace_repo
+  git rm -q tests/auth.test.sh
+  if ! git diff --cached --name-only | grep -q tests/auth.test.sh; then fail "the delete should be staged"; fi
+  run_hook Bash 'git commit -m "Drop auth test"'
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: tests/auth.test.sh is not a tracked file')"
+  case_end
+fi
+
+if case_start "smoke: trace: a staged test citing a mistyped Requirement ID is denied"; then
+  adopt
+  trace_repo
+  test_file tests/lock.test.sh 'test "req-aut-010 unlocks after an hour"'
+  run_hook Bash 'git commit -m "Add unlock test"'
+  assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-010: undefined')"
+  case_end
+fi
+
+if case_start "trace: a staged test citing a retired requirement is denied"; then
+  adopt
+  trace_repo
+  test_file tests/lock.test.sh 'test "req-aut-002 still holds"'
+  run_hook Bash 'git commit -m "Add old test"'
+  assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-002: retired')"
+  case_end
+fi
+
+if case_start "trace: marking a requirement implemented with test: TBD is denied"; then
+  adopt
+  trace_repo
+  printf '\n### req-aut-003: Unlock\n\nThe system shall unlock the account after an hour.\n\n- Status: implemented\n- Rationale: Users asked.\n- Verification: test: TBD\n' >> docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit -m "Unlock done"'
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-003: implemented with test: TBD')"
+  case_end
+fi
+
+if case_start "trace: with a broken trace at HEAD, a commit adding none passes and one adding a second is denied, naming only the new one"; then
+  adopt
+  trace_repo
+  test_file tests/old.test.sh 'test "req-aut-008 was never written"'
+  git commit -q -m 'Add a test with a broken trace'
+  if ! git show HEAD:tests/old.test.sh | grep -q req-aut-008 || git grep -q 'req-aut-008' HEAD -- docs/requirements; then
+    fail "HEAD should hold a test citing req-aut-008, which no area file defines"
+  fi
+  test_file tests/lock.test.sh 'test "req-aut-001 locks for an hour"'
+  run_hook Bash 'git commit -m "Add lock test"'
+  assert_allow
+  test_file tests/unlock.test.sh 'test "req-aut-009 unlocks"'
+  run_hook Bash 'git commit -m "Add lock tests"'
+  assert_deny "$(deny_trace 'tests/unlock.test.sh: req-aut-009: undefined')"
+  case_end
+fi
+
+if case_start "trace: the check reads the staged blobs, not a fix left unstaged"; then
+  adopt
+  trace_repo
+  test_file tests/lock.test.sh 'test "req-aut-010 unlocks"'
+  printf 'test "req-aut-001 unlocks"\n' > tests/lock.test.sh
+  if git diff --quiet; then fail "the working tree should hold the unstaged fix"; fi
+  run_hook Bash 'git commit -m "Add unlock test"'
+  assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-010: undefined')"
+  case_end
+fi
+
+if case_start "trace: a Requirements: unchanged trailer doesn't let a broken trace through"; then
+  adopt
+  trace_repo
+  stage src/app.ts
+  test_file tests/lock.test.sh 'test "req-aut-010 unlocks"'
+  run_hook Bash 'git commit -m "Refactor" -m "Requirements: unchanged — pure rename, no behaviour"'
+  assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-010: undefined')"
+  case_end
+fi
+
+if case_start "trace: an amend compares with HEAD's parent, so it can't keep a broken trace HEAD added"; then
+  adopt
+  trace_repo
+  test_file tests/lock.test.sh 'test "req-aut-010 unlocks"'
+  git commit -q -m 'Add unlock test'
+  test_file tests/lock.test.sh 'test "req-aut-010 unlocks after an hour"'
+  run_hook Bash 'git commit --amend -m "Add unlock test"'
+  assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-010: undefined')"
+  case_end
+fi
+
+if case_start "trace: fixing a broken trace HEAD has passes"; then
+  adopt
+  trace_repo
+  test_file tests/lock.test.sh 'test "req-aut-010 unlocks"'
+  git commit -q -m 'Add unlock test'
+  test_file tests/lock.test.sh 'test "req-aut-001 unlocks"'
+  run_hook Bash 'git commit -m "Cite the right requirement"'
+  assert_allow
+  case_end
+fi
+
+if case_start "trace: the deny message names every new finding"; then
+  adopt
+  trace_repo
+  git mv tests/auth.test.sh tests/login.test.sh
+  test_file tests/lock.test.sh 'test "req-aut-010 and req-aut-002"'
+  run_hook Bash 'git commit -m "Rework tests"'
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: tests/auth.test.sh is not a tracked file; tests/lock.test.sh: req-aut-010: undefined; tests/lock.test.sh: req-aut-002: retired')"
+  case_end
+fi
+
+if case_start "trace: a trace check error on the staged files is denied with its reason"; then
+  adopt
+  trace_repo
+  git rm -q --cached docs/requirements/README.md
+  test_file tests/lock.test.sh 'test "req-aut-001 unlocks"'
+  if [ ! -f docs/requirements/README.md ]; then fail "the README should stay in the working tree"; fi
+  run_hook Bash 'git commit -m "Add unlock test"'
+  assert_deny "Drift check can't run the trace check on the staged files (trace-check: no docs/requirements/README.md). Fix the cause and stage it again."
   case_end
 fi
 
