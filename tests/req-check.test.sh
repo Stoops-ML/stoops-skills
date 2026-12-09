@@ -160,5 +160,29 @@ sed 's/$/\r/' wrapped.md > crlf.md
 check "crlf.md has CRLF line endings" has_cr crlf.md
 expect "a CRLF area file gives the same result as its LF copy" 1 'crlf.md: req-aut-002: 2 "shall"s' crlf.md
 
+# --statements: each live requirement's Statement, as NUL-terminated
+# `<file>`, `<id>`, `<statement>` (CR dropped, outer whitespace trimmed), shown
+# here with each NUL as `|`.
+statements() {
+  local name="$1" want_code="$2" want_out="$3"; shift 3
+  out="$(bash "$CHECK" --statements "$@" 2>"$tmp/err" | tr '\0' '|'; exit "${PIPESTATUS[0]}")"; code=$?; err="$(cat "$tmp/err")"
+  if [ "$code" = "$want_code" ] && [ "$out" = "$want_out" ]; then
+    echo "ok   - $name"
+  else
+    echo "FAIL - $name: exit $code, want $want_code; stdout: [$out], want [$want_out]; stderr: $err"; failed=1
+  fi
+}
+statements "--statements prints each live Statement whole, with no finding needed" 0 \
+  "$(printf 'listed.md|req-aut-007|The system shall show a banner on these pages:\n- When locked: the banner shall name the unlock time.\n#2 of the banner'\''s lines lists support.|issue.md|req-aut-001|The parser shall not mutate its inputs and shall have no side effects other than logging.|')" \
+  listed.md issue.md
+statements "--statements leaves out a retired requirement" 0 \
+  "$(printf 'mixed.md|req-aut-003|When a user fails sign-in 5 times, the system shall lock the account.|mixed.md|req-aut-004|The system shall marshall each session into a shallow copy.|mixed.md|req-aut-005|The system shall log out idle users and shall clear their tokens.|')" \
+  mixed.md
+statements "--statements reads a CRLF file as its LF copy" 0 \
+  "$(printf 'crlf.md|req-aut-002|When a user fails sign-in 5 times, the system SHALL lock the account\nand Shall email the user.|')" \
+  crlf.md
+statements "--statements on a heading it can't parse exits 2" 2 "" badhead1.md
+statements "--statements with no file exits 2" 2 ""
+
 [ "$failed" = 0 ] && echo "all passed"
 exit "$failed"

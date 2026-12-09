@@ -8,6 +8,8 @@
 # brings the code back in line with that active, unchanged requirement).
 # Files that can't change behaviour (tests, lockfiles, docs, plumbing, and the
 # repo's own docs/requirements/.drift-ignore patterns) don't count as source.
+# A commit that stages an area file is denied when a requirement it adds, or
+# whose Statement it changes, has more than one "shall" (lib/req-check.sh).
 # Commits the hook can't fully see (-a, paths, staging in the same command, or
 # a message only an editor would supply) are denied with the fix.
 #
@@ -422,20 +424,116 @@ if [ "$amend" -eq 1 ]; then
   fi
 fi
 
+REQ_CHECK="$(dirname "${BASH_SOURCE[0]}")/../lib/req-check.sh"
+
+# A staged area file req-check can't read (such as a heading it can't parse):
+# the count failed, so the commit is denied with req-check's reason.
+deny_unreadable_area() {
+  local reason i
+  reason="$(cat "$scratch/req-check.err")"
+  for i in "${!staged_path[@]}"; do
+    reason="${reason//"$scratch/index/$i:"/"${staged_path[$i]}:"}"
+  done
+  deny "Drift check can't count \"shall\"s in the staged area files ($reason). Fix the file and stage it again."
+}
+
+# Denies the commit when a requirement in a staged area file has more than one
+# "shall", counted by lib/req-check.sh on the staged blob, unless the same ID
+# has the same Statement in an area file at the base (HEAD, or HEAD's parent
+# when amending): old violations the commit doesn't touch don't block it.
+check_shalls() {
+  local path file id n=0 status=0 findings
+  declare -A deleted=()
+  while IFS= read -r -d '' path; do
+    deleted["$path"]=1
+  done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z --no-renames --diff-filter=D "${diff_base[@]+"${diff_base[@]}"}" --)
+  wait $!
+  local staged=() staged_path=()
+  mkdir "$scratch/index"
+  for path in "${area_files[@]}"; do
+    [ -z "${deleted["$path"]+set}" ] || continue
+    n=$((n + 1))
+    git -C "$repo_root" cat-file blob ":$path" > "$scratch/index/$n"
+    staged+=("$scratch/index/$n")
+    staged_path[$n]="$path"
+  done
+  [ "${#staged[@]}" -gt 0 ] || return 0
+  findings="$(bash "$REQ_CHECK" "${staged[@]}" 2>"$scratch/req-check.err")" || status=$?
+  [ "$status" -ne 0 ] || return 0
+  [ "$status" -eq 1 ] || deny_unreadable_area
+
+  # Each staged Statement, by file number and ID. An ID twice in one file
+  # never matches the base, so neither copy passes as unchanged.
+  local statement
+  declare -A staged_statement=()
+  while IFS= read -r -d '' file && IFS= read -r -d '' id && IFS= read -r -d '' statement; do
+    if [ -n "${staged_statement["${file##*/} $id"]+set}" ]; then statement=$'\n'duplicate; fi
+    staged_statement["${file##*/} $id"]="$statement"
+  done < <(bash "$REQ_CHECK" --statements "${staged[@]}" 2>"$scratch/req-check.err")
+  wait $! || deny_unreadable_area
+
+  # Every Statement in the base's area files, by ID and text, so a requirement
+  # moved unchanged between files isn't a change. A base whose area files
+  # can't be read counts as having none: stricter, never looser.
+  local base="" mode type object k=0 base_files=()
+  declare -A base_statement=()
+  if [ "$amend" -eq 1 ]; then
+    base="${diff_base[0]}"
+  elif git -C "$repo_root" rev-parse -q --verify 'HEAD^{commit}' >/dev/null; then
+    base=HEAD
+  fi
+  if [ -n "$base" ]; then
+    mkdir "$scratch/base"
+    while IFS=$' \t' read -r -d '' mode type object path; do
+      case "$path" in docs/requirements/README.md | docs/requirements/*/*) continue ;; esac
+      case "$path" in docs/requirements/*.md) ;; *) continue ;; esac
+      [ "$type" = blob ] || continue
+      k=$((k + 1))
+      git -C "$repo_root" cat-file blob "$object" > "$scratch/base/$k"
+      base_files+=("$scratch/base/$k")
+    done < <(git -C "$repo_root" -c core.quotePath=false ls-tree -z "$base" -- docs/requirements/)
+    wait $!
+  fi
+  if [ "${#base_files[@]}" -gt 0 ]; then
+    while IFS= read -r -d '' file && IFS= read -r -d '' id && IFS= read -r -d '' statement; do
+      base_statement["$id"$'\n'"$statement"]=1
+    done < <(bash "$REQ_CHECK" --statements "${base_files[@]}" 2>/dev/null)
+    wait $! || base_statement=()
+  fi
+
+  local list="" line count
+  while IFS= read -r line; do
+    [[ "$line" =~ ^(.*):\ (req-[a-z]{3}-[0-9]+):\ ([0-9]+)\ \"shall\"s$ ]] || exit 1
+    file="${BASH_REMATCH[1]##*/}" id="${BASH_REMATCH[2]}" count="${BASH_REMATCH[3]}"
+    [ -n "${staged_statement["$file $id"]+set}" ] || exit 1
+    [ -z "${base_statement["$id"$'\n'"${staged_statement["$file $id"]}"]+set}" ] || continue
+    [ -z "$list" ] || list+="; "
+    list+="${staged_path[$file]}: $id: $count \"shall\"s"
+  done <<< "$findings"
+  [ -n "$list" ] || return 0
+  deny "Drift check: a requirement this commit adds or rewrites has more than one \"shall\" ($list). Split it into requirements with one \"shall\" each; error or rejection behaviour is its own requirement."
+}
+
 # Sort the staged files into area files and source files.
-area_changed=0
+area_files=()
 sources=()
 while IFS= read -r -d '' path; do
   case "$path" in
     docs/requirements/README.md) sources+=("$path") ;;
     docs/requirements/*/*) sources+=("$path") ;;
-    docs/requirements/*.md) area_changed=1 ;;
+    docs/requirements/*.md) area_files+=("$path") ;;
     *) sources+=("$path") ;;
   esac
 done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z "${diff_base[@]+"${diff_base[@]}"}" --)
 wait $!
 
-[ "$area_changed" -eq 0 ] || exit 0
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+
+if [ "${#area_files[@]}" -gt 0 ]; then
+  check_shalls
+  exit 0
+fi
 [ "${#sources[@]}" -gt 0 ] || exit 0
 
 # Drop exempt files: ones that can't change behaviour.
@@ -468,8 +566,6 @@ LICENSE*'
 
 # git's own gitignore matcher, in an empty scratch repo so that the checked
 # repo's .gitignore files and exclude settings play no part.
-scratch="$(mktemp -d)"
-trap 'rm -rf "$scratch"' EXIT
 git init -q --template= "$scratch"   # no sample hooks to copy
 mkdir -p "$scratch/.git/info"
 

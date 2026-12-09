@@ -790,6 +790,141 @@ for GROUP in TESTS LOCKFILES DOCS PLUMBING; do
   unset -n FILES
 done
 
+# shall: a requirement the commit adds, or whose Statement it changes, has at
+# most one "shall".
+deny_shall() {
+  echo "Drift check: a requirement this commit adds or rewrites has more than one \"shall\" ($1). Split it into requirements with one \"shall\" each; error or rejection behaviour is its own requirement."
+}
+
+# area <path> <requirement>...: write an area file holding the requirements
+# given, each `<id>|<title>|<statement>|<status>`.
+area() {
+  local path="$1" req id title statement status; shift
+  mkdir -p "$(dirname "$path")"
+  {
+    printf '# Area\n\nThe system shall do what this area says.\n\n## Requirements\n'
+    for req in "$@"; do
+      IFS='|' read -r id title statement status <<< "$req"
+      printf '\n### %s: %s\n\n%s\n\n- Status: %s\n- Rationale: Users asked.\n' "$id" "$title" "$statement" "$status"
+    done
+  } > "$path"
+}
+ONE='req-aut-001|Lock|When a user fails sign-in 5 times, the system shall lock the account.|approved'
+TWO='req-aut-002|Parser|The parser shall not mutate its inputs and shall have no side effects other than logging.|approved'
+TWO_RESTATED='req-aut-001|Lock|When a user fails sign-in 5 times, the system shall lock the account and shall email the user.|approved'
+
+# Commit the area files given, as they stand, at HEAD.
+commit_areas() {
+  git add "$@"
+  git commit -q -m 'Add areas'
+}
+
+if case_start "smoke: shall: a new requirement with two \"shall\"s is denied, naming the file and ID"; then
+  adopt
+  area docs/requirements/auth.md "$ONE"
+  commit_areas docs/requirements/auth.md
+  area docs/requirements/auth.md "$ONE" "$TWO"
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit -m "Add parser requirement"'
+  assert_deny "$(deny_shall 'docs/requirements/auth.md: req-aut-002: 2 "shall"s')"
+  case_end
+fi
+
+if case_start "shall: rewriting a one-\"shall\" Statement to have two is denied"; then
+  adopt
+  area docs/requirements/auth.md "$ONE"
+  commit_areas docs/requirements/auth.md
+  area docs/requirements/auth.md "$TWO_RESTATED"
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit -m "Email on lock"'
+  assert_deny "$(deny_shall 'docs/requirements/auth.md: req-aut-001: 2 "shall"s')"
+  case_end
+fi
+
+if case_start "shall: editing only an attribute of a requirement whose Statement at HEAD has two passes"; then
+  adopt
+  area docs/requirements/auth.md "$ONE" "$TWO"
+  commit_areas docs/requirements/auth.md
+  if ! git show HEAD:docs/requirements/auth.md | grep -q 'shall not mutate its inputs and shall have'; then
+    fail "HEAD should hold the two-\"shall\" Statement"
+  fi
+  area docs/requirements/auth.md "$ONE" "${TWO%approved}implemented"
+  git add docs/requirements/auth.md
+  if git diff --cached --quiet; then fail "the attribute edit should be staged"; fi
+  run_hook Bash 'git commit -m "Parser done"'
+  assert_allow
+  case_end
+fi
+
+if case_start "shall: moving a two-\"shall\" requirement unchanged to another area file passes"; then
+  adopt
+  area docs/requirements/auth.md "$ONE" "$TWO"
+  commit_areas docs/requirements/auth.md
+  if ! git show HEAD:docs/requirements/auth.md | grep -q 'shall not mutate its inputs and shall have'; then
+    fail "HEAD should hold the two-\"shall\" Statement in auth.md"
+  fi
+  area docs/requirements/auth.md "$ONE"
+  area docs/requirements/parse.md "$TWO"
+  git add docs/requirements/auth.md docs/requirements/parse.md
+  run_hook Bash 'git commit -m "Move parser requirement"'
+  assert_allow
+  case_end
+fi
+
+if case_start "shall: the count reads the staged blob, not a fix left unstaged"; then
+  adopt
+  area docs/requirements/auth.md "$ONE"
+  commit_areas docs/requirements/auth.md
+  area docs/requirements/auth.md "$ONE" "$TWO"
+  git add docs/requirements/auth.md
+  area docs/requirements/auth.md "$ONE"
+  if git diff --quiet; then fail "the working tree should hold the unstaged fix"; fi
+  run_hook Bash 'git commit -m "Add parser requirement"'
+  assert_deny "$(deny_shall 'docs/requirements/auth.md: req-aut-002: 2 "shall"s')"
+  case_end
+fi
+
+if case_start "shall: an amend compares with HEAD's parent, so it can't keep a two-\"shall\" requirement HEAD added"; then
+  adopt
+  area docs/requirements/auth.md "$ONE" "$TWO"
+  commit_areas docs/requirements/auth.md
+  area docs/requirements/auth.md "$ONE" "${TWO%approved}implemented"
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit --amend -m "Add areas"'
+  assert_deny "$(deny_shall 'docs/requirements/auth.md: req-aut-002: 2 "shall"s')"
+  case_end
+fi
+
+if case_start "shall: a staged heading req-check can't parse is denied, naming the file"; then
+  adopt
+  area docs/requirements/auth.md "$ONE"
+  printf '\n### req-aut-003 No colon\n\nThe system shall work.\n\n- Status: approved\n' >> docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit -m "Add requirement"'
+  assert_deny "Drift check can't count \"shall\"s in the staged area files (req-check: docs/requirements/auth.md:14: cannot parse requirement heading: ### req-aut-003 No colon). Fix the file and stage it again."
+  case_end
+fi
+
+if case_start "shall: deleting an area file with two-\"shall\" requirements passes"; then
+  adopt
+  area docs/requirements/auth.md "$ONE" "$TWO"
+  area docs/requirements/parse.md "$ONE"
+  commit_areas docs/requirements/auth.md docs/requirements/parse.md
+  git rm -q docs/requirements/auth.md
+  if ! git diff --cached --name-only | grep -q auth.md; then fail "the delete should be staged"; fi
+  run_hook Bash 'git commit -m "Drop auth area"'
+  assert_allow
+  case_end
+fi
+
+if case_start "shall: with no docs/requirements/README.md a two-\"shall\" requirement passes"; then
+  area docs/requirements/auth.md "$TWO"
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit -m "Add parser requirement"'
+  assert_allow
+  case_end
+fi
+
 if case_start "exempt files are left out of the deny message"; then
   adopt
   stage src/app.ts tests/app.test.ts README.md
