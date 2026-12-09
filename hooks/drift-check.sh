@@ -426,8 +426,20 @@ fi
 
 REQ_CHECK="$(dirname "${BASH_SOURCE[0]}")/../lib/req-check.sh"
 
+# Whether the repo path $1 is a Requirements area file: docs/requirements/*.md,
+# not in a subdirectory, other than README.md.
+is_area_file() {
+  case "$1" in
+    docs/requirements/README.md | docs/requirements/*/*) return 1 ;;
+    docs/requirements/*.md) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # A staged area file req-check can't read (such as a heading it can't parse):
-# the count failed, so the commit is denied with req-check's reason.
+# the count failed, so the commit is denied with req-check's reason. Called
+# from check_shalls; reads its staged_path (file number → repo path), and
+# $scratch/req-check.err, where its req-check calls write stderr.
 deny_unreadable_area() {
   local reason i
   reason="$(cat "$scratch/req-check.err")"
@@ -485,9 +497,7 @@ check_shalls() {
   if [ -n "$base" ]; then
     mkdir "$scratch/base"
     while IFS=$' \t' read -r -d '' mode type object path; do
-      case "$path" in docs/requirements/README.md | docs/requirements/*/*) continue ;; esac
-      case "$path" in docs/requirements/*.md) ;; *) continue ;; esac
-      [ "$type" = blob ] || continue
+      is_area_file "$path" && [ "$type" = blob ] || continue
       k=$((k + 1))
       git -C "$repo_root" cat-file blob "$object" > "$scratch/base/$k"
       base_files+=("$scratch/base/$k")
@@ -518,12 +528,7 @@ check_shalls() {
 area_files=()
 sources=()
 while IFS= read -r -d '' path; do
-  case "$path" in
-    docs/requirements/README.md) sources+=("$path") ;;
-    docs/requirements/*/*) sources+=("$path") ;;
-    docs/requirements/*.md) area_files+=("$path") ;;
-    *) sources+=("$path") ;;
-  esac
+  if is_area_file "$path"; then area_files+=("$path"); else sources+=("$path"); fi
 done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z "${diff_base[@]+"${diff_base[@]}"}" --)
 wait $!
 

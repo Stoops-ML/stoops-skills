@@ -920,8 +920,42 @@ fi
 if case_start "shall: with no docs/requirements/README.md a two-\"shall\" requirement passes"; then
   area docs/requirements/auth.md "$TWO"
   git add docs/requirements/auth.md
+  if git diff --cached --quiet; then fail "the two-\"shall\" requirement should be staged"; fi
   run_hook Bash 'git commit -m "Add parser requirement"'
   assert_allow
+  case_end
+fi
+
+if case_start "shall: rewriting a two-\"shall\" Statement to a different two-\"shall\" one is denied"; then
+  adopt
+  area docs/requirements/auth.md "$TWO"
+  commit_areas docs/requirements/auth.md
+  area docs/requirements/auth.md "${TWO/logging/tracing}"
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit -m "Reword parser requirement"'
+  assert_deny "$(deny_shall 'docs/requirements/auth.md: req-aut-002: 2 "shall"s')"
+  case_end
+fi
+
+if case_start "shall: the deny message names every finding, in each file"; then
+  adopt
+  area docs/requirements/auth.md "$TWO" "$TWO_RESTATED"
+  area docs/requirements/parse.md "${TWO/req-aut-002/req-aut-003}"
+  git add docs/requirements/auth.md docs/requirements/parse.md
+  run_hook Bash 'git commit -m "Add requirements"'
+  assert_deny "$(deny_shall 'docs/requirements/auth.md: req-aut-002: 2 "shall"s; docs/requirements/auth.md: req-aut-001: 2 "shall"s; docs/requirements/parse.md: req-aut-003: 2 "shall"s')"
+  case_end
+fi
+
+if case_start "shall: a NUL byte can't cut a rewritten Statement short to match HEAD's"; then
+  adopt
+  area docs/requirements/auth.md 'req-aut-002|Parser|The parser shall do X.|approved'
+  commit_areas docs/requirements/auth.md
+  printf '# Area\n\n## Requirements\n\n### req-aut-002: Parser\n\nThe parser shall do X.\0 It shall also do Y.\n\n- Status: approved\n' > docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  if [ "$(git cat-file blob :docs/requirements/auth.md | tr -cd '\0' | wc -c)" -eq 0 ]; then fail "the staged file should hold a NUL byte"; fi
+  run_hook Bash 'git commit -m "Reword parser requirement"'
+  assert_deny "Drift check can't count \"shall\"s in the staged area files (req-check: docs/requirements/auth.md:7: contains a NUL byte). Fix the file and stage it again."
   case_end
 fi
 

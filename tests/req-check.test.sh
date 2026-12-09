@@ -184,5 +184,12 @@ statements "--statements reads a CRLF file as its LF copy" 0 \
 statements "--statements on a heading it can't parse exits 2" 2 "" badhead1.md
 statements "--statements with no file exits 2" 2 ""
 
+# A NUL byte would cut a Statement short where --statements separates fields.
+{ header; printf '### req-aut-008: Nul\n\nThe system shall work.\0 It shall also log.\n\n- Status: approved\n'; } > nul.md
+check "nul.md holds a NUL byte" test "$(tr -cd '\0' < nul.md | wc -c)" -gt 0
+expect "a NUL byte in an area file exits 2" 2 "" nul.md
+check "  and names the file on stderr" eval 'case "$err" in *nul.md*NUL*) true ;; *) false ;; esac'
+statements "--statements on a NUL byte exits 2" 2 "" nul.md
+
 [ "$failed" = 0 ] && echo "all passed"
 exit "$failed"

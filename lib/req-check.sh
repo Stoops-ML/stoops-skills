@@ -10,7 +10,8 @@
 # every live requirement, `<file>`, `<req-id>` and its Statement (CR dropped,
 # outer whitespace trimmed), each NUL-terminated, and exits 0: the drift check
 # compares Statements with it, so both read the same boundaries. Either way it
-# exits 2 on an error: no file given, a path
+# exits 2 on an error: no file given, a NUL byte in a file (it would end a
+# --statements field early), a path
 # that isn't a readable regular file, or a heading that names a requirement
 # (any `#`s, then `req-` or `~~req-`, in any case) but isn't exactly
 # `### req-xxx-nnn: <title>` or `### ~~req-xxx-nnn~~: <title>`.
@@ -40,6 +41,7 @@ perl -e '
     };
     while (my $line = <$fh>) {
       $line =~ s/\r?\n\z//;
+      $line =~ /\0/ and do { print STDERR "req-check: $file:$.: contains a NUL byte\n"; exit 2 };
       if ($line =~ /^\s*#+\s*(?:~~\s*)?req-/i) {
         $close_statement->();
         next if $line =~ /^### ~~req-[a-z]{3}-[0-9]+~~: \S/;

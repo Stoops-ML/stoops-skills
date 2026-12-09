@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Staging a new requirement with two "shall"s is denied, and the message names the file and ID (`tests/drift-check.test.sh`, at the hook's one seam)
 - [x] Rewriting an existing one-"shall" Statement to have two is denied (same)
@@ -23,3 +23,14 @@
 - Fails closed: a staged area file req-check can't parse is denied with req-check's reason, naming the file and line (any other req-check failure on the staged side denies the same way), and req-check output the hook can't parse exits non-zero. A base whose area files can't be parsed counts as having no Statements, which is stricter, not looser.
 - Added beyond the criteria: amend, unparseable heading, deleted area file, and no README with a two-"shall" requirement staged.
 - Full suite: every suite passed; `drift-check.test.sh` 177 passed, 0 failed (168 before, plus the 9 `shall:` cases).
+- Review (Standards and Spec, follow-up commit). Fixed:
+  - A NUL byte in a staged Statement cut it short where `--statements` separates fields, so a rewrite to two "shall"s could match a one-"shall" Statement at `HEAD` and pass (fail-open, reproduced by the reviewer). req-check now exits 2 on a NUL byte, and the hook denies.
+  - The area-file rule is now one `is_area_file` predicate, shared by the staged sort and the base listing.
+  - `deny_unreadable_area` says which of its caller's names it reads.
+  - New cases: a two-"shall" Statement reworded to another two-"shall" one is denied; one deny message names several findings across files; the NUL rewrite is denied. The no-README case now asserts the file is staged.
+  - The spec's Script bullet notes `--statements`.
+- Declined:
+  - The two `--statements` read loops do different things with what they read.
+  - Copying a grandfathered requirement into a second area file passes. That is a duplicate ID across files, outside this ticket.
+  - A symlinked area file is checked as its link text. Low priority.
+- After the fixes: `drift-check.test.sh` 180 passed, 0 failed; `req-check.test.sh` and `syntax-check.test.sh` pass. The other suites were not rerun: they do not run the hook or req-check.
