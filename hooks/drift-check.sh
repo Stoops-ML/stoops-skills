@@ -10,9 +10,9 @@
 # repo's own docs/requirements/.drift-ignore patterns) don't count as source.
 # A commit that stages an area file is denied when a requirement it adds, or
 # whose Statement it changes, has more than one "shall" (lib/req-check.sh).
-# A commit that stages an area file or a test file is denied when the index
-# has a broken trace that the base doesn't (lib/trace-check.sh); no trailer
-# overrides it.
+# A commit that stages an area file, the requirements README or a test file is
+# denied when the index has a broken trace that the base doesn't
+# (lib/trace-check.sh); no trailer overrides it.
 # Commits the hook can't fully see (-a, paths, staging in the same command, or
 # a message only an editor would supply) are denied with the fix.
 #
@@ -529,24 +529,33 @@ check_shalls() {
 
 TRACE_CHECK="$(dirname "${BASH_SOURCE[0]}")/../lib/trace-check.sh"
 
-# Checks out tree $1 into a new repo at $2 that borrows the checked repo's
-# objects, so lib/trace-check.sh can run there: it reads the working tree and
-# `git ls-files`. Blob bytes as stored (no autocrlf), on every OS. Runs in a
-# subshell without GIT_DIR and the like, which would point git at the checked
-# repo instead.
+# Clears every GIT_* variable from the environment, so git in a scratch repo
+# sees that repo alone: GIT_DIR, GIT_INDEX_FILE and the like would point it at
+# the checked repo instead. Call it in a subshell.
+clear_git_env() {
+  local name
+  while IFS= read -r name; do
+    case "$name" in GIT_*) unset "$name" ;; esac
+  done < <(compgen -e)
+}
+
+# Checks out tree $1 into a new repo at $2 that borrows the objects in $3 (the
+# checked repo's), so lib/trace-check.sh can run there: it reads the working
+# tree and `git ls-files`. Line endings are LF on every OS (core.eol=lf, no
+# autocrlf); the tree's own .gitattributes still apply, the same on every OS.
 checkout_tree() (
-  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
+  clear_git_env
   git init -q --template= "$2" &&
     mkdir -p "$2/.git/objects/info" &&
-    printf '%s\n' "$objects" > "$2/.git/objects/info/alternates" &&
+    printf '%s\n' "$3" > "$2/.git/objects/info/alternates" &&
     git -C "$2" read-tree "$1" &&
-    git -C "$2" -c core.autocrlf=false -c core.symlinks=false checkout-index -a -q
+    git -C "$2" -c core.autocrlf=false -c core.eol=lf -c core.symlinks=false checkout-index -a -q
 )
 
 # Runs lib/trace-check.sh in the checkout at $1: findings to $1.out, stderr to
 # $1.err. Returns its exit code.
 run_trace_check() (
-  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
+  clear_git_env
   cd "$1" && bash "$TRACE_CHECK" > "$1.out" 2> "$1.err"
 )
 
@@ -565,17 +574,18 @@ check_traces() {
     base_tree="$(git hash-object -t tree /dev/null)"
   fi
 
-  checkout_tree "$index_tree" "$scratch/trace-index"
+  checkout_tree "$index_tree" "$scratch/trace-index" "$objects"
   run_trace_check "$scratch/trace-index" || status=$?
   [ "$status" -ne 0 ] || return 0
-  if [ "$status" -ne 1 ]; then
+  # Exit 1 always comes with findings; without any it's an error, not a pass.
+  if [ "$status" -ne 1 ] || ! grep -q . "$scratch/trace-index.out"; then
     deny "Drift check can't run the trace check on the staged files ($(cat "$scratch/trace-index.err")). Fix the cause and stage it again."
   fi
 
   declare -A base_finding=()
   local line list=""
   status=0
-  if checkout_tree "$base_tree" "$scratch/trace-base" 2>/dev/null; then
+  if checkout_tree "$base_tree" "$scratch/trace-base" "$objects" 2>/dev/null; then
     run_trace_check "$scratch/trace-base" || status=$?
     if [ "$status" -eq 1 ]; then
       while IFS= read -r line; do
@@ -620,27 +630,35 @@ mkdir -p "$scratch/.git/info"
 # Prints, NUL-terminated, the paths given NUL-terminated on stdin that match
 # the gitignore patterns in $1.
 matching_paths() {
-  printf '%s\n' "$1" > "$scratch/.git/info/exclude"
+  printf '%s\n' "$1" > "$scratch/.git/info/exclude" || return 2
   local status=0
   git -C "$scratch" -c core.excludesFile= -c core.ignoreCase=false \
     check-ignore --no-index --stdin -z || status=$?
   [ "$status" -le 1 ]   # 1 just means nothing matched
 }
 
-# Whether the commit stages a test file: added, changed, renamed or deleted
-# (renames as a delete plus an add, so both names count).
-stages_test_file() {
-  local path found=1
+# Whether the commit stages a file a trace reads: an area file, the
+# requirements README (its Areas table maps codes to area files) or a test
+# file, added, changed, renamed or deleted (renames as a delete plus an add, so
+# both names count).
+stages_trace_input() {
+  local path found=1 staged=()
+  [ "${#area_files[@]}" -eq 0 ] || return 0
+  while IFS= read -r -d '' path; do
+    [ "$path" != docs/requirements/README.md ] || return 0
+    staged+=("$path")
+  done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z --no-renames "${diff_base[@]+"${diff_base[@]}"}" --)
+  wait $! || exit 1   # a diff failure must fail the hook, not read as "no trace input"
+  [ "${#staged[@]}" -gt 0 ] || return 1
   while IFS= read -r -d '' path; do
     found=0
-  done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z --no-renames "${diff_base[@]+"${diff_base[@]}"}" -- |
-    matching_paths "$test_patterns")
-  wait $! || exit 1   # a diff failure must fail the hook, not read as "no test file"
+  done < <(printf '%s\0' "${staged[@]}" | matching_paths "$test_patterns")
+  wait $! || exit 1   # so must a matcher failure
   return "$found"
 }
 
 if [ "${#area_files[@]}" -gt 0 ]; then check_shalls; fi
-if [ "${#area_files[@]}" -gt 0 ] || stages_test_file; then check_traces; fi
+if stages_trace_input; then check_traces; fi
 if [ "${#area_files[@]}" -gt 0 ]; then exit 0; fi
 [ "${#sources[@]}" -gt 0 ] || exit 0
 

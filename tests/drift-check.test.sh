@@ -1002,8 +1002,8 @@ trace_repo() {
   git commit -q -m 'Add traced requirement'
 }
 
-# test_file <path> <content>: write a file and stage it.
-test_file() {
+# write_and_stage <path> <content>: write a file and stage it.
+write_and_stage() {
   mkdir -p "$(dirname "$1")"
   printf '%s\n' "$2" > "$1"
   git add -- "$1"
@@ -1032,7 +1032,7 @@ fi
 if case_start "smoke: trace: a staged test citing a mistyped Requirement ID is denied"; then
   adopt
   trace_repo
-  test_file tests/lock.test.sh 'test "req-aut-010 unlocks after an hour"'
+  write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks after an hour"'
   run_hook Bash 'git commit -m "Add unlock test"'
   assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-010: undefined')"
   case_end
@@ -1041,7 +1041,7 @@ fi
 if case_start "trace: a staged test citing a retired requirement is denied"; then
   adopt
   trace_repo
-  test_file tests/lock.test.sh 'test "req-aut-002 still holds"'
+  write_and_stage tests/lock.test.sh 'test "req-aut-002 still holds"'
   run_hook Bash 'git commit -m "Add old test"'
   assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-002: retired')"
   case_end
@@ -1060,15 +1060,15 @@ fi
 if case_start "trace: with a broken trace at HEAD, a commit adding none passes and one adding a second is denied, naming only the new one"; then
   adopt
   trace_repo
-  test_file tests/old.test.sh 'test "req-aut-008 was never written"'
+  write_and_stage tests/old.test.sh 'test "req-aut-008 was never written"'
   git commit -q -m 'Add a test with a broken trace'
   if ! git show HEAD:tests/old.test.sh | grep -q req-aut-008 || git grep -q 'req-aut-008' HEAD -- docs/requirements; then
     fail "HEAD should hold a test citing req-aut-008, which no area file defines"
   fi
-  test_file tests/lock.test.sh 'test "req-aut-001 locks for an hour"'
+  write_and_stage tests/lock.test.sh 'test "req-aut-001 locks for an hour"'
   run_hook Bash 'git commit -m "Add lock test"'
   assert_allow
-  test_file tests/unlock.test.sh 'test "req-aut-009 unlocks"'
+  write_and_stage tests/unlock.test.sh 'test "req-aut-009 unlocks"'
   run_hook Bash 'git commit -m "Add lock tests"'
   assert_deny "$(deny_trace 'tests/unlock.test.sh: req-aut-009: undefined')"
   case_end
@@ -1077,7 +1077,7 @@ fi
 if case_start "trace: the check reads the staged blobs, not a fix left unstaged"; then
   adopt
   trace_repo
-  test_file tests/lock.test.sh 'test "req-aut-010 unlocks"'
+  write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks"'
   printf 'test "req-aut-001 unlocks"\n' > tests/lock.test.sh
   if git diff --quiet; then fail "the working tree should hold the unstaged fix"; fi
   run_hook Bash 'git commit -m "Add unlock test"'
@@ -1089,7 +1089,7 @@ if case_start "trace: a Requirements: unchanged trailer doesn't let a broken tra
   adopt
   trace_repo
   stage src/app.ts
-  test_file tests/lock.test.sh 'test "req-aut-010 unlocks"'
+  write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks"'
   run_hook Bash 'git commit -m "Refactor" -m "Requirements: unchanged — pure rename, no behaviour"'
   assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-010: undefined')"
   case_end
@@ -1098,9 +1098,9 @@ fi
 if case_start "trace: an amend compares with HEAD's parent, so it can't keep a broken trace HEAD added"; then
   adopt
   trace_repo
-  test_file tests/lock.test.sh 'test "req-aut-010 unlocks"'
+  write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks"'
   git commit -q -m 'Add unlock test'
-  test_file tests/lock.test.sh 'test "req-aut-010 unlocks after an hour"'
+  write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks after an hour"'
   run_hook Bash 'git commit --amend -m "Add unlock test"'
   assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-010: undefined')"
   case_end
@@ -1109,11 +1109,25 @@ fi
 if case_start "trace: fixing a broken trace HEAD has passes"; then
   adopt
   trace_repo
-  test_file tests/lock.test.sh 'test "req-aut-010 unlocks"'
+  write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks"'
   git commit -q -m 'Add unlock test'
-  test_file tests/lock.test.sh 'test "req-aut-001 unlocks"'
+  if ! git show HEAD:tests/lock.test.sh | grep -q req-aut-010 || git grep -q 'req-aut-010' HEAD -- docs/requirements; then
+    fail "HEAD should hold a test citing req-aut-010, which no area file defines"
+  fi
+  write_and_stage tests/lock.test.sh 'test "req-aut-001 unlocks"'
   run_hook Bash 'git commit -m "Cite the right requirement"'
   assert_allow
+  case_end
+fi
+
+if case_start "trace: a commit staging only the requirements README is checked: dropping an Areas row is denied"; then
+  adopt
+  trace_repo
+  grep -v '^| aut ' docs/requirements/README.md > README.tmp && mv README.tmp docs/requirements/README.md
+  git add docs/requirements/README.md
+  if [ "$(git diff --cached --name-only)" != docs/requirements/README.md ]; then fail "only the README should be staged"; fi
+  run_hook Bash 'git commit -m "Drop the auth area"'
+  assert_deny "$(deny_trace 'tests/auth.test.sh: req-aut-001: undefined')"
   case_end
 fi
 
@@ -1121,7 +1135,7 @@ if case_start "trace: the deny message names every new finding"; then
   adopt
   trace_repo
   git mv tests/auth.test.sh tests/login.test.sh
-  test_file tests/lock.test.sh 'test "req-aut-010 and req-aut-002"'
+  write_and_stage tests/lock.test.sh 'test "req-aut-010 and req-aut-002"'
   run_hook Bash 'git commit -m "Rework tests"'
   assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: tests/auth.test.sh is not a tracked file; tests/lock.test.sh: req-aut-010: undefined; tests/lock.test.sh: req-aut-002: retired')"
   case_end
@@ -1131,7 +1145,7 @@ if case_start "trace: a trace check error on the staged files is denied with its
   adopt
   trace_repo
   git rm -q --cached docs/requirements/README.md
-  test_file tests/lock.test.sh 'test "req-aut-001 unlocks"'
+  write_and_stage tests/lock.test.sh 'test "req-aut-001 unlocks"'
   if [ ! -f docs/requirements/README.md ]; then fail "the README should stay in the working tree"; fi
   run_hook Bash 'git commit -m "Add unlock test"'
   assert_deny "Drift check can't run the trace check on the staged files (trace-check: no docs/requirements/README.md). Fix the cause and stage it again."

@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Renaming a test named in an untouched area file's Verification is denied, and the message names the area file and ID (`tests/drift-check.test.sh`, at the hook's one seam)
 - [x] Deleting a test file named in a Verification is denied (same)
@@ -25,3 +25,12 @@
 - Not covered by design (ticket scope): a commit that deletes or renames a file a Verification names but that matches no test pattern, staging neither an area file nor a test file, isn't trace-checked.
 - README's drift check section gains a bullet for the trace deny.
 - `bash tests/drift-check.test.sh`: 195 passed, 0 failed (12 new `trace:` cases, one of them `smoke:`).
+
+### Review follow-up
+
+- Fails closed: an index-side exit 1 with no findings now denies as an error; `matching_paths` returns 2 if it can't write its patterns; the scratch git calls clear every `GIT_*` variable (`clear_git_env`) instead of a fixed list.
+- The scratch checkouts set `core.eol=lf`, so line endings match on every OS; `checkout_tree` takes the objects path as `$3`.
+- A commit staging only `docs/requirements/README.md` is now trace-checked too (its Areas table maps codes to area files; dropping a row breaks traces). New case: dropping the `aut` row is denied. This goes slightly past the ticket's "area file or test file".
+- "fixing a broken trace HEAD has passes" now first asserts HEAD's broken trace; the `test_file` helper is now `write_and_stage`.
+- Not changed: `core.ignoreCase` on a case-insensitive filesystem (paths differing only in case collide in the checkout), and no case covers a base-side trace check error.
+- After the follow-up: `bash tests/drift-check.test.sh` 196 passed, 0 failed.
