@@ -28,6 +28,10 @@ _Avoid_: old ID, external ID
 A document that described what the system should do before the repo was conformed, replaced by Requirements once its Areas are reviewed and then deleted. Its Legacy IDs live on as aliases on the requirements that replaced it.
 _Avoid_: legacy spec, old spec
 
+**Statement**:
+The text of a requirement that says what the system shall do: everything between its `### req-…` heading and its first attribute line. It holds exactly one "shall". A retired requirement's statement is no longer checked.
+_Avoid_: requirement text, description
+
 **Requirement status**:
 Where a requirement stands in its lifecycle: proposed, approved, implemented, or retired. A retired requirement stays in place and its Requirement ID is never reused. Whether a requirement is verified is not a status: it is found by checking the requirement's pass criterion, never recorded.
 _Avoid_: state, deleted requirement, verified (as a status)
