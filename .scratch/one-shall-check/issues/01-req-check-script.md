@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The issue's sentence ("The parser shall not mutate its inputs and shall have no side effects other than logging.") is reported with count 2, and the script exits 1 (`tests/req-check.test.sh`)
 - [x] A Statement wrapped over two lines with `SHALL` and `Shall` is reported (same test)
@@ -20,8 +20,10 @@ Fixture from the diagnosis: the throwaway counter and fixture used to confirm th
 
 ## Trial notes
 
-- Built test-first at the script's command line, the seam the spec names (`tests/req-check.test.sh`, 14 cases).
-- Added beyond the criteria: a directory argument exits 2 (it first read as "no findings", failing open), and a `### req-` heading with no `: ` after the ID exits 2. Any perl exit other than 0 or 1 becomes 2.
+- Built test-first at the script's command line, the seam the spec names (`tests/req-check.test.sh`).
+- Added beyond the criteria: a directory argument exits 2 (it first read as "no findings", failing open), and a heading that names a requirement but isn't exactly `### req-xxx-nnn: <title>` or `### ~~req-xxx-nnn~~: <title>` exits 2 (near misses such as `###req-`, `#### req-`, `Req-`, a two-letter code, or no closing `~~` are errors, not skipped). Any perl exit other than 0 or 1 becomes 2.
 - The CRLF fixture's check counts CR bytes with `tr`: Git Bash's `grep` ignores CR, so `grep $'\r$'` never matches.
 - No trial needed: this ticket adds a script and its test, not a skill.
 - Full suite: every suite passed; `drift-check.test.sh` 168 passed, 0 failed.
+- Review (Standards and Spec, follow-up commit): a Statement now ends only at `- Status:` (the first attribute in the format) or a Markdown heading, so a list item such as `- When locked: …` or a line starting `#2` inside it is counted; near-miss requirement headings exit 2. Declined: "a file with no requirements exits 0" reads as allow, but this ticket asks for exactly that; the hook in 02 decides which files it passes.
+- After the fix, `tests/req-check.test.sh` and `tests/syntax-check.test.sh` pass. The full suite wasn't rerun: no other suite runs this script.

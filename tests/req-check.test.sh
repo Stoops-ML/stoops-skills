@@ -12,15 +12,22 @@ cd "$tmp" || exit 1
 failed=0
 
 # expect <name> <exit-code> <stdout> [args...]: stdout must match exactly.
+# Leaves the run's stderr in $err for the caller to check.
 expect() {
   local name="$1" want_code="$2" want_out="$3"; shift 3
-  out="$(bash "$CHECK" "$@" 2>"$tmp/err")"; code=$?
+  out="$(bash "$CHECK" "$@" 2>"$tmp/err")"; code=$?; err="$(cat "$tmp/err")"
   if [ "$code" = "$want_code" ] && [ "$out" = "$want_out" ]; then
     echo "ok   - $name"
   else
-    echo "FAIL - $name: exit $code, want $want_code; stdout: [$out], want [$want_out]; stderr: $(cat "$tmp/err")"; failed=1
+    echo "FAIL - $name: exit $code, want $want_code; stdout: [$out], want [$want_out]; stderr: $err"; failed=1
   fi
 }
+# check <name> <command...>: passes when the command succeeds.
+check() {
+  local name="$1"; shift
+  if "$@"; then echo "ok   - $name"; else echo "FAIL - $name"; failed=1; fi
+}
+has_cr() { [ "$(tr -cd '\r' < "$1" | wc -c)" -gt 0 ]; }   # Git Bash's grep ignores CR
 
 header() {   # the header and scope of an area file, with "shall" in both
   printf '# Authentication (aut)\n\nThe system shall authenticate users; this area says what it shall do.\n\n## Requirements\n\n'
@@ -101,24 +108,56 @@ expect "several files: each finding names its own file" 1 \
   "$(printf 'issue.md: req-aut-001: 2 "shall"s\nmixed.md: req-aut-005: 2 "shall"s\nwrapped.md: req-aut-002: 2 "shall"s')" \
   issue.md mixed.md wrapped.md
 
-if [ ! -e missing.md ]; then echo "ok   - missing.md does not exist"; else echo "FAIL - missing.md exists"; failed=1; fi
+# A Statement ends at its first attribute line, `- Status:`; a list item or a
+# line starting with `#` inside it doesn't end it.
+{ header; cat <<'EOF'
+### req-aut-007: Banner when locked
+
+The system shall show a banner on these pages:
+- When locked: the banner shall name the unlock time.
+#2 of the banner's lines lists support.
+
+- Status: approved
+- Rationale: Users ask why they can't sign in.
+- Verification: test: TBD
+- Source: docs/stories/lockout.md
+EOF
+} > listed.md
+expect "a list item or a # line inside a Statement is counted" 1 'listed.md: req-aut-007: 2 "shall"s' listed.md
+
+check "missing.md does not exist" test ! -e missing.md
 expect "a missing file exits 2" 2 "" missing.md
-if [ -s "$tmp/err" ]; then echo "ok   - a missing file prints to stderr"; else echo "FAIL - a missing file printed nothing to stderr"; failed=1; fi
+check "a missing file prints to stderr" test -n "$err"
 
 mkdir adir
-if [ -d adir ]; then echo "ok   - adir is a directory"; else echo "FAIL - adir is missing"; failed=1; fi
+check "adir is a directory" test -d adir
 expect "a directory exits 2" 2 "" adir
 
 header > empty.md
-if grep -q '^## Requirements' empty.md; then echo "ok   - empty.md has a header"; else echo "FAIL - empty.md has no header"; failed=1; fi
+check "empty.md has a header" grep -q '^## Requirements' empty.md
 expect "an empty area file (header, no requirements) exits 0" 0 "" empty.md
 
-printf '### req-aut-006 No colon\n\nThe system shall work.\n' > badhead.md
-expect "a ### req- heading it can't parse exits 2" 2 "" badhead.md
+# Each heading that looks like a requirement but isn't in the exact live or
+# retired form is an error, never skipped.
+n=0
+while IFS= read -r head; do
+  n=$((n + 1)); printf '%s\n\nThe system shall work.\n\n- Status: approved\n' "$head" > "badhead$n.md"
+  expect "heading it can't parse exits 2: $head" 2 "" "badhead$n.md"
+  check "  and names the file on stderr: $head" eval 'case "$err" in *badhead$n.md*) true ;; *) false ;; esac'
+done <<'EOF'
+### req-aut-006 No colon
+### req-aut-006:No space
+###  req-aut-006: Two spaces
+###req-aut-006: No space after the hashes
+### Req-aut-006: Capital R
+#### req-aut-006: Four hashes
+### req-au-006: Two-letter code
+### req-aut-x6: Letters in the number
+### ~~req-aut-006: Retired with no closing tildes
+EOF
 
 sed 's/$/\r/' wrapped.md > crlf.md
-# Count CR bytes with tr: Git Bash's grep ignores CR.
-if [ "$(tr -cd '\r' < crlf.md | wc -c)" -gt 0 ]; then echo "ok   - crlf.md has CRLF line endings"; else echo "FAIL - crlf.md has no CR"; failed=1; fi
+check "crlf.md has CRLF line endings" has_cr crlf.md
 expect "a CRLF area file gives the same result as its LF copy" 1 'crlf.md: req-aut-002: 2 "shall"s' crlf.md
 
 [ "$failed" = 0 ] && echo "all passed"
