@@ -191,5 +191,43 @@ expect "a NUL byte in an area file exits 2" 2 "" nul.md
 check "  and names the file on stderr" eval 'case "$err" in *nul.md*NUL*) true ;; *) false ;; esac'
 statements "--statements on a NUL byte exits 2" 2 "" nul.md
 
+# --attributes: every requirement, live or retired, as NUL-terminated `<file>`,
+# `<id>`, `live`|`retired` (its heading), its Status and its Verification
+# (empty when the attribute is missing), shown here with each NUL as `|`.
+attributes() {
+  local name="$1" want_code="$2" want_out="$3"; shift 3
+  out="$(bash "$CHECK" --attributes "$@" 2>"$tmp/err" | tr '\0' '|'; exit "${PIPESTATUS[0]}")"; code=$?; err="$(cat "$tmp/err")"
+  if [ "$code" = "$want_code" ] && [ "$out" = "$want_out" ]; then
+    echo "ok   - $name"
+  else
+    echo "FAIL - $name: exit $code, want $want_code; stdout: [$out], want [$want_out]; stderr: $err"; failed=1
+  fi
+}
+attributes "--attributes lists live and retired requirements with Status and Verification" 0 \
+  "$(printf 'mixed.md|req-aut-001|retired|retired|test: TBD|mixed.md|req-aut-003|live|approved|test: TBD|mixed.md|req-aut-004|live|approved|test: TBD|mixed.md|req-aut-005|live|approved|test: TBD|')" \
+  mixed.md
+{ header; cat <<'EOF'
+### req-aut-010: No Verification
+
+The system shall log.
+- Verification: in the Statement, not an attribute
+
+- Status: implemented
+- Rationale: Audits.
+- Source: docs/stories/log.md
+
+## Notes
+
+- Verification: after a heading that isn't a requirement's
+EOF
+printf '### req-aut-011: Quoted name\n\nThe system shall quote.\n\n- Status:  implemented \r\n- Verification:  test: tests/a.sh "req-aut-011 says \"hi\""  \r\n'
+} > attrs.md
+check "attrs.md has a CR" has_cr attrs.md
+attributes "--attributes: a missing Verification is empty; values are trimmed, CR dropped, quotes kept" 0 \
+  "$(printf 'attrs.md|req-aut-010|live|implemented||attrs.md|req-aut-011|live|implemented|test: tests/a.sh "req-aut-011 says "hi""|')" \
+  attrs.md
+attributes "--attributes on a heading it can't parse exits 2" 2 "" badhead1.md
+attributes "--attributes on a NUL byte exits 2" 2 "" nul.md
+
 [ "$failed" = 0 ] && echo "all passed"
 exit "$failed"
