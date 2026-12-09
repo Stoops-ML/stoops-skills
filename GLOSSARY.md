@@ -44,6 +44,10 @@ _Avoid_: spec update, docs step
 The concrete check that shows a requirement is met: a named test case, or what an inspection, analysis or demonstration must show.
 _Avoid_: acceptance criteria (those belong to a ticket), fit criterion
 
+**Trace**:
+The link between a requirement and the test that checks it: the test named in its Verification, and the Requirement ID cited in the test. A trace is broken when either end doesn't resolve.
+_Avoid_: traceability matrix, coverage
+
 **Drift**:
 A change to what the code observably does that its Requirements don't reflect.
 _Avoid_: spec drift, docs lag
