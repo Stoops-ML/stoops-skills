@@ -30,7 +30,7 @@ Read the repo: tracked files (`git ls-files`), module layout, `GLOSSARY.md`, the
 
 Rules:
 
-- Every non-exempt tracked source path is in exactly one Area, or in an explicit "ignored" list the user approves. Exempt paths are those the drift check never counts: the `DEFAULT_EXEMPT` patterns in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh` (read them there; they cover tests, lockfiles, docs and plumbing). Manifests such as `package.json` and `pyproject.toml` are not exempt: give them an Area or ignore them.
+- Every non-exempt tracked source path is in exactly one Area, or in an explicit "ignored" list the user approves. Exempt paths are those the drift check never counts: the `DEFAULT_EXEMPT` patterns in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh` with the test-file patterns it loads from `${CLAUDE_PLUGIN_ROOT}/lib/test-patterns.gitignore` (read them there; together they cover tests, lockfiles, docs and plumbing). Manifests such as `package.json` and `pyproject.toml` are not exempt: give them an Area or ignore them.
 - Prefer a few coherent Areas to many tiny ones. Use glossary terms for names where they fit.
 - Check coverage mechanically: for every tracked, non-exempt path, confirm exactly one Area pattern (or the ignored list) matches it. Show any path matched by none or by two, and fix the proposal.
 

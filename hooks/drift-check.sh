@@ -544,8 +544,8 @@ fi
 # Drop exempt files: ones that can't change behaviour. The test-file patterns
 # live in lib/test-patterns.gitignore, shared with the trace check; a missing
 # or unreadable file denies rather than dropping the exemption silently.
-TEST_PATTERNS="$(dirname "${BASH_SOURCE[0]}")/../lib/test-patterns.gitignore"
-if ! test_patterns="$(cat -- "$TEST_PATTERNS" 2>/dev/null)" || [ -z "$test_patterns" ]; then
+TEST_PATTERNS_FILE="$(dirname "${BASH_SOURCE[0]}")/../lib/test-patterns.gitignore"
+if ! test_patterns="$(cat -- "$TEST_PATTERNS_FILE" 2>/dev/null)" || [ -z "$test_patterns" ]; then
   deny "Drift check can't read its test-file patterns (lib/test-patterns.gitignore in the plugin). Reinstall the plugin."
 fi
 test_patterns="${test_patterns//$'\r'/}"   # a CRLF checkout must match the same files

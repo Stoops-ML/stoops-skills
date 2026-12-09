@@ -73,10 +73,12 @@ skill="$ROOT/skills/conform/SKILL.md"
 grep -q -F 'references/matt-setup.md' "$skill" && ok "conform points at the shared setup check" || fail "conform must point at references/matt-setup.md"
 grep -q -F 'hooks/drift-check.sh' "$skill" && ok "conform reads the hook's exempt list" || fail "conform must point at the hook's DEFAULT_EXEMPT"
 grep -q -F '__tests__' "$skill" && fail "conform copies the exempt list; point at DEFAULT_EXEMPT instead" || ok "conform doesn't copy the exempt list"
+grep -q -F 'lib/test-patterns.gitignore' "$skill" && ok "conform reads the shared test-file patterns" || fail "conform must point at lib/test-patterns.gitignore"
 
 nosrc="$ROOT/skills/conform/no-source.md"
 grep -q -F 'skills/conform/no-source.md' "$skill" && [ -f "$nosrc" ] && ok "conform points at an existing no-source.md" || fail "conform must point at skills/conform/no-source.md, which must exist"
 grep -q -F 'hooks/drift-check.sh' "$nosrc" && ok "no-source.md reads the hook's exempt list" || fail "no-source.md must point at the hook's DEFAULT_EXEMPT"
+grep -q -F 'lib/test-patterns.gitignore' "$nosrc" && ok "no-source.md reads the shared test-file patterns" || fail "no-source.md must point at lib/test-patterns.gitignore"
 grep -q -F 'Skip steps 2, 3, 4 and 6' "$nosrc" && ok "no-source.md says which steps it skips" || fail "no-source.md must say it skips steps 2, 3, 4 and 6"
 for w in 'pending areas` block' 'No `.scratch/conform/progress.md`' 'header comment only' 'drift check is on now' 'Requirements: unchanged' '/to-spec' 'first Area' 'nothing to do'; do
   grep -q -F "$w" "$nosrc" && ok "no-source.md mentions '$w'" || fail "no-source.md must mention '$w'"

@@ -100,7 +100,7 @@ After the yes, in one commit:
 1. `git rm` each listed doc.
 2. Apply the approved link fixes, pins included.
 3. `git rm -f .scratch/conform/progress.md` when git tracks it (`-f` because its uncommitted changes are expected). When git ignores it, delete the file and say so.
-4. Decide the trailer: a staged path is exempt when it matches a `DEFAULT_EXEMPT` pattern in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh` or a pattern in `docs/requirements/.drift-ignore` (gitignore syntax). When every staged path is exempt, use no trailer. When any is not (a `.pdf` at the root, a `.docx` outside `docs/`), end the message with `Requirements: unchanged — legacy requirements docs retired`.
+4. Decide the trailer: a staged path is exempt when it matches a `DEFAULT_EXEMPT` pattern in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh` (its test-file patterns are in `${CLAUDE_PLUGIN_ROOT}/lib/test-patterns.gitignore`) or a pattern in `docs/requirements/.drift-ignore` (gitignore syntax). When every staged path is exempt, use no trailer. When any is not (a `.pdf` at the root, a `.docx` outside `docs/`), end the message with `Requirements: unchanged — legacy requirements docs retired`.
 5. Stage the link fixes and commit as in step 5 of `SKILL.md`. Message: `Retire legacy requirements docs`, with a body listing the deleted files, then the files whose links changed.
 
 Then report: the sections kept (ADRs and requirements) and discarded, the docs deleted, the links fixed, the ticket filed, and that the repo is fully conformed (with `progress.md` gone, a re-run has nothing to offer).
