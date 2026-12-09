@@ -13,11 +13,11 @@
 # compares Statements with it, so both read the same boundaries. With
 # --attributes it prints, for every requirement, live or retired, `<file>`,
 # `<req-id>`, `live` or `retired` (from its heading), and the values of its
-# first `- Status:` and `- Verification:` attribute lines (trimmed, CR dropped;
-# empty when missing), each NUL-terminated, and exits 0: the trace check
-# (lib/trace-check.sh) reads requirements with it. Attribute lines count from
-# a requirement's `- Status:` to the next heading. Every mode exits 2 on an error: no file given, a NUL byte in a file (it would end a
-# --statements field early), a path
+# first `- Status:` and `- Verification:` lines between its heading and the
+# next heading, in any order (trimmed, CR dropped; empty when missing), each
+# NUL-terminated, and exits 0: the trace check (lib/trace-check.sh) reads
+# requirements with it. Every mode exits 2 on an error: no file given, a NUL
+# byte in a file (it would end a --statements field early), a path
 # that isn't a readable regular file, or a heading that names a requirement
 # (any `#`s, then `req-` or `~~req-`, in any case) but isn't exactly
 # `### req-xxx-nnn: <title>` or `### ~~req-xxx-nnn~~: <title>`.
@@ -49,16 +49,20 @@ perl -e '
       undef $id;
     };
     # The requirement being read for --attributes: [id, live|retired, status,
-    # verification], with $in_attrs set from its `- Status:` line on.
-    my ($req, $in_attrs);
+    # verification], until the next heading.
+    my $req;
     my $close_req = sub {
       print join("\0", $file, map { $_ // "" } @$req[0 .. 3]), "\0" if $req && $mode eq "attributes";
-      ($req, $in_attrs) = (undef, 0);
+      undef $req;
     };
     my $value = sub { my $v = shift; $v =~ s/\A\s+|\s+\z//g; $v };
     while (my $line = <$fh>) {
       $line =~ s/\r?\n\z//;
       $line =~ /\0/ and do { print STDERR "req-check: $file:$.: contains a NUL byte\n"; exit 2 };
+      if ($req) {   # read alongside the Statement rules below, never instead of them
+        $req->[2] //= $value->($1) if $line =~ /^- Status:(.*)/;
+        $req->[3] //= $value->($1) if $line =~ /^- Verification:(.*)/;
+      }
       if ($line =~ /^\s*#+\s*(?:~~\s*)?req-/i) {
         $close_statement->();
         $close_req->();
@@ -70,11 +74,8 @@ perl -e '
       } elsif ($line =~ /^#{1,6}\s/) {
         $close_statement->();
         $close_req->();
-      } elsif ($line =~ /^- Status:(.*)/) {
+      } elsif ($line =~ /^- Status:/) {
         $close_statement->();
-        if ($req && !$in_attrs) { $req->[2] = $value->($1); $in_attrs = 1 }
-      } elsif ($in_attrs && $line =~ /^- Verification:(.*)/) {
-        $req->[3] //= $value->($1);
       } elsif (defined $id) {
         $text .= "$line\n";
         $count++ while $line =~ /\bshall\b/gi;

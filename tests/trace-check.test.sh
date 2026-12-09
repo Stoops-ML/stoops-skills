@@ -159,6 +159,36 @@ tests/a.test.sh: req-xyz-001: undefined
 tests/a.test.sh: req-zzz-001: undefined
 tests/a.test.sh: req-pay-003: undefined'
 
+new_repo d3named
+retired authentication.md req-aut-001 'test: src/old.py "old"'
+file src/old.py 'def test_old(): "req-aut-404"'
+expect "d3: a file named only by a retired requirement's Verification is read" 1 \
+'src/old.py: req-aut-404: undefined'
+
+# The Areas table spells the file Authentication.md; the file is
+# authentication.md. Exact spelling, so the same result on every filesystem.
+new_repo d3case
+req authentication.md req-aut-001 approved 'test: TBD'
+sed -i 's/| authentication.md |/| Authentication.md |/' docs/requirements/README.md
+file tests/a.test.sh 'test "req-aut-001"'
+check "d3case: the table spells the file with a capital" grep -q '| Authentication.md |' docs/requirements/README.md
+expect "d3: a table file name differing only in case from the area file doesn't resolve" 1 \
+'tests/a.test.sh: req-aut-001: undefined'
+
+new_repo d1order
+file tests/a.test.sh 'test "req-aut-001 ok"'
+printf '# Area\n\n## Requirements\n\n### req-aut-001: Out of order\n\nThe system shall.\n\n- Verification: test: tests/gone.sh "x"\n- Status: implemented\n' > docs/requirements/authentication.md
+expect "d1: a Verification before Status is still checked" 1 \
+'docs/requirements/authentication.md: req-aut-001: tests/gone.sh is not a tracked file'
+
+new_repo d1deleted
+file tests/a.test.sh 'test "req-aut-001 ok"'
+req authentication.md req-aut-001 approved 'test: tests/a.test.sh "req-aut-001 ok"'
+rm tests/a.test.sh
+check "d1deleted: the test file is tracked but gone from the working tree" eval '[ -n "$(git ls-files tests/a.test.sh)" ] && [ ! -e tests/a.test.sh ]'
+expect "d1: a tracked test file missing from the working tree says so" 1 \
+'docs/requirements/authentication.md: req-aut-001: tests/a.test.sh is missing from the working tree'
+
 # --- Whole repo ---
 
 new_repo clean

@@ -8,9 +8,10 @@
 #
 # 1. Verification → test. Every requirement that isn't retired and has a
 #    `test: <path> "<name>"` Verification, whatever its status: <path>
-#    (relative to the repo root) must be a tracked file, and <name> (everything
-#    between the first `"` after the path and the last `"` on the line) must
-#    occur in it as an exact substring; a name only in a comment counts.
+#    (relative to the repo root) must be a tracked file present in the working
+#    tree, and <name> (everything between the first `"` after the path and the
+#    last `"` on the line) must occur in it as an exact substring; a name only
+#    in a comment counts.
 #    A `test:` Verification of any other shape is `cannot parse Verification`.
 # 2. implemented → test. An `implemented` requirement with `test: TBD`, a bare
 #    `TBD`, no Verification, or a method other than test, inspection, analysis
@@ -20,8 +21,9 @@
 #    requirement: `undefined` when xxx isn't a code in the README's Areas table
 #    or the ID isn't in that Area's file, `retired` when it is retired there.
 #    Test files are the tracked files matching lib/test-patterns.gitignore,
-#    plus every tracked file a `test:` Verification names; .drift-ignore
-#    doesn't widen the set. Legacy IDs are not checked. <file> is the test file.
+#    plus every tracked file a `test:` Verification names (a retired
+#    requirement's too); .drift-ignore doesn't widen the set. Legacy IDs are
+#    not checked. <file> is the test file.
 #
 # Errors: not in a git repo, no docs/requirements/README.md, or a file
 # req-check can't parse (its reason on stderr).
@@ -85,7 +87,9 @@ perl -e '
   my @area_files = grep { $_ ne $readme && -f $_ } sort glob("docs/requirements/*.md");
   my %is_area = map { $_ => 1 } @area_files;
   my %seen;
-  my @table_files = grep { !$is_area{$_} && -f $_ && !$seen{$_}++ } sort values %area_file;
+  # A table file outside the area files counts only when tracked under exactly
+  # that name (not just -f, which matches any case on Windows).
+  my @table_files = grep { !$is_area{$_} && $tracked{$_} && -f $_ && !$seen{$_}++ } sort values %area_file;
 
   # Every requirement in the area files and the files the table names, from
   # req-check --attributes.
@@ -101,35 +105,49 @@ perl -e '
     }
   }
 
-  # Each file s requirements: id => live or retired (live if any copy is).
+  # Per file, each requirement ID => "live" or "retired" (live if any copy is).
   my %defined;
   for my $r (@reqs) {
-    my $d = \$defined{$r->{file}}{$r->{id}};
-    $$d = $r->{retired} ? "retired" : "live" unless ($$d // "") eq "live";
+    my $state = \$defined{$r->{file}}{$r->{id}};
+    $$state = $r->{retired} ? "retired" : "live" unless ($$state // "") eq "live";
   }
 
-  my (@findings, @named);
-  for my $r (grep { $is_area{$_->{file}} && !$_->{retired} } @reqs) {
-    my ($v, $impl, $reason) = ($r->{ver}, $r->{implemented});
-    if ($v eq "") { $reason = "implemented with no Verification" if $impl }
-    elsif ($v eq "TBD") { $reason = "implemented with Verification: TBD" if $impl }
-    elsif ($v =~ /^test:\s*TBD$/) { $reason = "implemented with test: TBD" if $impl }
-    elsif ($v =~ /^test:(.*)$/) {
-      if ($1 =~ /^\s*([^"]*?)\s*"(.+)"\s*$/ && length $1) {
-        my ($path, $name) = ($1, $2);
-        push @named, $path;
-        my $content = $tracked{$path} && -f $path ? slurp($path) : undef;
-        if (!defined $content) { $reason = "$path is not a tracked file" }
-        elsif (index($content, $name) < 0) { $reason = "no test \"$name\" in $path" }
-      } else { $reason = "cannot parse Verification" }
+  # The kind of a Verification value, plus path and name for kind "test".
+  sub verification {
+    my $v = shift;
+    return "none" if $v eq "";
+    return "tbd" if $v eq "TBD";
+    return "test-tbd" if $v =~ /^test:\s*TBD$/;
+    if ($v =~ /^test:(.*)$/) {
+      return ("test", $1, $2) if $1 =~ /^\s*([^"]*?)\s*"(.+)"\s*$/ && length $1;
+      return "bad-test";
     }
-    elsif ($v !~ /^(?:inspection|analysis|demonstration):\s*\S/) { $reason = "cannot parse Verification" if $impl }
+    return "other" if $v =~ /^(?:inspection|analysis|demonstration):\s*\S/;
+    return "bad";
+  }
+  my %implemented_reason = (none => "implemented with no Verification", tbd => "implemented with Verification: TBD",
+    "test-tbd" => "implemented with test: TBD", bad => "cannot parse Verification");
+
+  # Directions 1 and 2, and the files Verifications name (retired ones too).
+  my (@findings, @verification_paths);
+  for my $r (grep { $is_area{$_->{file}} } @reqs) {
+    my ($kind, $path, $name) = verification($r->{ver});
+    push @verification_paths, $path if $kind eq "test";
+    next if $r->{retired};
+    my $reason;
+    if ($kind eq "test") {
+      if (!$tracked{$path}) { $reason = "$path is not a tracked file" }
+      elsif (!-f $path) { $reason = "$path is missing from the working tree" }
+      elsif (index(slurp($path) // fail("$path: $!"), $name) < 0) { $reason = "no test \"$name\" in $path" }
+    }
+    elsif ($kind eq "bad-test") { $reason = "cannot parse Verification" }
+    elsif ($r->{implemented}) { $reason = $implemented_reason{$kind} }
     push @findings, "$r->{file}: $r->{id}: $reason" if defined $reason;
   }
 
   # Direction 3: each Requirement ID in a test file, once per file.
   %seen = ();
-  for my $test (sort grep { $tracked{$_} && -f $_ && !$seen{$_}++ } nul_list($tests_list), @named) {
+  for my $test (sort grep { $tracked{$_} && -f $_ && !$seen{$_}++ } nul_list($tests_list), @verification_paths) {
     my $content = slurp($test) // fail("$test: $!");
     my %cited;
     while ($content =~ /(?<![A-Za-z0-9])(req-([a-z]{3})-[0-9]+)(?![0-9])/g) {

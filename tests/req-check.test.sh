@@ -210,7 +210,6 @@ attributes "--attributes lists live and retired requirements with Status and Ver
 ### req-aut-010: No Verification
 
 The system shall log.
-- Verification: in the Statement, not an attribute
 
 - Status: implemented
 - Rationale: Audits.
@@ -219,12 +218,19 @@ The system shall log.
 ## Notes
 
 - Verification: after a heading that isn't a requirement's
+
+### req-aut-012: Out of order, no Status
+
+The system shall order.
+
+- Verification: test: tests/o.sh "before any Status"
+- Verification: a second one is ignored
 EOF
 printf '### req-aut-011: Quoted name\n\nThe system shall quote.\n\n- Status:  implemented \r\n- Verification:  test: tests/a.sh "req-aut-011 says \"hi\""  \r\n'
 } > attrs.md
 check "attrs.md has a CR" has_cr attrs.md
-attributes "--attributes: a missing Verification is empty; values are trimmed, CR dropped, quotes kept" 0 \
-  "$(printf 'attrs.md|req-aut-010|live|implemented||attrs.md|req-aut-011|live|implemented|test: tests/a.sh "req-aut-011 says "hi""|')" \
+attributes "--attributes: a missing Verification is empty, one before Status or with no Status is read; values are trimmed, CR dropped, quotes kept" 0 \
+  "$(printf 'attrs.md|req-aut-010|live|implemented||attrs.md|req-aut-012|live||test: tests/o.sh "before any Status"|attrs.md|req-aut-011|live|implemented|test: tests/a.sh "req-aut-011 says "hi""|')" \
   attrs.md
 attributes "--attributes on a heading it can't parse exits 2" 2 "" badhead1.md
 attributes "--attributes on a NUL byte exits 2" 2 "" nul.md
