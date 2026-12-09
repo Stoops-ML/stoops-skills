@@ -6,8 +6,14 @@
 
 **Status:** ready-for-agent
 
-- [ ] The test-file patterns are written once in the repo; the hook loads them rather than listing its own copy (manual: grep for `__tests__/`)
-- [ ] Existing `tests/drift-check.test.sh` cases pass unedited; give the pass count in the notes
-- [ ] A new case covers an input the existing cases don't: a `*.spec.*` file in a nested directory is still exempt (`tests/drift-check.test.sh`)
-- [ ] The hook fails closed when the shared patterns can't be loaded: a missing or unreadable file denies, not allows (`tests/drift-check.test.sh`)
-- [ ] `tests/syntax-check.test.sh` passes
+- [x] The test-file patterns are written once in the repo; the hook loads them rather than listing its own copy (manual: grep for `__tests__/`)
+- [x] Existing `tests/drift-check.test.sh` cases pass unedited; give the pass count in the notes
+- [x] A new case covers an input the existing cases don't: a `*.spec.*` file in a nested directory is still exempt (`tests/drift-check.test.sh`)
+- [x] The hook fails closed when the shared patterns can't be loaded: a missing or unreadable file denies, not allows (`tests/drift-check.test.sh`)
+- [x] `tests/syntax-check.test.sh` passes
+
+## Notes
+
+- The patterns live in `lib/test-patterns.gitignore` (gitignore syntax, read as data, never sourced). The hook reads it into `DEFAULT_EXEMPT` under `# Tests`, with `\r` stripped so a CRLF checkout matches the same files. A missing, unreadable or empty file is denied with "Drift check can't read its test-file patterns (lib/test-patterns.gitignore in the plugin). Reinstall the plugin."
+- `git grep __tests__` outside `.scratch/` finds no other copy of the list: only the README's user-facing list, the test fixture paths in `tests/drift-check.test.sh`, and the `templates.test.sh` guard that `/conform` doesn't copy the list. The `conform` skill still points at `DEFAULT_EXEMPT` in the hook, whose comment names the shared file.
+- `tests/drift-check.test.sh`: 183 passed, 0 failed (the 180 existing cases unedited, plus the nested `*.spec.*` case and the missing and unreadable cases). The two fail-closed cases were checked red against the old hook (they allowed the commit). The full `tests/all.sh` run passed, including `syntax-check.test.sh`.

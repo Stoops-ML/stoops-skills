@@ -790,6 +790,31 @@ for GROUP in TESTS LOCKFILES DOCS PLUMBING; do
   unset -n FILES
 done
 
+if case_start "exempt tests: a *.spec.* file in a nested directory passes without a trailer"; then
+  adopt
+  stage packages/web/src/components/button/button.spec.tsx
+  run_hook Bash 'git commit -m "Tidy"'
+  assert_allow
+  case_end
+fi
+
+# The test-file patterns come from lib/test-patterns.gitignore. A copy of the
+# hook whose lib/ lacks a readable one must deny a source commit, not allow it.
+for BROKEN in missing unreadable; do
+  if case_start "test patterns $BROKEN: a commit staging a test file is denied"; then
+    PLUGIN="$WORK/plugin-$BROKEN"
+    mkdir -p "$PLUGIN/hooks" "$PLUGIN/lib"
+    cp "$HOOK" "$PLUGIN/hooks/"
+    # A directory in the file's place: it exists, but cat can't read it.
+    [ "$BROKEN" = unreadable ] && mkdir "$PLUGIN/lib/test-patterns.gitignore"
+    adopt
+    stage tests/a.py
+    HOOK="$PLUGIN/hooks/drift-check.sh" run_hook Bash 'git commit -m "Tidy"'
+    assert_deny "Drift check can't read its test-file patterns (lib/test-patterns.gitignore in the plugin). Reinstall the plugin."
+    case_end
+  fi
+done
+
 # shall: a requirement the commit adds, or whose Statement it changes, has at
 # most one "shall".
 deny_shall() {
