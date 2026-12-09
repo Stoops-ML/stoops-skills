@@ -22,14 +22,14 @@ Read the Area's code (its paths in `progress.md`), the tests that exercise it, a
 
 Before showing anything, check the draft and fix what the checks find:
 
-1. Run `bash ${CLAUDE_PLUGIN_ROOT}/lib/req-check.sh docs/requirements/<file>.md`. Each line it prints, `<file>: <req-id>: <n> "shall"s`, is a requirement with more than one "shall": split it into one requirement per "shall", giving each new one the next free ID. Exit 2 is an error its message names, such as a heading that isn't `### req-<code>-<nnn>: <title>`: fix it.
+1. Run `bash ${CLAUDE_PLUGIN_ROOT}/lib/req-check.sh docs/requirements/<file>.md`. Each line it prints, `<file>: <req-id>: <n> "shall"s`, is a requirement whose Statement has more than one "shall": split it into one requirement per "shall", giving each new one the next free Requirement ID. Exit 2 is an error its message names, such as a heading that isn't `### req-<code>-<nnn>: <title>`: fix it. Run the script again after every change to the file.
 2. Run the checks from the repo's `CODING_STANDARDS.md` `## Requirements` section:
-   - Per requirement: one behaviour, a real rationale (not a restatement of the statement).
+   - Per requirement: a Statement with a "shall", one behaviour, a real rationale (not a restatement of the Statement).
    - Across the file: contradictions, duplicates, failure behaviour nobody specified (a failure path in the code with no requirement of its own).
 
 Done when:
 
-- `req-check.sh` exits 0 on the file as it stands after the last fix (run it again after every change);
+- `req-check.sh` exits 0 on the file as it stands after the last fix;
 - every failure path in the Area's code has a requirement of its own;
 - every test that exercises the Area is on a requirement's Verification, or listed as **Tests with no requirement** for review;
 - every token matching a `progress.md` Legacy ID pattern near the Area is on a requirement, or listed as **Unmapped Legacy IDs** for review.
