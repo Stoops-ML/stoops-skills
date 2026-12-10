@@ -31,12 +31,15 @@
 #   maps_clear           <efforts> | none                map, no spec, no open tickets
 #   maps_frontier        <efforts: first frontier ticket> | none
 #   needs_triage         <files> | none                  Status: needs-triage anywhere under .scratch
-#   tbd_implemented      <area files> | none             implemented requirement with Verification: ... TBD
+#   broken_traces        <n> | none | error (<reason>)   findings of lib/trace-check.sh; none when
+#                                                        conformed=no or there are none; error with the
+#                                                        check's first stderr line when it fails
 
 set -u
 # Ticket parsing (see lib/tickets.sh for what it defines), shared
 # with the ticket board. Loaded before the cd, while our own path still resolves.
-. "$(dirname "${BASH_SOURCE[0]}")/../../lib/tickets.sh" || exit 1
+lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../lib" && pwd)" || exit 1
+. "$lib/tickets.sh" || exit 1
 cd "${1:-.}" || exit 1
 
 list_or_none() { if [ -n "$1" ]; then echo "$1"; else echo none; fi; }
@@ -123,15 +126,16 @@ while IFS= read -r f; do
 done < <(find .scratch -name '*.md' 2>/dev/null | sort)
 echo "needs_triage=$(list_or_none "$triage")"
 
-# --- implemented requirements that still say TBD ---
-tbd=""
-for f in docs/requirements/*.md; do
-  [ -f "$f" ] || continue
-  [ "$(basename "$f")" = README.md ] && continue
-  if tr -d '\r' < "$f" | awk '
-    /^### / { st=""; if (hit) found=1; hit=0 }
-    /^- Status: implemented/ { st="implemented" }
-    /^- Verification:.*TBD/ { if (st == "implemented") hit=1 }
-    END { if (hit) found=1; exit !found }'; then tbd="$tbd${tbd:+ }$f"; fi
-done
-echo "tbd_implemented=$(list_or_none "$tbd")"
+# --- broken traces (lib/trace-check.sh) ---
+traces=none
+if [ -f docs/requirements/README.md ]; then
+  terr="$(mktemp)" || exit 1
+  tcode=0; tout="$(bash "$lib/trace-check.sh" 2>"$terr")" || tcode=$?
+  case "$tcode" in
+    0) ;;
+    1) traces="$(printf '%s\n' "$tout" | grep -c .)" ;;
+    *) traces="error ($(tr -d '\r' < "$terr" | grep -m1 . || echo "exit $tcode"))" ;;
+  esac
+  rm -f "$terr"
+fi
+echo "broken_traces=$traces"

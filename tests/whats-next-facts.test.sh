@@ -29,15 +29,23 @@ ticket() {   # ticket <dir> <nn> <status> [blocked-by]
   mkdir -p "$1/issues"
   printf '# %s\n\n**Blocked by:** %s\n\n**Status:** %s\n' "$2" "${4:-none}" "$3" > "$1/issues/$2-t.md"
 }
+selected() {   # selected <name>: the case matches a filter (or there are none)
+  [ "${#FILTERS[@]}" -gt 0 ] || return 0
+  local p
+  for p in "${FILTERS[@]}"; do [[ "$1" == "$p"* ]] && return 0; done
+  return 1
+}
 expect() {   # expect <name> <key> <value-regex>
-  if [ "${#FILTERS[@]}" -gt 0 ]; then
-    local p hit=0
-    for p in "${FILTERS[@]}"; do [[ "$1" == "$p"* ]] && hit=1; done
-    [ "$hit" = 1 ] || return 0
-  fi
+  selected "$1" || return 0
   ran=$((ran + 1))
   got="$(bash "$FACTS" "$r" | grep "^$2=" | head -1)"
   if printf '%s' "$got" | grep -Eq "^$2=$3\$"; then echo "ok   - $1"; else echo "FAIL - $1: got '$got', want $2=$3"; failed=1; fi
+}
+absent() {   # absent <name> <key>: facts.sh prints no line for <key>
+  selected "$1" || return 0
+  ran=$((ran + 1))
+  got="$(bash "$FACTS" "$r" | grep "^$2=")"
+  if [ -z "$got" ]; then echo "ok   - $1"; else echo "FAIL - $1: got '$got', want no $2 line"; failed=1; fi
 }
 
 new_repo nosetup;                                   expect "setup: nothing" setup 'no \(missing: instructions section, issue tracker doc\)'
@@ -135,11 +143,29 @@ echo '# Spec' > .scratch/m/spec.md;                 expect "map: with a spec it 
 new_repo triage --setup; mkdir -p .scratch/i; printf '# Bug\n\nStatus: needs-triage\n' > .scratch/i/bug.md
 expect "needs_triage" needs_triage '\.scratch/i/bug\.md'
 
-new_repo tbd --setup; mkdir -p docs/requirements
-printf '### req-aut-001: A\n\n- Status: implemented\n- Verification: test: TBD\n\n### req-aut-002: B\n\n- Status: approved\n- Verification: test: TBD\n' > docs/requirements/auth.md
-expect "tbd: implemented with TBD" tbd_implemented 'docs/requirements/auth\.md'
-printf '### req-aut-001: A\n\n- Status: implemented\n- Verification: test: tests/a "x"\n\n### req-aut-002: B\n\n- Status: approved\n- Verification: test: TBD\n' > docs/requirements/auth.md
-expect "tbd: only approved ones say TBD" tbd_implemented none
+new_repo traces --setup;                            expect "traces: not conformed" broken_traces none
+mkdir -p docs/requirements tests
+cat > docs/requirements/README.md <<'EOF'
+# Requirements
+
+## Areas
+
+| Code | Area | File | Scope |
+|---|---|---|---|
+| aut | Authentication | auth.md | Sign-in. |
+EOF
+printf 'test "req-aut-001 works"\n' > tests/a.test.sh
+printf '### req-aut-001: A\n\nThe system shall work.\n\n- Status: implemented\n- Verification: test: tests/a.test.sh "req-aut-001 works"\n' > docs/requirements/auth.md
+commit;                                             expect "traces: clean conformed repo" broken_traces none
+printf '### req-aut-002: B\n\nThe system shall also work.\n\n- Status: implemented\n- Verification: test: TBD\n' >> docs/requirements/auth.md
+expect "traces: an implemented test: TBD requirement counts" broken_traces 1
+printf '### req-aut-003: C\n\nThe system shall wait.\n\n- Status: approved\n- Verification: test: TBD\n' >> docs/requirements/auth.md
+expect "traces: an approved test: TBD requirement doesn't" broken_traces 1
+printf 'test "req-aut-009 typo"\n' > tests/b.test.sh; git add tests/b.test.sh
+expect "traces: the count of findings" broken_traces 2
+absent "traces: tbd_implemented is gone" tbd_implemented
+printf '### req-aut-004 No colon\n' >> docs/requirements/auth.md
+expect "traces: a trace-check error is an error value" broken_traces 'error \(.*cannot parse requirement heading.*\)'
 
 if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi
 [ "$failed" = 0 ] && echo "all passed" || { echo "FAILED"; exit 1; }

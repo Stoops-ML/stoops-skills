@@ -40,11 +40,11 @@ First match wins.
 | 8 | There is a range in flight and a review in this session covered it as it is now | On a branch: if the range's ticket isn't resolved yet, first commit its `Status: resolved` on the branch, then `/pr` if `remote=yes`, else merge to main. On `main`: push `main`, then `/pr` |
 | 9 | A build just finished in this session | `/retro` |
 | 10 | `/retro` just ran in this session | `/clear` |
-| 11 | `tbd_implemented` isn't `none` | fill in the `TBD` pass criterion in that file |
-| 12 | An open question needs a runnable answer | `/prototype` |
-| 13 | A grilling just finished in this session, other than one run inside `/triage` (its agent brief is already the issue's contract) | `/to-spec` |
-| 14 | `specs_without_tickets` isn't `none` | `/to-tickets` |
-| 15 | `frontier` isn't `none` | `/clear`, then `/implement <first frontier ticket>` (or `/implement-spec`) |
+| 11 | An open question needs a runnable answer | `/prototype` |
+| 12 | A grilling just finished in this session, other than one run inside `/triage` (its agent brief is already the issue's contract) | `/to-spec` |
+| 13 | `specs_without_tickets` isn't `none` | `/to-tickets` |
+| 14 | `frontier` isn't `none` | `/clear`, then `/implement <first frontier ticket>` (or `/implement-spec`) |
+| 15 | `broken_traces` is a number, and `claimed` and `frontier` are both `none` | fix the broken traces: `bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh` lists them |
 | 16 | `maps_clear` isn't `none` | `/to-spec` from that map |
 | 17 | `maps_frontier` isn't `none` | `/wayfinder <that map>` |
 | 18 | `needs_triage` isn't `none` | `/triage` |
@@ -62,7 +62,8 @@ Notes:
   - Otherwise there is none.
 
   "Covered it as it is now": a review in this session had that range, and no commit has landed on the branch since. A review of another range doesn't count, and a commit added after the review (a review fix, say) makes the range unreviewed again. A commit that only changes `Status:` lines in ticket or spec files (the resolve commit) doesn't.
-- **Row 15.** The first frontier ticket is the first entry of `frontier` (space-separated): `ready-for-agent` or with no triage role, unblocked, unclaimed, first by number within a feature. Issues still at `needs-triage`, `needs-info` or `ready-for-human` are not frontier; triaged `/conform` issues are. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
+- **Row 14.** The first frontier ticket is the first entry of `frontier` (space-separated): `ready-for-agent` or with no triage role, unblocked, unclaimed, first by number within a feature. Issues still at `needs-triage`, `needs-info` or `ready-for-human` are not frontier; triaged `/conform` issues are. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
+- **Row 15 and the traces note.** Traces already broken shouldn't derail the work in hand. When `broken_traces` isn't `none` and another row wins, the answer carries a `Note:` line instead; row 15 wins only when nothing is claimed and the frontier is empty (rows above it, such as a review in flight, still come first). An `error (<reason>)` value is never a recommendation, only a note naming the reason.
 - **Row 19 vs row 20.** A foggy effort is too big for one session; a scoped idea fits in one.
 
 ## 3. Warn on disagreement
@@ -84,6 +85,9 @@ Output, nothing else (no alternatives, no table, no explanation of the other row
 Next: <command>
 Why: <one line>
 Started by: <you type it | Claude can run it>
+Note: <n> broken traces; bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh lists them
+                       (only when broken_traces is a number and row 15 didn't win;
+                        for an error value: "Note: the trace check failed: <reason>")
 ```
 
 Name the real ticket, map or Spec from the facts, never a placeholder.
