@@ -41,11 +41,14 @@ expect() {   # expect <name> <key> <value-regex>
   got="$(bash "$FACTS" "$r" | grep "^$2=" | head -1)"
   if printf '%s' "$got" | grep -Eq "^$2=$3\$"; then echo "ok   - $1"; else echo "FAIL - $1: got '$got', want $2=$3"; failed=1; fi
 }
-absent() {   # absent <name> <key>: facts.sh prints no line for <key>
+absent() {   # absent <name> <key>: facts.sh ran to its last key (broken_traces) and printed no <key> line
   selected "$1" || return 0
   ran=$((ran + 1))
-  got="$(bash "$FACTS" "$r" | grep "^$2=")"
-  if [ -z "$got" ]; then echo "ok   - $1"; else echo "FAIL - $1: got '$got', want no $2 line"; failed=1; fi
+  local all; all="$(bash "$FACTS" "$r")"
+  got="$(printf '%s\n' "$all" | grep "^$2=")"
+  if ! printf '%s\n' "$all" | grep -q '^broken_traces='; then echo "FAIL - $1: facts.sh printed no broken_traces line"; failed=1
+  elif [ -n "$got" ]; then echo "FAIL - $1: got '$got', want no $2 line"; failed=1
+  else echo "ok   - $1"; fi
 }
 
 new_repo nosetup;                                   expect "setup: nothing" setup 'no \(missing: instructions section, issue tracker doc\)'

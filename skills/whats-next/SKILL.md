@@ -63,7 +63,7 @@ Notes:
 
   "Covered it as it is now": a review in this session had that range, and no commit has landed on the branch since. A review of another range doesn't count, and a commit added after the review (a review fix, say) makes the range unreviewed again. A commit that only changes `Status:` lines in ticket or spec files (the resolve commit) doesn't.
 - **Row 14.** The first frontier ticket is the first entry of `frontier` (space-separated): `ready-for-agent` or with no triage role, unblocked, unclaimed, first by number within a feature. Issues still at `needs-triage`, `needs-info` or `ready-for-human` are not frontier; triaged `/conform` issues are. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
-- **Row 15 and the traces note.** Traces already broken shouldn't derail the work in hand. When `broken_traces` isn't `none` and another row wins, the answer carries a `Note:` line instead; row 15 wins only when nothing is claimed and the frontier is empty (rows above it, such as a review in flight, still come first). An `error (<reason>)` value is never a recommendation, only a note naming the reason.
+- **The traces note.** Traces already broken shouldn't derail the work in hand. When `broken_traces` isn't `none` and a row other than 15 wins, add a `Note:` line to the answer (section 4): `Note: <n> broken traces` for a number, `Note: the trace check failed: <reason>` for an `error (<reason>)` value. Show an error value only as that note.
 - **Row 19 vs row 20.** A foggy effort is too big for one session; a scoped idea fits in one.
 
 ## 3. Warn on disagreement
@@ -85,9 +85,7 @@ Output, nothing else (no alternatives, no table, no explanation of the other row
 Next: <command>
 Why: <one line>
 Started by: <you type it | Claude can run it>
-Note: <n> broken traces; bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh lists them
-                       (only when broken_traces is a number and row 15 didn't win;
-                        for an error value: "Note: the trace check failed: <reason>")
+Note: <traces note>    (zero or one, see "The traces note")
 ```
 
 Name the real ticket, map or Spec from the facts, never a placeholder.

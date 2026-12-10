@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] `broken_traces` is the finding count in a repo with broken traces, `none` in a clean conformed repo and in an unconformed one (`tests/whats-next-facts.test.sh`, `traces:` cases)
 - [x] A trace-check error shows as an error value, not as `none` (same test)
@@ -14,6 +14,6 @@
 
 ## Trial notes
 
-- The `whats-next` table is a prompt, so it was tried by hand: in a scratch repo with one broken trace (a Verification naming a test name that isn't in the file), `facts.sh` printed `broken_traces=1`. With a `ready-for-agent` ticket open, walking the table gave row 14 (`/clear`, then `/implement .scratch/f/issues/01-t.md`) with the `Note:` line. With the ticket resolved (`claimed` and `frontier` both `none`), row 15 won: fix the broken traces.
+- The `whats-next` table is a prompt, and the installed plugin is an older copy without this change, so its `SKILL.md` was followed by hand from the repo root: in a scratch repo with one broken trace (a Verification naming a test name that isn't in the file), `facts.sh` printed `broken_traces=1`. With a `ready-for-agent` ticket open, walking the table gave row 14 (`/clear`, then `/implement .scratch/f/issues/01-t.md`) with the `Note:` line. With the ticket resolved (`claimed` and `frontier` both `none`), row 15 won: fix the broken traces.
 - The error value is `error (<first stderr line of the trace check>)`; the skill shows it only as a note, never as a recommendation.
 - Removing row 11 (`tbd_implemented`) and inserting the traces row after the frontier row kept rows 16–21 at their numbers; the frontier row is now 14.

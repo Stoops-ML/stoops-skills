@@ -129,13 +129,13 @@ echo "needs_triage=$(list_or_none "$triage")"
 # --- broken traces (lib/trace-check.sh) ---
 traces=none
 if [ -f docs/requirements/README.md ]; then
-  terr="$(mktemp)" || exit 1
-  tcode=0; tout="$(bash "$lib/trace-check.sh" 2>"$terr")" || tcode=$?
-  case "$tcode" in
+  trace_err="$(mktemp)" || exit 1
+  trace_code=0; trace_out="$(bash "$lib/trace-check.sh" 2>"$trace_err")" || trace_code=$?
+  case "$trace_code" in
     0) ;;
-    1) traces="$(printf '%s\n' "$tout" | grep -c .)" ;;
-    *) traces="error ($(tr -d '\r' < "$terr" | grep -m1 . || echo "exit $tcode"))" ;;
+    1) traces="$(printf '%s\n' "$trace_out" | grep -c .)" ;;
+    *) traces="error ($(tr -d '\r' < "$trace_err" | grep -m1 . || echo "exit $trace_code"))" ;;
   esac
-  rm -f "$terr"
+  rm -f "$trace_err"
 fi
 echo "broken_traces=$traces"
