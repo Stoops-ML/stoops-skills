@@ -43,7 +43,10 @@ tpl_v="$(lines "$readme" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 
 skill_v="$(lines "$ROOT/skills/conform/SKILL.md" | grep -o -m1 'Format version: v[0-9]*' | grep -o 'v[0-9]*$')"
 fixture_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v1.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
 [ -n "$tpl_v" ] && [ "$tpl_v" = "$skill_v" ] && ok "SKILL.md progress example version matches the README template ($tpl_v)" || fail "format version: template '$tpl_v', SKILL.md progress example '$skill_v'"
-[ "$tpl_v" = v5 ] && ok "format version is v5" || fail "format version is '$tpl_v', want v5"
+[ "$tpl_v" = v6 ] && ok "format version is v6" || fail "format version is '$tpl_v', want v6"
+# The trace check line sits directly under the Verification bullet.
+trace_line='The trace check (`lib/trace-check.sh`) fails when a `test:` pass criterion or a Requirement ID cited in a test doesn'"'"'t resolve.'
+lines "$readme" | grep -A1 -F -- '- **Verification**' | tail -1 | grep -q -F -- "$trace_line" && ok "README names the trace check under the Verification bullet" || fail "README must say, under the Verification bullet: $trace_line"
 echo "$source_attr" | grep -q -F '`<path> @ <sha>`' && ok "README pins a doc Source to the commit it was read at" || fail 'README Source must give the pinned form `<path> @ <sha>`'
 echo "$source_attr" | grep -q -F 'one allowed edit' && echo "$source_attr" | grep -q -F 'appending ` @ <sha>`' && ok "README allows appending a pin as the one edit to an existing Source" || fail 'README Source must allow appending ` @ <sha>` as the one allowed edit'
 lines "$readme" | grep -F -- '- **Rationale**' | grep -q -F 'docs/adr/' && ok "README says a Rationale may link to an ADR" || fail "README Rationale must describe the ADR link"
@@ -62,7 +65,7 @@ lines "$readme" | grep -q -x '## Conventions' && ok "README has ## Conventions" 
 
 [ "$(lines "$T/coding-standards-requirements.md" | head -1)" = "## Requirements" ] && ok "CODING_STANDARDS text starts with ## Requirements" || fail "CODING_STANDARDS text heading"
 cs="$(lines "$T/coding-standards-requirements.md" | tr '\n' ' ' | tr -s ' ')"
-for w in 'no "shall"' 'more than one behaviour in one statement' 'a requirement whose `Source:` names a path that does not exist' '`conform (…)`' 'area files the range does not touch'; do
+for w in 'test name contains its Requirement ID' 'no "shall"' 'more than one behaviour in one statement' 'a requirement whose `Source:` names a path that does not exist' '`conform (…)`' 'area files the range does not touch'; do
   echo "$cs" | grep -q -F "$w" && ok "CODING_STANDARDS text mentions '$w'" || fail "CODING_STANDARDS text must mention '$w'"
 done
 
@@ -115,6 +118,8 @@ echo "$legacy_form" | grep -q -x '   State: pending' && echo "$legacy_form" | gr
 retire="$ROOT/skills/conform/retire.md"
 grep -q -E '^## 9. Retire legacy requirements docs' "$skill" && grep -q -F 'skills/conform/retire.md' "$skill" && [ -f "$retire" ] && ok "conform step 9 points at an existing retire.md" || fail "step 9 must point at skills/conform/retire.md, which must exist"
 grep -q -F 'bash ${CLAUDE_PLUGIN_ROOT}/lib/req-check.sh docs/requirements/<file>.md' "$draft" && [ -f "$ROOT/lib/req-check.sh" ] && ok "draft-area.md's Check runs an existing lib/req-check.sh" || fail 'draft-area.md Check must run `bash ${CLAUDE_PLUGIN_ROOT}/lib/req-check.sh docs/requirements/<file>.md`, which must exist'
+grep -q -F 'bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh' "$draft" && [ -f "$ROOT/lib/trace-check.sh" ] && ok "draft-area.md's Check runs an existing lib/trace-check.sh" || fail 'draft-area.md Check must run `bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh`, which must exist'
+grep -q -F 'trace-check.sh` reports nothing for the Area' "$draft" && ok "draft-area.md's Check is done only when the trace check reports nothing for the Area" || fail "draft-area.md Check must not be done while the trace check reports findings for the Area"
 grep -q -F '`<path> @ <sha>`' "$draft" && ok "draft-area.md pins a doc Source as <path> @ <sha>" || fail 'draft-area.md must write a doc Source as `<path> @ <sha>`'
 
 wn="$ROOT/skills/whats-next/SKILL.md"

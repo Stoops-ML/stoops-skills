@@ -6,9 +6,17 @@
 
 **Status:** ready-for-agent
 
-- [ ] The `conform` skill's Check runs the trace check and doesn't mark an Area reviewed while it reports findings for that Area (manual: read the text, and `bash tests/templates.test.sh` for the links)
-- [ ] The requirements README template has the new line under the Verification bullet and the `v6` marker; the conform skill states v6 wherever it names the current version (`bash tests/templates.test.sh`, extended to check the line)
-- [ ] The review template's Requirement-ID-in-test-name rule is unchanged (`bash tests/templates.test.sh` checks the phrase is still there)
-- [ ] Trial: `/conform` followed by hand on `conform-trial-setup.sh <dir>`, with one draft Verification naming a mistyped test. The trace check reports it and the reviewed area file has it fixed (`conform-trial-check.sh` for the mechanical facts; the fix is manual)
-- [ ] Trial: a re-run on `conform-trial-setup.sh <dir> --installed` upgrades the README to v6 (`conform-rerun-check.sh <repo> <before> upgrade`)
-- [ ] `bash tests/templates.test.sh` passes
+- [x] The `conform` skill's Check runs the trace check and doesn't mark an Area reviewed while it reports findings for that Area (manual: read the text, and `bash tests/templates.test.sh` for the links)
+- [x] The requirements README template has the new line under the Verification bullet and the `v6` marker; the conform skill states v6 wherever it names the current version (`bash tests/templates.test.sh`, extended to check the line)
+- [x] The review template's Requirement-ID-in-test-name rule is unchanged (`bash tests/templates.test.sh` checks the phrase is still there)
+- [x] Trial: `/conform` followed by hand on `conform-trial-setup.sh <dir>`, with one draft Verification naming a mistyped test. The trace check reports it and the reviewed area file has it fixed (`conform-trial-check.sh` for the mechanical facts; the fix is manual)
+- [x] Trial: a re-run on `conform-trial-setup.sh <dir> --installed` upgrades the README to v6 (`conform-rerun-check.sh <repo> <before> upgrade`)
+- [x] `bash tests/templates.test.sh` passes
+
+## Trial notes
+
+Both trials were followed by hand from this branch's `skills/conform/` files, with `${CLAUDE_PLUGIN_ROOT}` read as this repo's root: the installed plugin is an older copy, and a nested `claude -p` run needs the user's approval. I stood in for the user and approved each proposal.
+
+- **Check trial**, `../stoops-trial-04a` (`conform-trial-setup.sh <dir>`): the install went in at v6 with Areas aut/bil/cfg, `/dist/` and `/vendor/` ignored, Legacy pattern `AUTH-\d+`, and an empty legacy-docs list. The `aut` draft named `tests/test_auth.py "test_login_succeeds_with_valid_pasword"` on req-aut-004. `trace-check.sh` exited 1 with `docs/requirements/authentication.md: req-aut-004: no test "test_login_succeeds_with_valid_pasword" in tests/test_auth.py`. Correcting the name to the test as it is brought it to exit 0. It stayed at 0 after approval, and the Area was then committed as reviewed (5 `proposed`, every rationale unknown; gap and bug issues filed). `conform-trial-check.sh ../stoops-trial-04a aut authentication.md src/auth/login.py src/billing/charge.py` reported all ok, and the committed area file has no `pasword`.
+- **Upgrade trial**, `../stoops-trial-04b` (`--installed`, v1, partly conformed): the re-run's Upgrade replaced the README format span (now v6, trace-check line included) and the CLAUDE.md section. `CODING_STANDARDS.md`'s `## Requirements` already matched the template, so nothing was written. There were no doc `Source:` entries to pin (no `--legacy`). `progress.md` was set to v6 and left out of the commit, as rerun.md says. There was no ADR pass because the repo has no `docs/adr/`. `conform-rerun-check.sh ../stoops-trial-04b 3e46e69 upgrade` reported all ok.
+- **Full suite** (`tests/all.sh`): every suite passes; `drift-check.test.sh` 196 passed, 0 failed.

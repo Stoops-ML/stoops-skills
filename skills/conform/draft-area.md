@@ -26,10 +26,12 @@ Before showing anything, check the draft and fix what the checks find:
 2. Run the checks from the repo's `CODING_STANDARDS.md` `## Requirements` section:
    - Per requirement: a Statement with a "shall", one behaviour, a real rationale (not a restatement of the Statement).
    - Across the file: contradictions, duplicates, failure behaviour nobody specified (a failure path in the code with no requirement of its own).
+3. Run `bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh` from the repo root. It reads the whole repo, untracked draft included, and prints `<file>: <req-id>: <reason>` per broken trace. The Area's findings are the lines whose `<file>` is `docs/requirements/<file>.md`, and the lines for a test file whose `<req-id>` has the Area's code. Fix each in the draft: correct a mistyped path or test name in a Verification to the test as it is, or, where no test covers the requirement, apply the On approval table. A test citing an ID the draft lacks means a requirement is missing or numbered differently: renumber, or add it. Leave other Areas' findings alone. Exit 2 is an error its message names: fix it. Run the script again after every change to the file.
 
 Done when:
 
 - `req-check.sh` exits 0 on the file as it stands after the last fix;
+- `trace-check.sh` reports nothing for the Area after the last fix (it may still exit 1 for other Areas' findings); an Area with broken traces is never marked `reviewed`;
 - every failure path in the Area's code has a requirement of its own;
 - every test that exercises the Area is on a requirement's Verification, or listed as **Tests with no requirement** for review;
 - every token matching a `progress.md` Legacy ID pattern near the Area is on a requirement, or listed as **Unmapped Legacy IDs** for review.
