@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The `conform` skill's Check runs the trace check and doesn't mark an Area reviewed while it reports findings for that Area (manual: read the text, and `bash tests/templates.test.sh` for the links)
 - [x] The requirements README template has the new line under the Verification bullet and the `v6` marker; the conform skill states v6 wherever it names the current version (`bash tests/templates.test.sh`, extended to check the line)
@@ -20,3 +20,15 @@ Both trials were followed by hand from this branch's `skills/conform/` files, wi
 - **Check trial**, `../stoops-trial-04a` (`conform-trial-setup.sh <dir>`): the install went in at v6 with Areas aut/bil/cfg, `/dist/` and `/vendor/` ignored, Legacy pattern `AUTH-\d+`, and an empty legacy-docs list. The `aut` draft named `tests/test_auth.py "test_login_succeeds_with_valid_pasword"` on req-aut-004. `trace-check.sh` exited 1 with `docs/requirements/authentication.md: req-aut-004: no test "test_login_succeeds_with_valid_pasword" in tests/test_auth.py`. Correcting the name to the test as it is brought it to exit 0. It stayed at 0 after approval, and the Area was then committed as reviewed (5 `proposed`, every rationale unknown; gap and bug issues filed). `conform-trial-check.sh ../stoops-trial-04a aut authentication.md src/auth/login.py src/billing/charge.py` reported all ok, and the committed area file has no `pasword`.
 - **Upgrade trial**, `../stoops-trial-04b` (`--installed`, v1, partly conformed): the re-run's Upgrade replaced the README format span (now v6, trace-check line included) and the CLAUDE.md section. `CODING_STANDARDS.md`'s `## Requirements` already matched the template, so nothing was written. There were no doc `Source:` entries to pin (no `--legacy`). `progress.md` was set to v6 and left out of the commit, as rerun.md says. There was no ADR pass because the repo has no `docs/adr/`. `conform-rerun-check.sh ../stoops-trial-04b 3e46e69 upgrade` reported all ok.
 - **Full suite** (`tests/all.sh`): every suite passes; `drift-check.test.sh` 196 passed, 0 failed.
+
+## Review notes
+
+`/mattpocock-skills:code-review 1629e4a` (Standards and Spec in parallel). Fixed in the follow-up commit:
+
+- The "reports nothing for the Area" gate held only at Check time; review can drop or renumber requirements afterwards. It moved to Bookkeeping step 1, which runs the trace check again before the Area is marked `reviewed`. The Check's Done-when now asks for each finding to be fixed or listed for review (this also removes the prohibition and the repeated other-Areas caveat).
+- A requirement with no test gets `test: TBD` during the Check; it no longer points at the On approval table, which sets statuses before approval.
+- A test citing an ID the draft lacks is renumbered or added only when the test checks a real behaviour; otherwise it goes under **Unresolved citations**, and the user decides (a requirement, or a citation fix to the test in its own commit).
+- Exit 2 is fixed only when it names a file trace-check can't parse; any other error is reported.
+- "the Area's code" in step 3 now reads as the area code (`req-<code>-<nnn>`), not the Area's source.
+
+Kept as is: the exact-sentence README check in `templates.test.sh` (the ticket specifies that line) and the repeated "Exit 2 … run again" tails of Check steps 1 and 3 (each step stands alone).

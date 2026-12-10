@@ -119,7 +119,8 @@ retire="$ROOT/skills/conform/retire.md"
 grep -q -E '^## 9. Retire legacy requirements docs' "$skill" && grep -q -F 'skills/conform/retire.md' "$skill" && [ -f "$retire" ] && ok "conform step 9 points at an existing retire.md" || fail "step 9 must point at skills/conform/retire.md, which must exist"
 grep -q -F 'bash ${CLAUDE_PLUGIN_ROOT}/lib/req-check.sh docs/requirements/<file>.md' "$draft" && [ -f "$ROOT/lib/req-check.sh" ] && ok "draft-area.md's Check runs an existing lib/req-check.sh" || fail 'draft-area.md Check must run `bash ${CLAUDE_PLUGIN_ROOT}/lib/req-check.sh docs/requirements/<file>.md`, which must exist'
 grep -q -F 'bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh' "$draft" && [ -f "$ROOT/lib/trace-check.sh" ] && ok "draft-area.md's Check runs an existing lib/trace-check.sh" || fail 'draft-area.md Check must run `bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh`, which must exist'
-grep -q -F 'trace-check.sh` reports nothing for the Area' "$draft" && ok "draft-area.md's Check is done only when the trace check reports nothing for the Area" || fail "draft-area.md Check must not be done while the trace check reports findings for the Area"
+lines "$draft" | sed -n '/^### Bookkeeping/,$p' | grep -E '^1\. ' | grep -q -F 'go on only when it reports nothing for the Area' && ok "draft-area.md re-runs the trace check before marking the Area reviewed" || fail "draft-area.md Bookkeeping must start with a trace check that reports nothing for the Area"
+lines "$draft" | sed -n '/^### Review/,/^### /p' | grep -q -F '**Unresolved citations**' && ok "draft-area.md's Review lists unresolved citations" || fail "draft-area.md Review must list **Unresolved citations**"
 grep -q -F '`<path> @ <sha>`' "$draft" && ok "draft-area.md pins a doc Source as <path> @ <sha>" || fail 'draft-area.md must write a doc Source as `<path> @ <sha>`'
 
 wn="$ROOT/skills/whats-next/SKILL.md"
