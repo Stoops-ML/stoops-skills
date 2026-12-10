@@ -26,7 +26,7 @@ mattpocock-skills comes from the official `claude-plugins-official` marketplace,
 /plugin install stoops-skills@stoops-skills
 ```
 
-The skills are `/conform` and `/whats-next`. Their full names are `/stoops-skills:conform` and `/stoops-skills:whats-next`.
+The skills are `/conform`, `/whats-next` and `/ticket-board`. Their full names are `/stoops-skills:conform`, `/stoops-skills:whats-next` and `/stoops-skills:ticket-board`.
 
 ### Developing the plugin
 
@@ -91,7 +91,7 @@ Walking through it:
 5. **Review and ship.** `/code-review` checks the range, then `/pr` or a merge lands it.
 6. **Close out.** `/retro`, then `/clear` for a fresh context and the next idea.
 
-Which skills you type yourself: `/setup-matt-pocock-skills`, `/conform`, `/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/wayfinder`, `/triage`, `/retro` and `/clear` are user-only, so Claude can't start them and will tell you to type them. Claude can run `/diagnosing-bugs`, `/code-review`, `/prototype` and `/pr` itself. `/whats-next` can be started by either of you.
+Which skills you type yourself: `/setup-matt-pocock-skills`, `/conform`, `/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/wayfinder`, `/triage`, `/retro` and `/clear` are user-only, so Claude can't start them and will tell you to type them. Claude can run `/diagnosing-bugs`, `/code-review`, `/prototype` and `/pr` itself. `/whats-next` and `/ticket-board` can be started by either of you.
 
 ## The requirements-first step
 
@@ -117,7 +117,7 @@ A Spec opens with user stories: who wants a behaviour, and why. When `/to-spec` 
 
 A stories file is written once and never maintained. It has no IDs and no status, and it is not a requirement: the Requirements stay the only record of what the system does, and a story never overrides one. A requirement written from a Spec names the stories file as its `Source:`, as in the example above. A bug fix with no Spec names its ticket instead.
 
-A repo that doesn't keep `.scratch/` loses nothing: the trace goes through the stories file, so `Source:` never points at a file that isn't kept. Only the stories file's `Spec:` line may dangle. Existing `Source:` entries are left as written; the convention applies to Specs written from now on.
+A repo that doesn't keep `.scratch/` loses nothing: the trace goes through the stories file, so every `Source:` stays readable: it names a file that is kept, or a legacy requirements doc pinned as `<path> @ <sha>`, which `git show <sha>:<path>` reads after `/conform` deletes the doc. Only the stories file's `Spec:` line may dangle. Existing `Source:` entries are left as written; the convention applies to Specs written from now on.
 
 ### Status lifecycle
 
@@ -147,6 +147,8 @@ The plugin ships a `PreToolUse` hook that checks each `git commit` Claude runs. 
   Manifests such as `package.json` and `pyproject.toml` are still checked.
 - To exempt more files, such as generated code or vendored libraries, list them in `docs/requirements/.drift-ignore`. It uses gitignore syntax, so a `!pattern` can't re-include a file under an excluded directory (write `vendor/*`, not `vendor/`, if you need exceptions). Its patterns add to the defaults and can't replace them: a `!pattern` there re-includes only files that the same file exempted. The hook reads the file as committed in `HEAD`, so a commit can't exempt its own files: commit a change to `.drift-ignore` before the files it exempts.
 - Patterns match case-sensitively on every OS, so `Docs/` is not `docs/`.
+- A commit that stages an area file is denied when a requirement it adds, or whose Statement it changes, has more than one "shall" (counted by `lib/req-check.sh` on the staged file). The message names the file and ID; split the requirement. A requirement is matched by its ID across all area files at `HEAD`, so moving one between files, or editing only its attributes, doesn't count as a change, and old two-"shall" requirements don't block unrelated edits.
+- A commit that stages an area file, `docs/requirements/README.md` or a test file (by the test patterns above) is denied when it adds a broken trace: a `test:` Verification whose file or test name no longer resolves, a test citing an undefined or retired Requirement ID, or an `implemented` requirement with no test (found by `lib/trace-check.sh` on the staged files and on `HEAD`). Only traces broken in the staged files but not at `HEAD` count, so old breakage doesn't block unrelated work. The message lists each one; fix it in the same commit, since no trailer overrides it.
 - The check is active only in repos that have `docs/requirements/README.md`. Elsewhere it does nothing.
 - Only `git commit` is checked. `merge`, `rebase`, `cherry-pick` and `revert` pass.
 - Only Claude's commits are checked. The hook is a Claude Code hook, not a git hook, so your own commits are never touched.
@@ -165,9 +167,10 @@ The `## Requirements` section of `CODING_STANDARDS.md` tells `/code-review` to:
 ## Conforming an existing repo
 
 1. **Run `/setup-matt-pocock-skills`.** You start it; Claude can't. `/conform` stops with that instruction if Matt's setup hasn't run.
-2. **Run `/conform` and approve the Areas.** It proposes Areas, `.drift-ignore` patterns and Legacy ID patterns, and you edit them until you approve. It then installs the conventions in one commit, which switches the drift check on. Until you review an Area, the drift check ignores its files.
-3. **Review each Area.** `/conform` drafts that Area's requirements from the code, shows them with the conflicts, stale docs and suspected bugs it found, and commits them once you approve. One Area per commit; you can stop and carry on in a later session.
+2. **Run `/conform` and approve the Areas.** It proposes Areas, `.drift-ignore` patterns, Legacy ID patterns and the repo's legacy requirements docs (older docs, such as those under `docs/specs/`, that the Requirements will replace), and you edit them until you approve. It then installs the conventions in one commit, which switches the drift check on. Until you review an Area, the drift check ignores its files.
+3. **Review each Area.** `/conform` drafts that Area's requirements from the code, fixes any broken trace the trace check finds in the draft (such as a mistyped test name in a Verification), shows them with the conflicts, stale docs and suspected bugs it found, and commits them once you approve. One Area per commit; you can stop and carry on in a later session.
 4. **Re-run `/conform`** to resume the next pending Area, or to upgrade the installed conventions when the plugin's format version has moved on. If nothing has changed it says so and does nothing.
+5. **Retire the legacy requirements docs.** Once every Area is reviewed, `/conform` offers this step: right after the last Area's commit, and again on each later re-run until you finish or decline it. It lists each doc's sections that no requirement covers, asks you per section for an ADR, a *proposed* requirement or discard, and commits what you keep. When there are follow-ups (the new requirements, content that fits no Area, the remaining open items), it files them in one `needs-triage` ticket. It then shows the files it would delete and waits for an explicit yes; nothing is deleted without it. The delete commit removes the docs and `.scratch/conform/progress.md` and fixes links to the docs; Legacy IDs such as `AUTH-12` stay as written. You can decline: the docs are kept, `/conform` stops offering, and you can still ask for the step later.
 
 A repo with no source (nothing tracked outside the drift check's exempt patterns) has nothing to propose: `/conform` skips steps 2 and 3 and just installs the conventions in one commit, with an empty Area table. `/to-spec` proposes the first Area when your first idea reaches it.
 
@@ -177,18 +180,21 @@ Along the way:
 - **Conflicts become issues.** Suspected bugs are filed as `needs-triage` issues, and each Area's untested requirements go into one verification-gaps issue.
 - **Existing tests keep their names.** `/conform` never renames a test or adds an ID to one; it records the test's name as it is.
 - **Old IDs become Legacy IDs.** Tokens such as `AUTH-12` that you confirm as requirement IDs are carried on the matching requirement as `Legacy ID`.
+- **Doc sources are pinned to a commit.** A requirement drawn from a doc names it as `Source: <path> @ <sha>`, the commit the doc was read at, so its origin stays readable after the doc is deleted. Upgrading a repo conformed at an older format pins its existing bare doc paths the same way.
 
 ## Not sure what's next?
 
-`/whats-next` reads the repo and the conversation, and recommends exactly one next step, naming whether you or Claude starts it. It changes nothing. Some common answers (it walks 20 rules top to bottom and the first match wins; if the repo and the conversation disagree it warns first):
+`/whats-next` reads the repo and the conversation, and recommends exactly one next step, naming whether you or Claude starts it. It changes nothing. Some common answers (it walks 21 rules top to bottom and the first match wins; if the repo and the conversation disagree it warns first):
 
 | When | It recommends |
 |---|---|
 | Matt's setup hasn't run | `/setup-matt-pocock-skills` |
 | The repo isn't conformed | `/conform` |
+| Every Area is reviewed, and retiring the legacy requirements docs is offered or under way | `/conform` |
 | You're describing something broken | `/diagnosing-bugs` |
-| A branch is ahead of `main` and hasn't been reviewed | `/code-review main` |
-| It's been reviewed | `/pr`, or merge to main when there's no remote |
+| A branch is ahead of `main` and hasn't been reviewed | `/mattpocock-skills:code-review main` |
+| Local `main` has unpushed commits (a branch merged before review) | `/mattpocock-skills:code-review origin/main` (its upstream) |
+| It's been reviewed | `/pr`, or merge to main when there's no remote (on `main`: push it, then `/pr`) |
 | A build just finished | `/retro`, then `/clear` |
 | A grilling just finished | `/to-spec` |
 | A Spec has no tickets | `/to-tickets` |
@@ -197,7 +203,27 @@ Along the way:
 | A scoped idea | `/grill-with-docs` |
 | Nothing in flight | `/ask-matt` |
 
-It forgets the conversation after `/clear`. The repo's state survives, but facts like "I just reviewed this branch" don't, so a branch ahead of `main` gets `/code-review` again.
+It forgets the conversation after `/clear`. The repo's state survives, but facts like "I just reviewed this branch" don't, so a branch ahead of `main`, or a `main` ahead of its upstream, gets a review again.
+
+The review is Matt's skill, typed in full as `/mattpocock-skills:code-review`. The plain `/code-review` is Claude Code's built-in review: given a bare commit it reviews that one commit, not the changes since it. If you use the built-in, give it the range: `/code-review <base>..HEAD`.
+
+## The ticket board
+
+`/ticket-board` shows where the work stands: every feature's open tickets under `.scratch/`, grouped by feature and ordered by number. Each line gives the ticket's status, its type when it has one, whether it is free or blocked (and by which open tickets), and which ticket is the frontier, the one `/whats-next` would pick. It only reads the ticket files; it changes none of them. For example, `/ticket-board login-hardening` might print:
+
+```
+Tickets: 3 open, 2 closed
+
+login-hardening
+  03  Lock after repeated failures  [ready-for-agent] [free] [frontier]
+  04  Unlock by email               [ready-for-agent] [blocked by 03]
+  05  Audit lockouts                [needs-triage] [free]
+```
+
+- By default only open tickets are shown: anything not `resolved` or `wontfix`.
+- `--all` adds the resolved and wontfix tickets.
+- `--html` also writes the board as a self-contained HTML page at `.scratch/.status/index.html` (gitignored) and prints its path. On the page you can filter by feature, status, type and blocked or free, search titles, and see a chart of statuses per feature. The page is a snapshot, not a live view: it shows when it was generated, and each run with `--html` rewrites it.
+- A feature name, such as `/ticket-board ticket-board`, shows only that feature. An unknown name lists the features there are.
 
 ## Matt's other skills
 

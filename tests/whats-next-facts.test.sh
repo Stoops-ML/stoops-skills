@@ -2,13 +2,16 @@
 # Tests skills/whats-next/facts.sh: builds small scratch repos, one per repo
 # fact, and checks the key=value lines it prints. The decision table itself is a
 # prompt, tried by hand (see docs/agents/workflow.md).
-#   bash tests/whats-next-facts.test.sh
+#   bash tests/whats-next-facts.test.sh [filter ...]
+# A filter is the start of a case name (`frontier:`); only matching cases run
+# facts.sh. The scratch repos are still built, so each case sees the same state.
 
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FACTS="$ROOT/skills/whats-next/facts.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-failed=0
+failed=0 ran=0
+FILTERS=("$@")
 
 new_repo() {   # new_repo <name> [--setup]
   r="$tmp/$1"; mkdir -p "$r"; cd "$r" || exit 1
@@ -21,13 +24,31 @@ new_repo() {   # new_repo <name> [--setup]
   : > .keep; git add -A; git -c user.name=t -c user.email=t@e commit -q -m init
 }
 commit() { git add -A; git -c user.name=t -c user.email=t@e commit -q -m "${1:-c}"; }
+merge() { git -c user.name=t -c user.email=t@e merge -q --no-ff -m merge "$1"; }   # merge <branch>, always a merge commit
 ticket() {   # ticket <dir> <nn> <status> [blocked-by]
   mkdir -p "$1/issues"
   printf '# %s\n\n**Blocked by:** %s\n\n**Status:** %s\n' "$2" "${4:-none}" "$3" > "$1/issues/$2-t.md"
 }
+selected() {   # selected <name>: the case matches a filter (or there are none)
+  [ "${#FILTERS[@]}" -gt 0 ] || return 0
+  local p
+  for p in "${FILTERS[@]}"; do [[ "$1" == "$p"* ]] && return 0; done
+  return 1
+}
 expect() {   # expect <name> <key> <value-regex>
+  selected "$1" || return 0
+  ran=$((ran + 1))
   got="$(bash "$FACTS" "$r" | grep "^$2=" | head -1)"
   if printf '%s' "$got" | grep -Eq "^$2=$3\$"; then echo "ok   - $1"; else echo "FAIL - $1: got '$got', want $2=$3"; failed=1; fi
+}
+absent() {   # absent <name> <key> <present-key>: facts.sh printed <present-key> (so it ran) and no <key> line
+  selected "$1" || return 0
+  ran=$((ran + 1))
+  local all; all="$(bash "$FACTS" "$r")"
+  got="$(printf '%s\n' "$all" | grep "^$2=")"
+  if ! printf '%s\n' "$all" | grep -q "^$3="; then echo "FAIL - $1: facts.sh printed no $3 line"; failed=1
+  elif [ -n "$got" ]; then echo "FAIL - $1: got '$got', want no $2 line"; failed=1
+  else echo "ok   - $1"; fi
 }
 
 new_repo nosetup;                                   expect "setup: nothing" setup 'no \(missing: instructions section, issue tracker doc\)'
@@ -45,6 +66,32 @@ expect "conform_partial: all reviewed" conform_partial no
 printf '# conform: pending areas\n# bil: Billing\n/src/billing/\n' > docs/requirements/.drift-ignore
 expect "conform_partial: pending block alone" conform_partial yes
 
+new_repo retire --setup; mkdir -p docs/requirements .scratch/conform; : > docs/requirements/README.md
+expect "conform_retire: no progress.md (retired)" conform_retire none
+printf '1. aut — Auth — reviewed\n\n## Open items\n\nState: pending\n' > .scratch/conform/progress.md
+expect "conform_retire: no section, State: line elsewhere" conform_retire none
+legacy() {   # legacy <state> [eol]: progress.md with the section after one holding its own State: line
+  local eol="${2:-}"
+  sed "s/\$/$eol/" > .scratch/conform/progress.md <<EOF
+1. aut — Auth — reviewed
+
+## ADRs
+
+State: kept
+
+## Legacy requirements docs
+
+State: $1
+
+- docs/specs/auth.md
+EOF
+}
+legacy pending;                                     expect "conform_retire: pending" conform_retire pending
+legacy drafted;                                     expect "conform_retire: drafted" conform_retire drafted
+legacy kept;                                        expect "conform_retire: kept" conform_retire kept
+legacy drafted $'\r';                               expect "conform_retire: CRLF progress.md" conform_retire drafted
+legacy reviewed;                                    expect "conform_retire: unknown state" conform_retire none
+
 new_repo claimed --setup; ticket .scratch/f 01 claimed; commit
 expect "claimed: lists the ticket" claimed '\.scratch/f/issues/01-t\.md'
 expect "dirty: clean tree" dirty no
@@ -55,6 +102,21 @@ new_repo branch --setup;                            expect "ahead: on main" ahea
 expect "remote: none" remote no
 git checkout -q -b feat; echo y > a; commit;        expect "ahead: one commit" ahead 1
 git remote add origin /nowhere;                     expect "remote: present" remote yes
+expect "unpushed: remote but main tracks nothing" unpushed none
+expect "upstream: remote but main tracks nothing" upstream none
+
+new_repo nopush --setup;                            expect "unpushed: no remote" unpushed none
+expect "upstream: no remote" upstream none
+git init -q --bare "$tmp/nopush-origin.git"; git remote add origin "$tmp/nopush-origin.git"
+git push -q -u origin main 2>/dev/null;             expect "unpushed: main level with upstream" unpushed 0
+expect "upstream: main tracks origin" upstream 'origin/main'
+git checkout -q -b feat; echo y > a; commit; git checkout -q main
+merge feat
+expect "unpushed: branch merged into local main, not pushed" unpushed 2
+expect "ahead: zero on main after the merge" ahead 0
+git checkout -q -b other;                           expect "unpushed: counts main from another branch" unpushed 2
+git update-ref -d refs/remotes/origin/main;         expect "unpushed: tracked ref gone" unpushed none
+expect "upstream: tracked ref gone" upstream none
 
 new_repo spec --setup; mkdir -p .scratch/f; echo '# Spec' > .scratch/f/spec.md
 expect "spec without tickets" specs_without_tickets 'f'
@@ -84,10 +146,29 @@ echo '# Spec' > .scratch/m/spec.md;                 expect "map: with a spec it 
 new_repo triage --setup; mkdir -p .scratch/i; printf '# Bug\n\nStatus: needs-triage\n' > .scratch/i/bug.md
 expect "needs_triage" needs_triage '\.scratch/i/bug\.md'
 
-new_repo tbd --setup; mkdir -p docs/requirements
-printf '### req-aut-001: A\n\n- Status: implemented\n- Verification: test: TBD\n\n### req-aut-002: B\n\n- Status: approved\n- Verification: test: TBD\n' > docs/requirements/auth.md
-expect "tbd: implemented with TBD" tbd_implemented 'docs/requirements/auth\.md'
-printf '### req-aut-001: A\n\n- Status: implemented\n- Verification: test: tests/a "x"\n\n### req-aut-002: B\n\n- Status: approved\n- Verification: test: TBD\n' > docs/requirements/auth.md
-expect "tbd: only approved ones say TBD" tbd_implemented none
+new_repo traces --setup;                            expect "traces: not conformed" broken_traces none
+mkdir -p docs/requirements tests
+cat > docs/requirements/README.md <<'EOF'
+# Requirements
 
+## Areas
+
+| Code | Area | File | Scope |
+|---|---|---|---|
+| aut | Authentication | auth.md | Sign-in. |
+EOF
+printf 'test "req-aut-001 works"\n' > tests/a.test.sh
+printf '### req-aut-001: A\n\nThe system shall work.\n\n- Status: implemented\n- Verification: test: tests/a.test.sh "req-aut-001 works"\n' > docs/requirements/auth.md
+commit;                                             expect "traces: clean conformed repo" broken_traces none
+printf '### req-aut-002: B\n\nThe system shall also work.\n\n- Status: implemented\n- Verification: test: TBD\n' >> docs/requirements/auth.md
+expect "traces: an implemented test: TBD requirement counts" broken_traces 1
+printf '### req-aut-003: C\n\nThe system shall wait.\n\n- Status: approved\n- Verification: test: TBD\n' >> docs/requirements/auth.md
+expect "traces: an approved test: TBD requirement doesn't" broken_traces 1
+printf 'test "req-aut-009 typo"\n' > tests/b.test.sh; git add tests/b.test.sh
+expect "traces: the count of findings" broken_traces 2
+absent "traces: tbd_implemented is gone" tbd_implemented broken_traces
+printf '### req-aut-004 No colon\n' >> docs/requirements/auth.md
+expect "traces: a trace-check error is an error value" broken_traces 'error \(.*cannot parse requirement heading.*\)'
+
+if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi
 [ "$failed" = 0 ] && echo "all passed" || { echo "FAILED"; exit 1; }

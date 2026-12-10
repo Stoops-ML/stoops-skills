@@ -1,0 +1,262 @@
+#!/usr/bin/env bash
+# Tests lib/trace-check.sh at its command line: each case builds a throwaway
+# git repo, runs the check from its root, and compares stdout and the exit code
+# (and stderr for errors).
+#   bash tests/trace-check.test.sh
+
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CHECK="$ROOT/lib/trace-check.sh"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export GIT_CEILING_DIRECTORIES="$tmp"   # a case's repo never finds one above it
+failed=0
+
+# new_repo <name>: an empty repo with a requirements README whose Areas table
+# has aut (authentication.md) and pay (payments.md), and no area files yet.
+new_repo() {
+  r="$tmp/$1"; mkdir -p "$r/docs/requirements"; cd "$r" || exit 1
+  git init -q -b main; git config core.autocrlf false
+  cat > docs/requirements/README.md <<'EOF'
+# Requirements
+
+## File format
+
+### req-zzz-001: An example in the format section, not an Area
+
+## Areas
+
+| Code | Area | File | Scope |
+|---|---|---|---|
+| aut | Authentication | authentication.md | Sign-in \| sign-out. |
+| pay | Payments | payments.md | Paying. |
+
+Retired area codes stay in the table, marked retired.
+EOF
+}
+# req <area-file> <id> <status> [<verification>]: appends a live requirement;
+# with no <verification> it has no Verification line.
+req() {
+  local f="docs/requirements/$1"
+  [ -f "$f" ] || printf '# Area\n\nScope.\n\n## Requirements\n\n' > "$f"
+  printf '### %s: A requirement\n\nThe system shall work.\n\n- Status: %s\n- Rationale: Reasons.\n' "$2" "$3" >> "$f"
+  [ "$#" -lt 4 ] || printf -- '- Verification: %s\n' "$4" >> "$f"
+  printf -- '- Source: docs/stories/x.md\n\n' >> "$f"
+}
+# retired <area-file> <id> [<verification>]: appends a retired requirement.
+retired() {
+  local f="docs/requirements/$1"
+  [ -f "$f" ] || printf '# Area\n\nScope.\n\n## Requirements\n\n' > "$f"
+  printf '### ~~%s~~: Old (retired)\n\nThe system shall not.\n\n- Status: retired\n- Rationale: Reasons.\n- Verification: %s\n- Source: docs/stories/x.md\n- Retired: replaced\n\n' \
+    "$2" "${3:-test: tests/gone.sh \"gone\"}" >> "$f"
+}
+# file <path> <content>: writes a file (content via printf %s) and stages it.
+file() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; git add -- "$1"; }
+
+# expect <name> <exit-code> <stdout>: runs the check in the current repo.
+# Leaves its stderr in $err.
+expect() {
+  local name="$1" want_code="$2" want_out="$3"
+  out="$(bash "$CHECK" 2>"$tmp/err")"; code=$?; err="$(cat "$tmp/err")"
+  if [ "$code" = "$want_code" ] && [ "$out" = "$want_out" ]; then
+    echo "ok   - $name"
+  else
+    echo "FAIL - $name: exit $code, want $want_code; stdout: [$out], want [$want_out]; stderr: $err"; failed=1
+  fi
+}
+# check <name> <command...>: passes when the command succeeds.
+check() {
+  local name="$1"; shift
+  if "$@"; then echo "ok   - $name"; else echo "FAIL - $name"; failed=1; fi
+}
+has_cr() { [ "$(tr -cd '\r' < "$1" | wc -c)" -gt 0 ]; }
+
+# --- Direction 1: Verification → test ---
+
+new_repo d1
+file tests/auth.test.sh '# req-aut-001
+test "req-aut-001 locks after 5 failures"
+# a comment naming "req-aut-002 only in a comment"'
+printf 'untracked "req-aut-004 untracked"\n' > tests/untracked.test.sh
+req authentication.md req-aut-001 implemented 'test: tests/auth.test.sh "req-aut-001 locks after 5 failures"'
+req authentication.md req-aut-002 approved 'test: tests/auth.test.sh "req-aut-002 only in a comment"'
+req authentication.md req-aut-003 proposed 'test: tests/auth.test.sh "req-aut-003 renamed"'
+req authentication.md req-aut-004 approved 'test: tests/untracked.test.sh "req-aut-004 untracked"'
+req authentication.md req-aut-005 approved 'test: tests/missing.test.sh "req-aut-005"'
+retired authentication.md req-aut-006 'test: tests/gone.sh "gone"'
+check "d1: the untracked test file exists and holds its name" grep -q 'req-aut-004 untracked' tests/untracked.test.sh
+expect "d1: a name not in the file, or a file that isn't tracked, is reported whatever the status; a comment counts; retired is skipped" 1 \
+'docs/requirements/authentication.md: req-aut-003: no test "req-aut-003 renamed" in tests/auth.test.sh
+docs/requirements/authentication.md: req-aut-004: tests/untracked.test.sh is not a tracked file
+docs/requirements/authentication.md: req-aut-005: tests/missing.test.sh is not a tracked file'
+
+new_repo d1quote
+file tests/q.test.sh 'it("req-aut-001 says \"hi\" twice", () => {})'
+req authentication.md req-aut-001 implemented 'test: tests/q.test.sh "req-aut-001 says \"hi\" twice"'
+req authentication.md req-aut-002 approved 'test: tests/q.test.sh req-aut-002 unquoted'
+req authentication.md req-aut-003 approved 'test: tests/q.test.sh "req-aut-003" trailing'
+req authentication.md req-aut-004 approved 'test: "req-aut-004 no path"'
+req authentication.md req-aut-005 approved 'test: tests/q.test.sh ""'
+req authentication.md req-aut-006 approved 'test:'
+expect "d1: a name holding quotes resolves; a test: line of the wrong shape is cannot parse Verification" 1 \
+'docs/requirements/authentication.md: req-aut-002: cannot parse Verification
+docs/requirements/authentication.md: req-aut-003: cannot parse Verification
+docs/requirements/authentication.md: req-aut-004: cannot parse Verification
+docs/requirements/authentication.md: req-aut-005: cannot parse Verification
+docs/requirements/authentication.md: req-aut-006: cannot parse Verification'
+
+# --- Direction 2: implemented → test ---
+
+new_repo d2
+file tests/ok.test.sh 'test "req-aut-001 works"'
+req authentication.md req-aut-001 implemented 'test: tests/ok.test.sh "req-aut-001 works"'
+req authentication.md req-aut-002 implemented 'test: TBD'
+req authentication.md req-aut-003 implemented
+req authentication.md req-aut-004 implemented 'TBD'
+req authentication.md req-aut-005 implemented 'by looking: at it'
+req authentication.md req-aut-006 implemented 'inspection: the lockout constant is 5'
+req authentication.md req-aut-007 implemented 'analysis: queueing model in docs/q.md'
+req authentication.md req-aut-008 implemented 'demonstration: sign in on staging'
+req authentication.md req-aut-009 approved 'test: TBD'
+req authentication.md req-aut-010 proposed
+req authentication.md req-aut-011 approved 'by looking: at it'
+retired authentication.md req-aut-012 'test: TBD'
+expect "d2: implemented with test: TBD, no Verification, TBD or an unparseable method is reported; other methods and other statuses are not" 1 \
+'docs/requirements/authentication.md: req-aut-002: implemented with test: TBD
+docs/requirements/authentication.md: req-aut-003: implemented with no Verification
+docs/requirements/authentication.md: req-aut-004: implemented with Verification: TBD
+docs/requirements/authentication.md: req-aut-005: cannot parse Verification'
+
+# --- Direction 3: test → requirement ---
+
+new_repo d3
+req authentication.md req-aut-001 approved 'test: TBD'
+retired authentication.md req-aut-002 'test: TBD'
+req authentication.md req-pay-003 approved 'test: TBD'   # in the wrong Area's file
+req payments.md req-pay-001 implemented 'test: src/lib.py "req-pay-001 pays"'
+file tests/a.test.sh 'test "req-aut-001 ok" "req-aut-002 old" "req-aut-009 typo"
+test "req-xyz-001 no such area" "req-zzz-001 only in the README" "req-aut-009 again"
+test "AUTH-12 is a Legacy ID" "prereq-aut-055 is not an ID" "req-pay-003 wrong file"'
+file src/deep/login.spec.ts 'it("req-pay-002 nested spec", () => {})'
+file src/lib.py 'def test_pays(): "req-pay-001 pays"  # req-aut-077'
+printf 'test "req-aut-099"\n' > tests/new.test.sh
+file docs/notes.md 'See req-aut-098.'
+file docs/adr/0001-x.md 'Decided for req-aut-098.'
+file docs/stories/x.md 'Story for req-aut-098.'
+file .scratch/f/issues/01-x.md 'Ticket for req-aut-098.'
+file src/other.py '# req-aut-097'
+file docs/requirements/.drift-ignore 'src/other.py'
+git add -A docs/requirements
+for f in tests/new.test.sh docs/notes.md docs/adr/0001-x.md docs/stories/x.md .scratch/f/issues/01-x.md src/other.py; do
+  check "d3: $f, which must not be read, cites an ID" grep -q 'req-aut-09' "$f"
+done
+check "d3: tests/new.test.sh is untracked" test -z "$(git ls-files tests/new.test.sh)"
+expect "d3: undefined (area code or number) and retired IDs in test files are reported, each once, in tracked test files and Verification-named files only" 1 \
+'src/deep/login.spec.ts: req-pay-002: undefined
+src/lib.py: req-aut-077: undefined
+tests/a.test.sh: req-aut-002: retired
+tests/a.test.sh: req-aut-009: undefined
+tests/a.test.sh: req-xyz-001: undefined
+tests/a.test.sh: req-zzz-001: undefined
+tests/a.test.sh: req-pay-003: undefined'
+
+new_repo d3named
+retired authentication.md req-aut-001 'test: src/old.py "old"'
+file src/old.py 'def test_old(): "req-aut-404"'
+expect "d3: a file named only by a retired requirement's Verification is read" 1 \
+'src/old.py: req-aut-404: undefined'
+
+# The Areas table spells the file Authentication.md; the file is
+# authentication.md. Exact spelling, so the same result on every filesystem.
+new_repo d3case
+req authentication.md req-aut-001 approved 'test: TBD'
+sed -i 's/| authentication.md |/| Authentication.md |/' docs/requirements/README.md
+file tests/a.test.sh 'test "req-aut-001"'
+check "d3case: the table spells the file with a capital" grep -q '| Authentication.md |' docs/requirements/README.md
+expect "d3: a table file name differing only in case from the area file doesn't resolve" 1 \
+'tests/a.test.sh: req-aut-001: undefined'
+
+new_repo d1order
+file tests/a.test.sh 'test "req-aut-001 ok"'
+printf '# Area\n\n## Requirements\n\n### req-aut-001: Out of order\n\nThe system shall.\n\n- Verification: test: tests/gone.sh "x"\n- Status: implemented\n' > docs/requirements/authentication.md
+expect "d1: a Verification before Status is still checked" 1 \
+'docs/requirements/authentication.md: req-aut-001: tests/gone.sh is not a tracked file'
+
+new_repo d1deleted
+file tests/a.test.sh 'test "req-aut-001 ok"'
+req authentication.md req-aut-001 approved 'test: tests/a.test.sh "req-aut-001 ok"'
+rm tests/a.test.sh
+check "d1deleted: the test file is tracked but gone from the working tree" eval '[ -n "$(git ls-files tests/a.test.sh)" ] && [ ! -e tests/a.test.sh ]'
+expect "d1: a tracked test file missing from the working tree says so" 1 \
+'docs/requirements/authentication.md: req-aut-001: tests/a.test.sh is missing from the working tree'
+
+# --- Whole repo ---
+
+new_repo clean
+file tests/auth.test.sh 'test "req-aut-001 locks"
+test "req-pay-001 pays"'
+req authentication.md req-aut-001 implemented 'test: tests/auth.test.sh "req-aut-001 locks"'
+req authentication.md req-aut-002 implemented 'inspection: read it'
+req payments.md req-pay-001 approved 'test: tests/auth.test.sh "req-pay-001 pays"'
+check "clean: a test cites req-pay-001" grep -q 'req-pay-001' tests/auth.test.sh
+check "clean: payments.md defines req-pay-001" grep -q '^### req-pay-001' docs/requirements/payments.md
+expect "a clean repo exits 0 with no output" 0 ""
+
+new_repo several
+file tests/a.test.sh 'test "req-aut-001 a" "req-aut-404"'
+file tests/b_test.py 'def test_b(): "req-pay-404"'
+req authentication.md req-aut-001 implemented 'test: tests/a.test.sh "req-aut-001 renamed"'
+req payments.md req-pay-001 implemented 'test: TBD'
+expect "several findings across area and test files each name their own file" 1 \
+'docs/requirements/authentication.md: req-aut-001: no test "req-aut-001 renamed" in tests/a.test.sh
+docs/requirements/payments.md: req-pay-001: implemented with test: TBD
+tests/a.test.sh: req-aut-404: undefined
+tests/b_test.py: req-pay-404: undefined'
+
+# --- Errors ---
+
+mkdir "$tmp/norepo"; cd "$tmp/norepo" || exit 1
+check "norepo: not inside a git repo" eval '! git rev-parse --git-dir >/dev/null 2>&1'
+expect "not in a git repo exits 2" 2 ""
+check "  with a reason on stderr" eval 'case "$err" in *"not in a git repository"*) true ;; *) false ;; esac'
+
+new_repo noreadme
+rm docs/requirements/README.md
+check "noreadme: there is no README" test ! -e docs/requirements/README.md
+expect "no docs/requirements/README.md exits 2" 2 ""
+check "  with a reason on stderr" eval 'case "$err" in *"no docs/requirements/README.md"*) true ;; *) false ;; esac'
+
+new_repo badhead
+req authentication.md req-aut-001 implemented 'inspection: read it'
+printf '### req-aut-002 No colon\n\nThe system shall.\n\n- Status: approved\n' >> docs/requirements/authentication.md
+check "badhead: the area file has a heading req-check can't parse" grep -q '^### req-aut-002 No colon' docs/requirements/authentication.md
+expect "an area file req-check can't parse exits 2" 2 ""
+check "  with a reason naming the file on stderr" eval 'case "$err" in *authentication.md*"cannot parse requirement heading"*) true ;; *) false ;; esac'
+
+# --- Line endings ---
+
+# lf and crlf are the same repo, but crlf's README, area file and test file
+# have CRLF line endings; both give the same findings in every direction.
+for le in lf crlf; do
+  new_repo "$le"
+  file tests/auth.test.sh 'test "req-aut-001 locks"
+test "req-aut-002 old" "req-aut-404"'
+  req authentication.md req-aut-001 implemented 'test: tests/auth.test.sh "req-aut-001 locks"'
+  retired authentication.md req-aut-002
+  req authentication.md req-aut-003 implemented 'test: tests/auth.test.sh "req-aut-003 renamed"'
+  req authentication.md req-aut-004 implemented 'test: TBD'
+  if [ "$le" = crlf ]; then
+    for f in docs/requirements/README.md docs/requirements/authentication.md tests/auth.test.sh; do
+      sed -i 's/$/\r/' "$f"
+      check "crlf: $f has CRLF line endings" has_cr "$f"
+    done
+    git add -A
+  fi
+  expect "$le: findings in every direction" 1 \
+'docs/requirements/authentication.md: req-aut-003: no test "req-aut-003 renamed" in tests/auth.test.sh
+docs/requirements/authentication.md: req-aut-004: implemented with test: TBD
+tests/auth.test.sh: req-aut-002: retired
+tests/auth.test.sh: req-aut-404: undefined'
+done
+
+[ "$failed" = 0 ] && echo "all passed"
+exit "$failed"

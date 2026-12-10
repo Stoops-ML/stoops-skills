@@ -790,6 +790,368 @@ for GROUP in TESTS LOCKFILES DOCS PLUMBING; do
   unset -n FILES
 done
 
+if case_start "exempt tests: a *.spec.* file in a nested directory passes without a trailer"; then
+  adopt
+  stage packages/web/src/components/button/button.spec.tsx
+  run_hook Bash 'git commit -m "Tidy"'
+  assert_allow
+  case_end
+fi
+
+# The test-file patterns come from lib/test-patterns.gitignore. A copy of the
+# hook whose lib/ lacks a readable one must deny a source commit, not allow it.
+for BROKEN in missing unreadable; do
+  if case_start "test patterns $BROKEN: a commit staging a test file is denied"; then
+    PLUGIN="$WORK/plugin-$BROKEN"
+    mkdir -p "$PLUGIN/hooks" "$PLUGIN/lib"
+    cp "$HOOK" "$PLUGIN/hooks/"
+    # A directory in the file's place: it exists, but cat can't read it.
+    [ "$BROKEN" = unreadable ] && mkdir "$PLUGIN/lib/test-patterns.gitignore"
+    adopt
+    stage tests/a.py
+    HOOK="$PLUGIN/hooks/drift-check.sh" run_hook Bash 'git commit -m "Tidy"'
+    assert_deny "Drift check can't read its test-file patterns (lib/test-patterns.gitignore in the plugin). Reinstall the plugin."
+    case_end
+  fi
+done
+
+# shall: a requirement the commit adds, or whose Statement it changes, has at
+# most one "shall".
+deny_shall() {
+  echo "Drift check: a requirement this commit adds or rewrites has more than one \"shall\" ($1). Split it into requirements with one \"shall\" each; error or rejection behaviour is its own requirement."
+}
+
+# area <path> <requirement>...: write an area file holding the requirements
+# given, each `<id>|<title>|<statement>|<status>`.
+area() {
+  local path="$1" req id title statement status; shift
+  mkdir -p "$(dirname "$path")"
+  {
+    printf '# Area\n\nThe system shall do what this area says.\n\n## Requirements\n'
+    for req in "$@"; do
+      IFS='|' read -r id title statement status <<< "$req"
+      printf '\n### %s: %s\n\n%s\n\n- Status: %s\n- Rationale: Users asked.\n' "$id" "$title" "$statement" "$status"
+    done
+  } > "$path"
+}
+ONE='req-aut-001|Lock|When a user fails sign-in 5 times, the system shall lock the account.|approved'
+TWO='req-aut-002|Parser|The parser shall not mutate its inputs and shall have no side effects other than logging.|approved'
+TWO_RESTATED='req-aut-001|Lock|When a user fails sign-in 5 times, the system shall lock the account and shall email the user.|approved'
+
+# Commit the area files given, as they stand, at HEAD.
+commit_areas() {
+  git add "$@"
+  git commit -q -m 'Add areas'
+}
+
+if case_start "smoke: shall: a new requirement with two \"shall\"s is denied, naming the file and ID"; then
+  adopt
+  area docs/requirements/auth.md "$ONE"
+  commit_areas docs/requirements/auth.md
+  area docs/requirements/auth.md "$ONE" "$TWO"
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit -m "Add parser requirement"'
+  assert_deny "$(deny_shall 'docs/requirements/auth.md: req-aut-002: 2 "shall"s')"
+  case_end
+fi
+
+if case_start "shall: rewriting a one-\"shall\" Statement to have two is denied"; then
+  adopt
+  area docs/requirements/auth.md "$ONE"
+  commit_areas docs/requirements/auth.md
+  area docs/requirements/auth.md "$TWO_RESTATED"
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit -m "Email on lock"'
+  assert_deny "$(deny_shall 'docs/requirements/auth.md: req-aut-001: 2 "shall"s')"
+  case_end
+fi
+
+if case_start "shall: editing only an attribute of a requirement whose Statement at HEAD has two passes"; then
+  adopt
+  area docs/requirements/auth.md "$ONE" "$TWO"
+  commit_areas docs/requirements/auth.md
+  if ! git show HEAD:docs/requirements/auth.md | grep -q 'shall not mutate its inputs and shall have'; then
+    fail "HEAD should hold the two-\"shall\" Statement"
+  fi
+  area docs/requirements/auth.md "$ONE" "${TWO%approved}proposed"
+  git add docs/requirements/auth.md
+  if git diff --cached --quiet; then fail "the attribute edit should be staged"; fi
+  run_hook Bash 'git commit -m "Parser done"'
+  assert_allow
+  case_end
+fi
+
+if case_start "shall: moving a two-\"shall\" requirement unchanged to another area file passes"; then
+  adopt
+  area docs/requirements/auth.md "$ONE" "$TWO"
+  commit_areas docs/requirements/auth.md
+  if ! git show HEAD:docs/requirements/auth.md | grep -q 'shall not mutate its inputs and shall have'; then
+    fail "HEAD should hold the two-\"shall\" Statement in auth.md"
+  fi
+  area docs/requirements/auth.md "$ONE"
+  area docs/requirements/parse.md "$TWO"
+  git add docs/requirements/auth.md docs/requirements/parse.md
+  run_hook Bash 'git commit -m "Move parser requirement"'
+  assert_allow
+  case_end
+fi
+
+if case_start "shall: the count reads the staged blob, not a fix left unstaged"; then
+  adopt
+  area docs/requirements/auth.md "$ONE"
+  commit_areas docs/requirements/auth.md
+  area docs/requirements/auth.md "$ONE" "$TWO"
+  git add docs/requirements/auth.md
+  area docs/requirements/auth.md "$ONE"
+  if git diff --quiet; then fail "the working tree should hold the unstaged fix"; fi
+  run_hook Bash 'git commit -m "Add parser requirement"'
+  assert_deny "$(deny_shall 'docs/requirements/auth.md: req-aut-002: 2 "shall"s')"
+  case_end
+fi
+
+if case_start "shall: an amend compares with HEAD's parent, so it can't keep a two-\"shall\" requirement HEAD added"; then
+  adopt
+  area docs/requirements/auth.md "$ONE" "$TWO"
+  commit_areas docs/requirements/auth.md
+  area docs/requirements/auth.md "$ONE" "${TWO%approved}implemented"
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit --amend -m "Add areas"'
+  assert_deny "$(deny_shall 'docs/requirements/auth.md: req-aut-002: 2 "shall"s')"
+  case_end
+fi
+
+if case_start "shall: a staged heading req-check can't parse is denied, naming the file"; then
+  adopt
+  area docs/requirements/auth.md "$ONE"
+  printf '\n### req-aut-003 No colon\n\nThe system shall work.\n\n- Status: approved\n' >> docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit -m "Add requirement"'
+  assert_deny "Drift check can't count \"shall\"s in the staged area files (req-check: docs/requirements/auth.md:14: cannot parse requirement heading: ### req-aut-003 No colon). Fix the file and stage it again."
+  case_end
+fi
+
+if case_start "shall: deleting an area file with two-\"shall\" requirements passes"; then
+  adopt
+  area docs/requirements/auth.md "$ONE" "$TWO"
+  area docs/requirements/parse.md "$ONE"
+  commit_areas docs/requirements/auth.md docs/requirements/parse.md
+  git rm -q docs/requirements/auth.md
+  if ! git diff --cached --name-only | grep -q auth.md; then fail "the delete should be staged"; fi
+  run_hook Bash 'git commit -m "Drop auth area"'
+  assert_allow
+  case_end
+fi
+
+if case_start "shall: with no docs/requirements/README.md a two-\"shall\" requirement passes"; then
+  area docs/requirements/auth.md "$TWO"
+  git add docs/requirements/auth.md
+  if git diff --cached --quiet; then fail "the two-\"shall\" requirement should be staged"; fi
+  run_hook Bash 'git commit -m "Add parser requirement"'
+  assert_allow
+  case_end
+fi
+
+if case_start "shall: rewriting a two-\"shall\" Statement to a different two-\"shall\" one is denied"; then
+  adopt
+  area docs/requirements/auth.md "$TWO"
+  commit_areas docs/requirements/auth.md
+  area docs/requirements/auth.md "${TWO/logging/tracing}"
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit -m "Reword parser requirement"'
+  assert_deny "$(deny_shall 'docs/requirements/auth.md: req-aut-002: 2 "shall"s')"
+  case_end
+fi
+
+if case_start "shall: the deny message names every finding, in each file"; then
+  adopt
+  area docs/requirements/auth.md "$TWO" "$TWO_RESTATED"
+  area docs/requirements/parse.md "${TWO/req-aut-002/req-aut-003}"
+  git add docs/requirements/auth.md docs/requirements/parse.md
+  run_hook Bash 'git commit -m "Add requirements"'
+  assert_deny "$(deny_shall 'docs/requirements/auth.md: req-aut-002: 2 "shall"s; docs/requirements/auth.md: req-aut-001: 2 "shall"s; docs/requirements/parse.md: req-aut-003: 2 "shall"s')"
+  case_end
+fi
+
+if case_start "shall: a NUL byte can't cut a rewritten Statement short to match HEAD's"; then
+  adopt
+  area docs/requirements/auth.md 'req-aut-002|Parser|The parser shall do X.|approved'
+  commit_areas docs/requirements/auth.md
+  printf '# Area\n\n## Requirements\n\n### req-aut-002: Parser\n\nThe parser shall do X.\0 It shall also do Y.\n\n- Status: approved\n' > docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  if [ "$(git cat-file blob :docs/requirements/auth.md | tr -cd '\0' | wc -c)" -eq 0 ]; then fail "the staged file should hold a NUL byte"; fi
+  run_hook Bash 'git commit -m "Reword parser requirement"'
+  assert_deny "Drift check can't count \"shall\"s in the staged area files (req-check: docs/requirements/auth.md:7: contains a NUL byte). Fix the file and stage it again."
+  case_end
+fi
+
+# trace: a commit staging an area file or a test file may not add a broken
+# trace (lib/trace-check.sh), comparing the index with the base.
+deny_trace() {
+  echo "Drift check: this commit breaks a trace between docs/requirements/ and the tests ($1). Fix each one in this same commit: point the Verification at the test's current path and name, cite a live Requirement ID, or give an implemented requirement a test. No trailer overrides this."
+}
+
+# Commit a repo whose traces all resolve: an Areas table with aut (auth.md),
+# req-aut-001 implemented and tested by tests/auth.test.sh, req-aut-002
+# retired.
+trace_repo() {
+  mkdir -p docs/requirements tests
+  printf '# Requirements\n\n## Areas\n\n| Code | Area | File | Scope |\n|---|---|---|---|\n| aut | Authentication | auth.md | Sign-in. |\n' > docs/requirements/README.md
+  printf '# Area\n\nScope.\n\n## Requirements\n\n### req-aut-001: Lock\n\nThe system shall lock the account.\n\n- Status: implemented\n- Rationale: Users asked.\n- Verification: test: tests/auth.test.sh "req-aut-001 locks after 5 failures"\n\n### ~~req-aut-002~~: Old (retired)\n\nThe system shall not.\n\n- Status: retired\n- Rationale: Replaced.\n' > docs/requirements/auth.md
+  printf 'test "req-aut-001 locks after 5 failures"\n' > tests/auth.test.sh
+  git add docs/requirements tests
+  git commit -q -m 'Add traced requirement'
+}
+
+# write_and_stage <path> <content>: write a file and stage it.
+write_and_stage() {
+  mkdir -p "$(dirname "$1")"
+  printf '%s\n' "$2" > "$1"
+  git add -- "$1"
+}
+
+if case_start "trace: renaming a test named in an untouched area file's Verification is denied, naming the area file and ID"; then
+  adopt
+  trace_repo
+  git mv tests/auth.test.sh tests/login.test.sh
+  git diff --cached --quiet -- docs/requirements || fail "the area file should be untouched"
+  run_hook Bash 'git commit -m "Rename auth test"'
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: tests/auth.test.sh is not a tracked file')"
+  case_end
+fi
+
+if case_start "trace: deleting a test file named in a Verification is denied"; then
+  adopt
+  trace_repo
+  git rm -q tests/auth.test.sh
+  if ! git diff --cached --name-only | grep -q tests/auth.test.sh; then fail "the delete should be staged"; fi
+  run_hook Bash 'git commit -m "Drop auth test"'
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: tests/auth.test.sh is not a tracked file')"
+  case_end
+fi
+
+if case_start "smoke: trace: a staged test citing a mistyped Requirement ID is denied"; then
+  adopt
+  trace_repo
+  write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks after an hour"'
+  run_hook Bash 'git commit -m "Add unlock test"'
+  assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-010: undefined')"
+  case_end
+fi
+
+if case_start "trace: a staged test citing a retired requirement is denied"; then
+  adopt
+  trace_repo
+  write_and_stage tests/lock.test.sh 'test "req-aut-002 still holds"'
+  run_hook Bash 'git commit -m "Add old test"'
+  assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-002: retired')"
+  case_end
+fi
+
+if case_start "trace: marking a requirement implemented with test: TBD is denied"; then
+  adopt
+  trace_repo
+  printf '\n### req-aut-003: Unlock\n\nThe system shall unlock the account after an hour.\n\n- Status: implemented\n- Rationale: Users asked.\n- Verification: test: TBD\n' >> docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit -m "Unlock done"'
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-003: implemented with test: TBD')"
+  case_end
+fi
+
+if case_start "trace: with a broken trace at HEAD, a commit adding none passes and one adding a second is denied, naming only the new one"; then
+  adopt
+  trace_repo
+  write_and_stage tests/old.test.sh 'test "req-aut-008 was never written"'
+  git commit -q -m 'Add a test with a broken trace'
+  if ! git show HEAD:tests/old.test.sh | grep -q req-aut-008 || git grep -q 'req-aut-008' HEAD -- docs/requirements; then
+    fail "HEAD should hold a test citing req-aut-008, which no area file defines"
+  fi
+  write_and_stage tests/lock.test.sh 'test "req-aut-001 locks for an hour"'
+  run_hook Bash 'git commit -m "Add lock test"'
+  assert_allow
+  write_and_stage tests/unlock.test.sh 'test "req-aut-009 unlocks"'
+  run_hook Bash 'git commit -m "Add lock tests"'
+  assert_deny "$(deny_trace 'tests/unlock.test.sh: req-aut-009: undefined')"
+  case_end
+fi
+
+if case_start "trace: the check reads the staged blobs, not a fix left unstaged"; then
+  adopt
+  trace_repo
+  write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks"'
+  printf 'test "req-aut-001 unlocks"\n' > tests/lock.test.sh
+  if git diff --quiet; then fail "the working tree should hold the unstaged fix"; fi
+  run_hook Bash 'git commit -m "Add unlock test"'
+  assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-010: undefined')"
+  case_end
+fi
+
+if case_start "trace: a Requirements: unchanged trailer doesn't let a broken trace through"; then
+  adopt
+  trace_repo
+  stage src/app.ts
+  write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks"'
+  run_hook Bash 'git commit -m "Refactor" -m "Requirements: unchanged — pure rename, no behaviour"'
+  assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-010: undefined')"
+  case_end
+fi
+
+if case_start "trace: an amend compares with HEAD's parent, so it can't keep a broken trace HEAD added"; then
+  adopt
+  trace_repo
+  write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks"'
+  git commit -q -m 'Add unlock test'
+  write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks after an hour"'
+  run_hook Bash 'git commit --amend -m "Add unlock test"'
+  assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-010: undefined')"
+  case_end
+fi
+
+if case_start "trace: fixing a broken trace HEAD has passes"; then
+  adopt
+  trace_repo
+  write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks"'
+  git commit -q -m 'Add unlock test'
+  if ! git show HEAD:tests/lock.test.sh | grep -q req-aut-010 || git grep -q 'req-aut-010' HEAD -- docs/requirements; then
+    fail "HEAD should hold a test citing req-aut-010, which no area file defines"
+  fi
+  write_and_stage tests/lock.test.sh 'test "req-aut-001 unlocks"'
+  run_hook Bash 'git commit -m "Cite the right requirement"'
+  assert_allow
+  case_end
+fi
+
+if case_start "trace: a commit staging only the requirements README is checked: dropping an Areas row is denied"; then
+  adopt
+  trace_repo
+  grep -v '^| aut ' docs/requirements/README.md > README.tmp && mv README.tmp docs/requirements/README.md
+  git add docs/requirements/README.md
+  if [ "$(git diff --cached --name-only)" != docs/requirements/README.md ]; then fail "only the README should be staged"; fi
+  run_hook Bash 'git commit -m "Drop the auth area"'
+  assert_deny "$(deny_trace 'tests/auth.test.sh: req-aut-001: undefined')"
+  case_end
+fi
+
+if case_start "trace: the deny message names every new finding"; then
+  adopt
+  trace_repo
+  git mv tests/auth.test.sh tests/login.test.sh
+  write_and_stage tests/lock.test.sh 'test "req-aut-010 and req-aut-002"'
+  run_hook Bash 'git commit -m "Rework tests"'
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: tests/auth.test.sh is not a tracked file; tests/lock.test.sh: req-aut-010: undefined; tests/lock.test.sh: req-aut-002: retired')"
+  case_end
+fi
+
+if case_start "trace: a trace check error on the staged files is denied with its reason"; then
+  adopt
+  trace_repo
+  git rm -q --cached docs/requirements/README.md
+  write_and_stage tests/lock.test.sh 'test "req-aut-001 unlocks"'
+  if [ ! -f docs/requirements/README.md ]; then fail "the README should stay in the working tree"; fi
+  run_hook Bash 'git commit -m "Add unlock test"'
+  assert_deny "Drift check can't run the trace check on the staged files (trace-check: no docs/requirements/README.md). Fix the cause and stage it again."
+  case_end
+fi
+
 if case_start "exempt files are left out of the deny message"; then
   adopt
   stage src/app.ts tests/app.test.ts README.md

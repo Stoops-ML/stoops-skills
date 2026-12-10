@@ -11,8 +11,8 @@ Read the Area's code (its paths in `progress.md`), the tests that exercise it, a
 - Attributes go in the README's fixed order: Status, Rationale, Verification, Source, Legacy ID.
 - Every requirement is `proposed` while drafting, with a real ID: `req-<code>-<nnn>`, zero-padded, from `001`, unique in the Area.
 - **Code wins.** A requirement states what the code does now. When docs or tests disagree with the code, follow the code and note the conflict for review. Never write the conflict into a requirement.
-- One "shall" and one behaviour per requirement. Error or rejection behaviour is its own requirement.
-- **Source**: `conform (derived from code)`, or the path of the doc the requirement drew on.
+- Write each requirement to pass the Check below. Error or rejection behaviour is its own requirement.
+- **Source**: `conform (derived from code)`, or `<path> @ <sha>` for the doc the requirement drew on, `<sha>` being the commit at `HEAD` when you read the doc (`git rev-parse HEAD`). Read the committed doc: if it has uncommitted changes, ask the user to commit them first, so the pin holds the text you read.
 - **Rationale**: write one only when a doc, comment or test name states the reason. Otherwise `unknown (derived from code)`. Never invent a reason.
 - **ADR link**: read `docs/adr/` once per Area you draft (skip it when the directory doesn't exist). Where an ADR clearly states why a requirement exists, end its Rationale with `See docs/adr/<NNNN-slug.md>`, and let that ADR's stated reason count as the rationale. Never link an ADR that merely touches the topic. Only `pending` or `drafted` Areas get links; leave `reviewed` Areas alone unless the user asks.
 - **Verification**: if an existing test covers the behaviour, `test: <path> "<test name exactly as it is>"`. Otherwise `test: TBD`. Never rename a test, and never put the Requirement ID into an existing test.
@@ -20,13 +20,18 @@ Read the Area's code (its paths in `progress.md`), the tests that exercise it, a
 
 ### Check
 
-Before showing anything, run the checks from the repo's `CODING_STANDARDS.md` `## Requirements` section on the draft, and fix what they find:
+Before showing anything, check the draft and fix what the checks find:
 
-- Per requirement: one "shall", one behaviour, a real rationale (not a restatement of the statement).
-- Across the file: contradictions, duplicates, failure behaviour nobody specified (a failure path in the code with no requirement of its own).
+1. Run `bash ${CLAUDE_PLUGIN_ROOT}/lib/req-check.sh docs/requirements/<file>.md`. Each line it prints, `<file>: <req-id>: <n> "shall"s`, is a requirement whose Statement has more than one "shall": split it into one requirement per "shall", giving each new one the next free Requirement ID. Exit 2 is an error its message names, such as a heading that isn't `### req-<code>-<nnn>: <title>`: fix it. Run the script again after every change to the file.
+2. Run the checks from the repo's `CODING_STANDARDS.md` `## Requirements` section:
+   - Per requirement: a Statement with a "shall", one behaviour, a real rationale (not a restatement of the Statement).
+   - Across the file: contradictions, duplicates, failure behaviour nobody specified (a failure path in the code with no requirement of its own).
+3. Run `bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh` from the repo root. It reads the whole repo, untracked draft included, and prints `<file>: <req-id>: <reason>` per broken trace. The Area's findings are the lines whose `<file>` is `docs/requirements/<file>.md`, and the lines for a test file whose `<req-id>` is `req-<code>-<nnn>` with this Area's area code; the others belong to other Areas. Fix each in the draft: correct a mistyped path or test name in a Verification to the test as it is, or, where no test covers the requirement, write `test: TBD`. A test citing an ID the draft lacks: when the test checks a behaviour the draft has under another ID, or one it is missing, renumber or add that requirement; otherwise list the citation under **Unresolved citations** for review. Exit 2 naming a file it can't parse is a draft error: fix it; any other error, stop and report it. Run the script again after every change to the file.
 
 Done when:
 
+- `req-check.sh` exits 0 on the file as it stands after the last fix;
+- every `trace-check.sh` finding for the Area is fixed, or listed as **Unresolved citations** for review;
 - every failure path in the Area's code has a requirement of its own;
 - every test that exercises the Area is on a requirement's Verification, or listed as **Tests with no requirement** for review;
 - every token matching a `progress.md` Legacy ID pattern near the Area is on a requirement, or listed as **Unmapped Legacy IDs** for review.
@@ -39,7 +44,7 @@ Show the draft requirement by requirement, with its evidence (file and test) and
 - **Stale docs**: docs that describe behaviour the code doesn't have.
 - **Suspected bugs**: code that looks wrong rather than just different from its docs or tests.
 - **Unknown rationales.**
-- **Tests with no requirement** and **Unmapped Legacy IDs**, from the Check.
+- **Tests with no requirement**, **Unmapped Legacy IDs** and **Unresolved citations**, from the Check. For each unresolved citation the user decides: a requirement for it, or a fix to the test's citation in its own commit before the Area commit (this skill never edits a test).
 
 The user edits wording, splits, merges, drops, or answers rationales. Iterate until they approve the file. Nothing is written as approved before that.
 
@@ -62,10 +67,11 @@ Issues go in the tracker `docs/agents/issue-tracker.md` describes, with the role
 
 ### Bookkeeping and commit
 
-1. In `.drift-ignore`, remove this Area's `# <code>: <name>` comment and its path lines from the `# conform: pending areas` block. If the block is then empty, remove the block header too.
-2. In `progress.md`, set the Area to `reviewed`. Add the stale docs to a cleanup list under `## Open items`, with the gap issue and bug issues, and any unresolved conflicts.
-3. Commit the area file and `.drift-ignore` in one commit (plus the issue files and `progress.md`, whenever git tracks them; if `.scratch/` is ignored, say so). Stage with `git add` in one command and `git commit -m` in a separate one, no paths and no `-a`. Every file in it is exempt, so no trailer is needed. Message: `Conform <Area name>: requirements reviewed`, with a body counting requirements by status and naming the issues filed.
+1. Run `bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh` again on the approved file, and go on only when it reports nothing for the Area (it may still exit 1 for other Areas). Fix what it reports as in the Check, showing the user any change to an approved requirement.
+2. In `.drift-ignore`, remove this Area's `# <code>: <name>` comment and its path lines from the `# conform: pending areas` block. If the block is then empty, remove the block header too.
+3. In `progress.md`, set the Area to `reviewed`. Add the stale docs to a cleanup list under `## Open items`, with the gap issue and bug issues, and any unresolved conflicts.
+4. Commit the area file and `.drift-ignore` in one commit (plus the issue files and `progress.md`, whenever git tracks them; if `.scratch/` is ignored, say so). Stage with `git add` in one command and `git commit -m` in a separate one, no paths and no `-a`. Every file in it is exempt, so no trailer is needed. Message: `Conform <Area name>: requirements reviewed`, with a body counting requirements by status and naming the issues filed.
 
 The commit comes after the issues are filed, so the area file can be corrected if filing shows a mistake.
 
-Then report: the Area, requirement counts by status, gap and bug issues filed, the cleanup list, and the next pending Area.
+Then report: the Area, requirement counts by status, gap and bug issues filed, the cleanup list, and the next pending Area. When none is left, check step 9's "When to offer" in `SKILL.md`.

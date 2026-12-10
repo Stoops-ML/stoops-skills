@@ -28,6 +28,12 @@ for w in 'docs/stories/<slug>.md' 'exactly as written' 'Spec: <path>' 'never edi
   echo "$rule2" | grep -q -F "$w" && ok "Stories-copy rule mentions '$w'" || fail "Stories-copy rule must mention '$w'"
 done
 lines "$section" | grep -E '^4\. ' | grep -q -F 'the stories file for work from a Spec, the ticket otherwise' && ok "rule 4 appends the stories file or the ticket as source" || fail "rule 4 must name the stories file or ticket as the source"
+# Rule 7: the resolve commit goes on the ticket's branch before it leaves it, and the
+# issue tracker's wayfinding Resolve bullet is not the procedure for every ticket.
+rule7="$(lines "$section" | grep -E '^7\. ')"
+for w in "on the ticket's branch" 'before the branch is merged or its PR is opened' '**Resolve**' '/wayfinder'; do
+  echo "$rule7" | grep -q -F -- "$w" && ok "resolve rule mentions '$w'" || fail "resolve rule must mention '$w'"
+done
 
 readme="$T/requirements-readme.md"
 lines "$readme" | grep -q -E '^<!-- stoops-skills:format v[0-9]+ -->$' && ok "README has a versioned format marker" || fail "README format marker"
@@ -37,11 +43,17 @@ tpl_v="$(lines "$readme" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 
 skill_v="$(lines "$ROOT/skills/conform/SKILL.md" | grep -o -m1 'Format version: v[0-9]*' | grep -o 'v[0-9]*$')"
 fixture_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v1.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
 [ -n "$tpl_v" ] && [ "$tpl_v" = "$skill_v" ] && ok "SKILL.md progress example version matches the README template ($tpl_v)" || fail "format version: template '$tpl_v', SKILL.md progress example '$skill_v'"
-[ "$tpl_v" = v4 ] && ok "format version is v4" || fail "format version is '$tpl_v', want v4"
+[ "$tpl_v" = v6 ] && ok "format version is v6" || fail "format version is '$tpl_v', want v6"
+# The trace check line sits directly under the Verification bullet.
+trace_line='The trace check (`lib/trace-check.sh`) fails when a `test:` pass criterion or a Requirement ID cited in a test doesn'"'"'t resolve.'
+lines "$readme" | grep -A1 -F -- '- **Verification**' | tail -1 | grep -q -F -- "$trace_line" && ok "README names the trace check under the Verification bullet" || fail "README must say, under the Verification bullet: $trace_line"
+echo "$source_attr" | grep -q -F '`<path> @ <sha>`' && ok "README pins a doc Source to the commit it was read at" || fail 'README Source must give the pinned form `<path> @ <sha>`'
+echo "$source_attr" | grep -q -F 'one allowed edit' && echo "$source_attr" | grep -q -F 'appending ` @ <sha>`' && ok "README allows appending a pin as the one edit to an existing Source" || fail 'README Source must allow appending ` @ <sha>` as the one allowed edit'
 lines "$readme" | grep -F -- '- **Rationale**' | grep -q -F 'docs/adr/' && ok "README says a Rationale may link to an ADR" || fail "README Rationale must describe the ADR link"
 lines "$readme" | grep -F -- '- **Rationale**' | grep -q -F 'drift check ignores it' && ok "README says the drift check ignores the ADR link" || fail "README must say the drift check ignores the ADR link"
-stories_mentions="$(grep -rn -F 'docs/stories' "$ROOT/skills/conform" || true)"
-[ -z "$stories_mentions" ] && ok "conform creates no docs/stories directory (never mentions it)" || fail "conform must not mention docs/stories: $stories_mentions"
+# The one allowed mention is the legacy requirements docs step's list of directories it never proposes from.
+stories_mentions="$(grep -rn -F 'docs/stories' "$ROOT/skills/conform" | grep -v -F '`docs/stories/`, `docs/adr/` and `docs/agents/`' || true)"
+[ -z "$stories_mentions" ] && ok "conform creates no docs/stories directory (mentions it only as excluded)" || fail "conform must not mention docs/stories: $stories_mentions"
 [ "$fixture_v" = v1 ] && [ "$tpl_v" != v1 ] && ok "frozen v1 fixture is older than the template" || fail "tests/fixtures must stay v1 and the template must be past it"
 lines "$readme" | grep -q -x '<!-- /stoops-skills:format -->' && ok "README closes the format part" || fail "README format close marker"
 [ "$(lines "$readme" | grep -c -F '{{AREA_ROWS}}')" -eq 1 ] && ok "README has one area-rows placeholder" || fail "README needs exactly one {{AREA_ROWS}}"
@@ -53,7 +65,7 @@ lines "$readme" | grep -q -x '## Conventions' && ok "README has ## Conventions" 
 
 [ "$(lines "$T/coding-standards-requirements.md" | head -1)" = "## Requirements" ] && ok "CODING_STANDARDS text starts with ## Requirements" || fail "CODING_STANDARDS text heading"
 cs="$(lines "$T/coding-standards-requirements.md" | tr '\n' ' ' | tr -s ' ')"
-for w in 'a requirement whose `Source:` names a path that does not exist' '`conform (…)`' 'area files the range does not touch'; do
+for w in 'test name contains its Requirement ID' 'no "shall"' 'more than one behaviour in one statement' 'a requirement whose `Source:` names a path that does not exist' '`conform (…)`' 'area files the range does not touch'; do
   echo "$cs" | grep -q -F "$w" && ok "CODING_STANDARDS text mentions '$w'" || fail "CODING_STANDARDS text must mention '$w'"
 done
 
@@ -64,10 +76,12 @@ skill="$ROOT/skills/conform/SKILL.md"
 grep -q -F 'references/matt-setup.md' "$skill" && ok "conform points at the shared setup check" || fail "conform must point at references/matt-setup.md"
 grep -q -F 'hooks/drift-check.sh' "$skill" && ok "conform reads the hook's exempt list" || fail "conform must point at the hook's DEFAULT_EXEMPT"
 grep -q -F '__tests__' "$skill" && fail "conform copies the exempt list; point at DEFAULT_EXEMPT instead" || ok "conform doesn't copy the exempt list"
+grep -q -F 'lib/test-patterns.gitignore' "$skill" && ok "conform reads the shared test-file patterns" || fail "conform must point at lib/test-patterns.gitignore"
 
 nosrc="$ROOT/skills/conform/no-source.md"
 grep -q -F 'skills/conform/no-source.md' "$skill" && [ -f "$nosrc" ] && ok "conform points at an existing no-source.md" || fail "conform must point at skills/conform/no-source.md, which must exist"
 grep -q -F 'hooks/drift-check.sh' "$nosrc" && ok "no-source.md reads the hook's exempt list" || fail "no-source.md must point at the hook's DEFAULT_EXEMPT"
+grep -q -F 'lib/test-patterns.gitignore' "$nosrc" && ok "no-source.md reads the shared test-file patterns" || fail "no-source.md must point at lib/test-patterns.gitignore"
 grep -q -F 'Skip steps 2, 3, 4 and 6' "$nosrc" && ok "no-source.md says which steps it skips" || fail "no-source.md must say it skips steps 2, 3, 4 and 6"
 for w in 'pending areas` block' 'No `.scratch/conform/progress.md`' 'header comment only' 'drift check is on now' 'Requirements: unchanged' '/to-spec' 'first Area' 'nothing to do'; do
   grep -q -F "$w" "$nosrc" && ok "no-source.md mentions '$w'" || fail "no-source.md must mention '$w'"
@@ -99,25 +113,47 @@ grep -q -F 'ADR pass' "$rerun" && ok "rerun.md runs the ADR pass" || fail "rerun
 grep -q -F 'ADR pass' "$nosrc" && ok "no-source.md runs the ADR pass" || fail "no-source.md must mention the ADR pass"
 grep -q -F 'docs/adr/' "$draft" && grep -q -F 'once per Area' "$draft" && ok "draft-area.md reads docs/adr/ once per Area" || fail "draft-area.md must read docs/adr/ once per Area"
 grep -q -F '## ADRs' "$skill" && ok "progress.md form has an ## ADRs section" || fail "SKILL.md progress form needs ## ADRs"
+legacy_form="$(lines "$skill" | sed -n '/^   ## Legacy requirements docs$/,/^   ## /p')"
+echo "$legacy_form" | grep -q -x '   State: pending' && echo "$legacy_form" | grep -q -E '^   - docs/' && ok "progress.md form has a ## Legacy requirements docs section, pending, with a doc path" || fail "SKILL.md progress form needs ## Legacy requirements docs with State: pending and a path"
+retire="$ROOT/skills/conform/retire.md"
+grep -q -E '^## 9. Retire legacy requirements docs' "$skill" && grep -q -F 'skills/conform/retire.md' "$skill" && [ -f "$retire" ] && ok "conform step 9 points at an existing retire.md" || fail "step 9 must point at skills/conform/retire.md, which must exist"
+grep -q -F 'bash ${CLAUDE_PLUGIN_ROOT}/lib/req-check.sh docs/requirements/<file>.md' "$draft" && [ -f "$ROOT/lib/req-check.sh" ] && ok "draft-area.md's Check runs an existing lib/req-check.sh" || fail 'draft-area.md Check must run `bash ${CLAUDE_PLUGIN_ROOT}/lib/req-check.sh docs/requirements/<file>.md`, which must exist'
+grep -q -F 'bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh' "$draft" && [ -f "$ROOT/lib/trace-check.sh" ] && ok "draft-area.md's Check runs an existing lib/trace-check.sh" || fail 'draft-area.md Check must run `bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh`, which must exist'
+lines "$draft" | sed -n '/^### Bookkeeping/,$p' | grep -E '^1\. ' | grep -q -F 'go on only when it reports nothing for the Area' && ok "draft-area.md re-runs the trace check before marking the Area reviewed" || fail "draft-area.md Bookkeeping must start with a trace check that reports nothing for the Area"
+lines "$draft" | sed -n '/^### Review/,/^### /p' | grep -q -F '**Unresolved citations**' && ok "draft-area.md's Review lists unresolved citations" || fail "draft-area.md Review must list **Unresolved citations**"
+grep -q -F '`<path> @ <sha>`' "$draft" && ok "draft-area.md pins a doc Source as <path> @ <sha>" || fail 'draft-area.md must write a doc Source as `<path> @ <sha>`'
 
 wn="$ROOT/skills/whats-next/SKILL.md"
 grep -q -F 'references/matt-setup.md' "$wn" && ok "whats-next points at the shared setup check" || fail "whats-next must point at references/matt-setup.md"
 grep -q -F 'skills/whats-next/facts.sh' "$wn" && [ -f "$ROOT/skills/whats-next/facts.sh" ] && ok "whats-next points at an existing facts.sh" || fail "whats-next must point at skills/whats-next/facts.sh, which must exist"
-rows="$(grep -c -E '^\| ([1-9]|1[0-9]|20) \|' "$wn")"
-[ "$rows" = 20 ] && ok "whats-next table has rows 1 to 20" || fail "whats-next table has $rows numbered rows, want 20"
+rows="$(grep -c -E '^\| [1-9][0-9]* \|' "$wn")"
+[ "$rows" = 21 ] && ok "whats-next table has rows 1 to 21" || fail "whats-next table has $rows numbered rows, want 21"
+# The plain /code-review is Claude Code's built-in skill: given a bare commit it reviews that one
+# commit, not the changes since it. Recommendations must name Matt's skill in full, or give
+# the built-in a range (`/code-review <base>..HEAD`).
+plain_review="$(cd "$ROOT" && git grep -n -E '`/code-review [^`]+`' -- CLAUDE.md README.md skills templates docs/agents references | grep -v -E '`/code-review [^`]*\.\.[^`]*`' || true)"
+[ -z "$plain_review" ] && ok "no file recommends the plain /code-review with an argument" || fail "plain /code-review with an argument (use /mattpocock-skills:code-review): $plain_review"
+lines "$wn" | grep -E '^\| 7 \|' | grep -q -F '`/mattpocock-skills:code-review <base>`' && ok "whats-next row 7 names /mattpocock-skills:code-review" || fail "whats-next row 7 must recommend \`/mattpocock-skills:code-review <base>\`"
+row8="$(lines "$wn" | grep -E '^\| 8 \|')"
+echo "$row8" | grep -q -E 'Status: resolved`[^|]*, then `/pr` if `remote=yes`, else merge to main' && ok "whats-next row 8 resolves the ticket before /pr or merge" || fail "whats-next row 8 must resolve the ticket on the branch before /pr or merge"
+lines "$wn" | grep -F 'Covered it as it is now' | grep -q -F 'only changes `Status:` lines' && ok "whats-next: a resolve-only commit doesn't undo a review" || fail "whats-next must say a commit that only changes Status: lines keeps the review"
+lines "$wn" | grep -F 'range each' | grep -q -F 'a built-in `/code-review` of one commit does not count' && ok "whats-next does not count a one-commit built-in review" || fail "whats-next's review fact must say a built-in /code-review of one commit does not count"
+readme_rules="$(lines "$ROOT/README.md" | grep -o -E 'walks [0-9]+ rules' | grep -o -E '[0-9]+')"
+[ "$readme_rules" = "$rows" ] && ok "README gives the whats-next rule count ($rows)" || fail "README says $readme_rules whats-next rules, the table has $rows"
 
-# README: the six guide sections in order, and every skill it names exists.
+# README: the guide sections in order, and every skill it names exists.
 readme_md="$ROOT/README.md"
-want="Install|The flow, idea to ship|The requirements-first step|Conforming an existing repo|Not sure what's next?|Matt's other skills"
+want="Install|The flow, idea to ship|The requirements-first step|Conforming an existing repo|Not sure what's next?|The ticket board|Matt's other skills"
 got="$(lines "$readme_md" | grep -E '^## ' | sed 's/^## //' | paste -sd'|' -)"
-[ "$got" = "$want" ] && ok "README has the six guide sections in order" || fail "README sections are '$got', want '$want'"
+[ "$got" = "$want" ] && ok "README has the guide sections in order" || fail "README sections are '$got', want '$want'"
 matt="$(ls -d "$HOME"/.claude/plugins/cache/*/mattpocock-skills/*/skills/*/* 2>/dev/null | xargs -n1 basename 2>/dev/null)"
 if [ -z "$matt" ]; then
   ok "mattpocock-skills not installed; skipping README skill-name check"
 else
   missing=""
   for s in $(lines "$readme_md" | grep -o -E '(^|[^A-Za-z/`])`/[a-z][a-z-]*[` ]' | grep -o -E '/[a-z][a-z-]*' | sort -u | sed 's|^/||'); do
-    case "$s" in plugin|clear|conform|whats-next|setup-matt-pocock-skills) continue ;; esac
+    case "$s" in plugin|clear|setup-matt-pocock-skills) continue ;; esac
+    [ -f "$ROOT/skills/$s/SKILL.md" ] && continue   # one of this plugin's own skills
     echo "$matt" | grep -q -x "$s" || missing="$missing /$s"
   done
   [ -z "$missing" ] && ok "every skill the README names exists" || fail "README names skills that don't exist:$missing"

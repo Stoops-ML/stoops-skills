@@ -1,0 +1,402 @@
+#!/usr/bin/env bash
+# Tests skills/ticket-board/board.sh at its command line: builds small scratch
+# repos, one per fact, runs the board from the repo root and checks the lines it
+# prints. Whitespace is squeezed before matching, so column padding doesn't
+# matter. The skill's prompt is tried by hand (see docs/agents/workflow.md).
+#   bash tests/ticket-board.test.sh [filter ...]
+# A filter is a section name (`blocked`) or the start of a case name
+# (`blocked: names`); only the matching sections build their repos and run. The
+# sections are listed at the bottom of this file.
+
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BOARD="$ROOT/skills/ticket-board/board.sh"
+USAGE="Usage: board.sh [--all] [--html] [feature]"
+FACTS="$ROOT/skills/whats-next/facts.sh"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+failed=0 ran=0
+FILTERS=("$@")
+
+new_repo() {   # new_repo <name>
+  r="$tmp/$1"; mkdir -p "$r"; cd "$r" || exit 1
+  git init -q -b main; git config core.autocrlf false
+  args=()
+}
+commit() { git add -A; git -c user.name=t -c user.email=t@e commit -q -m "${1:-c}"; }
+ticket() {   # ticket <dir> <nn> <status> [blocked-by] [title]
+  mkdir -p "$1/issues"
+  printf '# %s: %s\n\n**Blocked by:** %s\n\n**Status:** %s\n' "$2" "${5:-Ticket $2}" "${4:-none}" "$3" > "$1/issues/$2-t.md"
+}
+# section <name>: true when no filter is given or a filter names this section.
+section() {
+  local p
+  [ "${#FILTERS[@]}" = 0 ] && return 0
+  for p in "${FILTERS[@]}"; do [ "${p%%:*}" = "$1" ] && return 0; done
+  return 1
+}
+# want <name>: true when the case runs (no filter, or its name starts with one); counts it.
+want() {
+  local p
+  [ "${#FILTERS[@]}" = 0 ] && { ran=$((ran + 1)); return 0; }
+  for p in "${FILTERS[@]}"; do [[ "$1" == "$p"* ]] && { ran=$((ran + 1)); return 0; }; done
+  return 1
+}
+args=()   # arguments for the board; new_repo clears them
+board() { bash "$BOARD" "${args[@]+"${args[@]}"}" | tr -d '\r' | tr -s ' '; }
+pass() { echo "ok   - $1"; }
+fail() { echo "FAIL - $1: $2"; failed=1; }
+has() {   # has <name> <line-regex>: some printed line matches the whole regex
+  want "$1" || return 0
+  out="$(board)"
+  if printf '%s\n' "$out" | grep -Eqx "$2"; then pass "$1"; else fail "$1" "no line matching '$2' in:"$'\n'"$out"; fi
+}
+lacks() {   # lacks <name> <regex>: no printed line contains the regex
+  want "$1" || return 0
+  out="$(board)"
+  if printf '%s\n' "$out" | grep -Eq "$2"; then fail "$1" "unexpected '$2' in:"$'\n'"$out"; else pass "$1"; fi
+}
+order() {   # order <name> <regex>...: the first lines matching each regex appear in this order
+  want "$1" || return 0
+  out="$(board)"; local name="$1" prev=0 n re; shift
+  for re in "$@"; do
+    n="$(printf '%s\n' "$out" | grep -Enx "$re" | head -1 | cut -d: -f1)"
+    if [ -z "$n" ] || [ "$n" -le "$prev" ]; then fail "$name" "'$re' out of order in:"$'\n'"$out"; return; fi
+    prev="$n"
+  done
+  pass "$name"
+}
+exact() {   # exact <name> <expected> [board-args...]: everything printed (stdout and stderr), then `exit <code>`
+  want "$1" || return 0
+  local name="$1" expected="$2"; shift 2
+  out="$(bash "$BOARD" "$@" 2>&1; echo "exit $?")"; out="$(printf '%s\n' "$out" | tr -d '\r' | tr -s ' ')"
+  if [ "$out" = "$expected" ]; then pass "$name"; else fail "$name" "got:"$'\n'"$out"; fi
+}
+first_line() {   # first_line <name> <expected first line>
+  want "$1" || return 0
+  out="$(board)"
+  if [ "$(printf '%s\n' "$out" | head -1)" = "$2" ]; then pass "$1"; else fail "$1" "got:"$'\n'"$out"; fi
+}
+# The board's frontier tickets, as feature/number, against facts.sh's `frontier` line.
+same_frontier() {   # same_frontier <name>
+  want "$1" || return 0
+  local expected got
+  expected="$(bash "$FACTS" | tr -d '\r' | sed -n 's/^frontier=//p' | tr ' ' '\n' | grep -v '^none$' \
+    | sed 's|^\.scratch/\([^/]*\)/issues/\([0-9]*\).*|\1/\2|' | sort)"
+  got="$(board | awk '/^[^ ]/ { feat=$0 } /^ [0-9]+ .*\[frontier\]$/ { print feat "/" $1 }' | sort)"
+  if [ -n "$expected" ] && [ "$expected" = "$got" ]; then pass "$1"; else fail "$1" "board '$got', facts '$expected'"; fi
+}
+
+t_empty() {
+  new_repo empty
+  exact "empty: one-line message" "No tickets under .scratch/."$'\n'"exit 0"
+  mkdir -p .scratch/f; echo '# Spec' > .scratch/f/spec.md
+  first_line "empty: a spec alone has no tickets" "No tickets under .scratch/."
+  order "empty: a spec alone is still listed with its note" 'f' ' \(spec, no tickets yet\)'
+}
+
+t_open() {   # open tickets only, by default
+  new_repo open
+  ticket .scratch/f 01 resolved "" "Done one"; ticket .scratch/f 02 wontfix "" "Dropped one"
+  ticket .scratch/f 03 ready-for-agent "" "Next one"; ticket .scratch/f 04 open "" "Loose one"
+  has   "open: a ready-for-agent ticket is listed with its title" ' 03 Next one \[ready-for-agent\].*'
+  has   "open: a ticket with no triage role shows as open" ' 04 Loose one \[open\].*'
+  lacks "open: resolved is hidden" 'Done one'
+  lacks "open: wontfix is hidden" 'Dropped one'
+  ticket .scratch/g 01 resolved
+  order "open: a feature with no open tickets says so" 'g' ' \(no open tickets\)'
+}
+
+t_order() {   # grouping and order
+  new_repo order
+  ticket .scratch/beta 02 ready-for-agent "" "Beta two"; ticket .scratch/beta 10 ready-for-agent "" "Beta ten"; ticket .scratch/beta 9 ready-for-agent "" "Beta nine"
+  ticket .scratch/beta 01 ready-for-agent "" "Beta one"; ticket .scratch/alpha 01 ready-for-agent "" "Alpha one"
+  mkdir -p .scratch/nothing; echo '# Notes' > .scratch/nothing/notes.md
+  order "order: features by name, tickets by number" 'alpha' ' 01 Alpha one .*' 'beta' ' 01 Beta one .*' ' 02 Beta two .*' ' 9 Beta nine .*' ' 10 Beta ten .*'
+  lacks "order: a directory with no tickets is not a feature" '^nothing$'
+}
+
+t_blocked() {   # blocked and free
+  new_repo blocked
+  ticket .scratch/f 01 ready-for-agent "" "First"; ticket .scratch/f 02 claimed "" "Second"
+  ticket .scratch/f 03 ready-for-agent "01, 02 (the first two)" "Third"; ticket .scratch/f 04 ready-for-agent "None (can start immediately)" "Fourth"
+  has "blocked: names every open blocker" ' 03 Third \[ready-for-agent\] \[blocked by 01, 02\].*'
+  has "blocked: no blockers is free, parenthesised text ignored" ' 04 Fourth \[ready-for-agent\] \[free\].*'
+  ticket .scratch/f 01 resolved "" "First"
+  has "blocked: a resolved blocker no longer blocks" ' 03 Third \[ready-for-agent\] \[blocked by 02\].*'
+  ticket .scratch/f 02 wontfix "" "Second"
+  has "blocked: free once every blocker is resolved or wontfix" ' 03 Third \[ready-for-agent\] \[free\].*'
+}
+
+t_frontier() {
+  new_repo frontier
+  ticket .scratch/a 01 resolved; ticket .scratch/a 02 claimed; ticket .scratch/a 03 ready-for-agent "02"; ticket .scratch/a 04 ready-for-agent
+  ticket .scratch/b 01 needs-triage; ticket .scratch/b 02 open
+  same_frontier "frontier: markers match facts.sh across features"
+  has   "frontier: the first unblocked ready ticket is marked" ' 04 Ticket 04 \[ready-for-agent\] \[free\] \[frontier\]'
+  has   "frontier: a blocked ticket is not marked" ' 03 Ticket 03 \[ready-for-agent\] \[blocked by 02\]'
+  has   "frontier: a free claimed ticket is not marked" ' 02 Ticket 02 \[claimed\] \[free\]'
+  ticket .scratch/a 02 resolved
+  same_frontier "frontier: moves when a blocker resolves, still matching facts.sh"
+}
+
+t_notes() {   # files in issues/ that are not tickets
+  new_repo notes; mkdir -p .scratch/f/issues
+  printf '# 01: Waits\n\nBlocked by: 02\n\nStatus: ready-for-agent\n' > .scratch/f/issues/01-a.md
+  printf '# 02: Asks\n\nStatus: needs-info\n' > .scratch/f/issues/02-b.md
+  printf '# Notes\n\nStatus: ready-for-agent\n' > .scratch/f/issues/notes.md
+  if want "notes: an unnumbered file is not a ticket"; then
+    out="$(bash "$BOARD" 2>&1 | tr -d '\r' | tr -s ' ')"
+    if [ "$(printf '%s\n' "$out" | head -1)" = "Tickets: 2 open, 0 closed" ] && ! printf '%s\n' "$out" | grep -q 'Notes\|error'; then
+      pass "notes: an unnumbered file is not a ticket"; else fail "notes: an unnumbered file is not a ticket" "got:"$'\n'"$out"; fi
+  fi
+  if want "notes: facts.sh finds no frontier"; then
+    f="$(bash "$FACTS" 2>&1 | tr -d '\r' | grep -E '^frontier=|error')"
+    if [ "$f" = "frontier=none" ]; then pass "notes: facts.sh finds no frontier"; else fail "notes: facts.sh finds no frontier" "got '$f'"; fi
+  fi
+}
+
+t_fields() {   # Status and Type lines
+  new_repo fields; mkdir -p .scratch/f/issues
+  printf '# 01: Plain\r\n\r\nStatus: needs-info\r\n' > .scratch/f/issues/01-plain.md
+  printf '# 02: Bold\n\n**Status:** ready-for-human\n' > .scratch/f/issues/02-bold.md
+  printf '# 03: Missing\n\nNo status here.\n' > .scratch/f/issues/03-missing.md
+  printf '# 04 - Typed\n\nType: research\nStatus: claimed\n' > .scratch/f/issues/04-typed.md
+  printf '# 05: Bold type\n\n**Type:** grilling\n**Status:** claimed\n' > .scratch/f/issues/05-boldtype.md
+  has "fields: plain Status (CRLF)" ' 01 Plain \[needs-info\] \[free\]'
+  has "fields: bold Status" ' 02 Bold \[ready-for-human\] \[free\]'
+  has "fields: no Status shows as open, unknown" ' 03 Missing \[unknown\] \[free\]( \[frontier\])?'
+  has "fields: Type is shown" ' 04 Typed \[claimed\] \[type: research\] \[free\]'
+  has "fields: bold Type is shown" ' 05 Bold type \[claimed\] \[type: grilling\] \[free\]'
+}
+
+t_summary() {   # summary line
+  new_repo summary
+  ticket .scratch/a 01 resolved; ticket .scratch/a 02 wontfix; ticket .scratch/a 03 claimed
+  ticket .scratch/b 01 ready-for-agent; ticket .scratch/b 02 resolved; printf '# 03: No status\n' > .scratch/b/issues/03-n.md
+  first_line "summary: first line counts open and closed (wontfix is closed)" "Tickets: 3 open, 3 closed"
+}
+
+t_all() {   # --all adds resolved and wontfix tickets
+  new_repo all
+  ticket .scratch/f 01 resolved "" "Done one"; ticket .scratch/f 02 wontfix "" "Dropped one"; ticket .scratch/f 03 claimed "" "Doing one"
+  ticket .scratch/g 01 resolved "" "Gone one"
+  args=(--all)
+  has   "all: a resolved ticket is listed" ' 01 Done one \[resolved\].*'
+  has   "all: a wontfix ticket is listed" ' 02 Dropped one \[wontfix\].*'
+  has   "all: open tickets are still listed" ' 03 Doing one \[claimed\].*'
+  order "all: a feature with only closed tickets lists them" 'g' ' 01 Gone one \[resolved\].*'
+  lacks "all: no feature says it has no open tickets" 'no open tickets'
+  first_line "all: the summary counts open and closed as before" "Tickets: 1 open, 3 closed"
+  ticket .scratch/f 04 ready-for-agent "" "Later one"; ticket .scratch/f 02 wontfix "04" "Dropped one"
+  has   "all: a closed ticket has no blocked or free marker" ' 02 Dropped one \[wontfix\]'
+}
+
+t_feature() {   # one feature by name
+  new_repo feature
+  ticket .scratch/alpha 01 ready-for-agent "" "Alpha one"; ticket .scratch/alpha 02 resolved "" "Alpha two"
+  ticket .scratch/beta 01 claimed "" "Beta one"; ticket .scratch/beta 02 wontfix
+  args=(beta)
+  has   "feature: the named feature is shown" ' 01 Beta one \[claimed\].*'
+  lacks "feature: other features are not shown" 'alpha|Alpha one'
+  first_line "feature: the summary counts only that feature" "Tickets: 1 open, 1 closed"
+  args=(--all alpha)
+  has   "feature: --all and a feature combine" ' 02 Alpha two \[resolved\].*'
+  lacks "feature: --all and a feature still hide the others" 'beta'
+  args=(beta/)
+  has   "feature: a trailing slash on the name is accepted" ' 01 Beta one \[claimed\].*'
+  exact "feature: an unknown name lists the known features" \
+    "No feature named 'gamma' under .scratch/. Known features: alpha, beta."$'\n'"exit 1" gamma
+  exact "feature: an empty name is an unknown name" \
+    "No feature named '' under .scratch/. Known features: alpha, beta."$'\n'"exit 1" ""
+  exact "feature: an unknown option prints the usage" "$USAGE"$'\n'"exit 2" --open
+  exact "feature: a second name prints the usage" "$USAGE"$'\n'"exit 2" alpha beta
+}
+
+t_kinds() {   # features charted with a map, and Specs with no tickets
+  new_repo kinds
+  mkdir -p .scratch/mapped .scratch/planned .scratch/charted
+  echo '# Map' > .scratch/mapped/map.md
+  ticket .scratch/mapped 01 resolved "" "Asked"; ticket .scratch/mapped 02 ready-for-agent "01" "Answer next"
+  echo '# Spec' > .scratch/planned/spec.md
+  echo '# Map' > .scratch/charted/map.md
+  order "kinds: a feature with a map is listed with its tickets" 'mapped' ' 02 Answer next \[ready-for-agent\] \[free\] \[frontier\]'
+  if want "kinds: the map's frontier matches facts.sh"; then
+    f="$(bash "$FACTS" | tr -d '\r' | sed -n 's/^maps_frontier=//p')"
+    if [ "$f" = "mapped: .scratch/mapped/issues/02-t.md" ]; then pass "kinds: the map's frontier matches facts.sh"
+    else fail "kinds: the map's frontier matches facts.sh" "facts says '$f'"; fi
+  fi
+  order "kinds: a Spec with no tickets is listed with a note" 'planned' ' \(spec, no tickets yet\)'
+  order "kinds: a map with no tickets is listed with a note" 'charted' ' \(map, no tickets yet\)'
+  first_line "kinds: the summary counts only tickets" "Tickets: 1 open, 1 closed"
+  args=(planned)
+  order "kinds: a Spec with no tickets can be named" 'No tickets under .scratch/planned/.' 'planned' ' \(spec, no tickets yet\)'
+  exact "kinds: an unknown name lists every kind of feature" \
+    "No feature named 'gamma' under .scratch/. Known features: charted, mapped, planned."$'\n'"exit 1" gamma
+  # A Spec closed without tickets: its own Status line.
+  new_repo kinds-closed
+  mkdir -p .scratch/done .scratch/emboldened .scratch/dropped .scratch/readied .scratch/ticketed
+  printf '# Spec\n\nStatus: resolved\n' > .scratch/done/spec.md
+  printf '# Spec\n\n**Status:** resolved\n' > .scratch/emboldened/spec.md
+  printf '# Spec\n\n**Status:** wontfix\n' > .scratch/dropped/spec.md
+  printf '# Spec\n\n**Status:** ready-for-agent\n' > .scratch/readied/spec.md
+  printf '# Spec\n\n**Status:** resolved\n' > .scratch/ticketed/spec.md
+  ticket .scratch/ticketed 01 ready-for-agent "" "Still to do"
+  order "kinds: a resolved Spec with no tickets is listed as resolved" 'done' ' \(spec resolved, no tickets\)'
+  order "kinds: a wontfix Spec with no tickets is listed as wontfix" 'dropped' ' \(spec wontfix, no tickets\)'
+  order "kinds: a ready-for-agent Spec keeps the no-tickets-yet note" 'readied' ' \(spec, no tickets yet\)'
+  order "kinds: a resolved Spec with tickets lists its tickets" 'ticketed' ' 01 Still to do \[ready-for-agent\] \[free\] \[frontier\]'
+  args=(--all)
+  order "kinds: --all lists a resolved Spec as resolved" 'done' ' \(spec resolved, no tickets\)'
+  args=(done)
+  order "kinds: a resolved Spec can be named" 'No tickets under .scratch/done/.' 'done' ' \(spec resolved, no tickets\)'
+  args=(ticketed)
+  lacks "kinds: a resolved Spec with tickets has no note" '\((spec|no open tickets)'
+  args=(emboldened)
+  order "kinds: a bold resolved Status on a Spec is read too" 'emboldened' ' \(spec resolved, no tickets\)'
+}
+
+# The data embedded in the written page, canonical JSON (keys sorted), or `none` with no page.
+PAGE=.scratch/.status/index.html
+page_data() {
+  [ -f "$PAGE" ] || { echo none; return; }
+  raw_page_data | canonical
+}
+# The data embedded in the written page, as written.
+raw_page_data() { sed -n '/<script type="application\/json" id="board-data">/,/<\/script>/p' "$PAGE" | sed '1d;$d'; }
+canonical() { perl -MJSON::PP -0777 -ne 'my $j = JSON::PP->new->utf8->canonical; print $j->encode($j->decode($_))'; }
+data() {   # data <name> <expected-json> [board-args...]: runs the board, then compares the page's data
+  want "$1" || return 0
+  local name="$1" expected got; expected="$(printf '%s' "$2" | canonical)"; shift 2
+  bash "$BOARD" "$@" >/dev/null 2>&1; got="$(page_data)"
+  if [ "$got" = "$expected" ]; then pass "$name"; else fail "$name" "got:"$'\n'"$got"$'\n'"expected:"$'\n'"$expected"; fi
+}
+
+t_html() {   # --html writes the data page
+  new_repo html
+  ticket .scratch/a 01 resolved "" "Done one"; ticket .scratch/a 02 ready-for-agent "03 (the third)" "Waits"
+  printf '# 03: Says "hi" & </script>\n\n**Type:** research\n\n**Status:** claimed\n' > .scratch/a/issues/03-t.md
+  ticket .scratch/b 01 wontfix "" "Dropped"; printf '# 02: Loose\n' > .scratch/b/issues/02-t.md
+  mkdir -p .scratch/c; echo '# Spec' > .scratch/c/spec.md
+  commit
+  local a2='{"feature":"a","number":"02","title":"Waits","status":"ready-for-agent","type":null,"open":true,"blockedBy":["03"],"frontier":false}'
+  local a3='{"feature":"a","number":"03","title":"Says \"hi\" & </script>","status":"claimed","type":"research","open":true,"blockedBy":[],"frontier":false}'
+  local b2='{"feature":"b","number":"02","title":"Loose","status":"unknown","type":null,"open":true,"blockedBy":[],"frontier":true}'
+  local a1='{"feature":"a","number":"01","title":"Done one","status":"resolved","type":null,"open":false,"blockedBy":[],"frontier":false}'
+  local b1='{"feature":"b","number":"01","title":"Dropped","status":"wontfix","type":null,"open":false,"blockedBy":[],"frontier":false}'
+  local abc='[{"name":"a","note":null},{"name":"b","note":null},{"name":"c","note":"spec, no tickets yet"}]'
+  if want "html: prints the page's path, and the page is there"; then
+    out="$(bash "$BOARD" --html | tr -d '\r')"
+    if printf '%s\n' "$out" | tail -1 | grep -Eqx 'Page: .*/\.scratch/\.status/index\.html' && [ -f "$PAGE" ] \
+      && [ "$(printf '%s\n' "$out" | head -1)" = "Tickets: 3 open, 2 closed" ]; then
+      pass "html: prints the page's path, and the page is there"; else fail "html: prints the page's path, and the page is there" "got:"$'\n'"$out"; fi
+  fi
+  data "html: the data holds the open tickets" \
+    "{\"all\":false,\"features\":$abc,\"counts\":{\"open\":3,\"closed\":2},\"tickets\":[$a2,$a3,$b2]}" --html
+  data "html: --all adds the closed tickets" \
+    "{\"all\":true,\"features\":$abc,\"counts\":{\"open\":3,\"closed\":2},\"tickets\":[$a1,$a2,$a3,$b1,$b2]}" --html --all
+  data "html: a feature argument limits the data" \
+    "{\"all\":false,\"features\":[{\"name\":\"b\",\"note\":null}],\"counts\":{\"open\":1,\"closed\":1},\"tickets\":[$b2]}" --html b
+  if want "html: the page is rewritten on every run"; then
+    echo stale > "$PAGE"; bash "$BOARD" --html >/dev/null
+    if [ "$(page_data)" != none ] && ! grep -q '^stale$' "$PAGE"; then pass "html: the page is rewritten on every run"
+    else fail "html: the page is rewritten on every run" "page still stale"; fi
+  fi
+  if want "html: the page shows when it was generated"; then
+    if grep -Eq 'Generated [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC' "$PAGE"; then pass "html: the page shows when it was generated"
+    else fail "html: the page shows when it was generated" "no generation time in the page"; fi
+  fi
+  if want "html: the page names no external resource"; then
+    if [ ! -f "$PAGE" ] || grep -Eiq 'https?://|//[a-z0-9.-]+\.[a-z]|<link|src=|@import|url\(' "$PAGE"; then fail "html: the page names no external resource" "$(grep -Ein 'https?://|<link|src=|@import|url\(' "$PAGE")"
+    else pass "html: the page names no external resource"; fi
+  fi
+  if want "html: no ticket file changes and the tree stays clean"; then
+    rm -rf .scratch/.status; bash "$BOARD" --html --all >/dev/null
+    if [ -f "$PAGE" ] && [ -z "$(git status --porcelain)" ]; then pass "html: no ticket file changes and the tree stays clean"
+    else fail "html: no ticket file changes and the tree stays clean" "$(git status --porcelain)"; fi
+  fi
+  if want "html: this repo's .gitignore ignores the page"; then
+    if git -C "$ROOT" check-ignore -q --no-index .scratch/.status/index.html; then pass "html: this repo's .gitignore ignores the page"
+    else fail "html: this repo's .gitignore ignores the page" "not ignored"; fi
+  fi
+  if want "html: the page's directory is not a feature"; then
+    bash "$BOARD" --html >/dev/null; out="$(board)"
+    if [ -d .scratch/.status ] && ! printf '%s\n' "$out" | grep -q '^\.status'; then pass "html: the page's directory is not a feature"
+    else fail "html: the page's directory is not a feature" "got:"$'\n'"$out"; fi
+  fi
+  if want "html: an unknown feature writes no page"; then
+    rm -rf .scratch/.status; bash "$BOARD" --html nope >/dev/null 2>&1
+    if [ ! -e "$PAGE" ]; then pass "html: an unknown feature writes no page"; else fail "html: an unknown feature writes no page" "page written"; fi
+  fi
+  new_repo html-closed; mkdir -p .scratch/d; printf '# Spec\n\n**Status:** resolved\n' > .scratch/d/spec.md
+  if want "html: a resolved Spec's note is in the data"; then
+    bash "$BOARD" --html >/dev/null 2>&1
+    note="$(raw_page_data | perl -MJSON::PP -0777 -ne 'print JSON::PP->new->utf8->decode($_)->{features}[0]{note}')"
+    if [ "$note" = "spec resolved, no tickets" ]; then pass "html: a resolved Spec's note is in the data"
+    else fail "html: a resolved Spec's note is in the data" "note '$note'"; fi
+  fi
+  new_repo html-chars; mkdir -p .scratch/a/issues
+  printf '# 01: Back\\slash\ttab caf\xc3\xa9 \xe2\x80\x94 dash\n\n**Status:** claimed\n' > .scratch/a/issues/01-t.md
+  printf '# 02: Ends </script> <b> & more\n\n**Status:** claimed\n' > .scratch/a/issues/02-t.md
+  local c1='{"feature":"a","number":"01","title":"Back\\slash\ttab café — dash","status":"claimed","type":null,"open":true,"blockedBy":[],"frontier":false}'
+  local c2='{"feature":"a","number":"02","title":"Ends </script> <b> & more","status":"claimed","type":null,"open":true,"blockedBy":[],"frontier":false}'
+  data "html: a backslash, a tab and non-ASCII round-trip" \
+    "{\"all\":false,\"features\":[{\"name\":\"a\",\"note\":null}],\"counts\":{\"open\":2,\"closed\":0},\"tickets\":[$c1,$c2]}" --html
+  if want "html: the data holds no raw <, > or &"; then
+    local raw; raw="$(raw_page_data)"
+    if printf '%s' "$raw" | grep -q 'Ends' && ! printf '%s' "$raw" | grep -q '</script>\|[<>&]'; then pass "html: the data holds no raw <, > or &"
+    else fail "html: the data holds no raw <, > or &" "data:"$'\n'"$raw"; fi
+  fi
+}
+
+t_align() {   # markers line up whatever bytes a title holds, under any locale
+  new_repo align
+  # a: an ASCII title is longest; b: a title with non-ASCII characters is longest.
+  ticket .scratch/a 01 ready-for-agent "" "Plain ASCII title, the longest one here"
+  ticket .scratch/a 02 ready-for-agent "" $'Arrows \xe2\x86\x92 then \xe2\x86\x92 and \xe2\x86\x92'
+  ticket .scratch/a 03 ready-for-agent "" $'Caf\xc3\xa9 \xe2\x80\x94 dash'
+  ticket .scratch/b 01 ready-for-agent "" "Short"
+  ticket .scratch/b 02 ready-for-agent "" $'\xe2\x86\x92 \xe2\x86\x92 \xe2\x86\x92 arrows lead the longest title, caf\xc3\xa9'
+  local loc name offsets
+  for loc in C C.UTF-8; do
+    name="align: markers start in one column per feature (LC_ALL=$loc)"
+    want "$name" || continue
+    # Per feature, the distinct character offsets of the first `[` on its ticket rows.
+    offsets="$(LC_ALL=$loc bash "$BOARD" | tr -d '\r' | perl -CS -ne '
+      if (/^(\S+)$/) { $f = $1; next }
+      if (/^  \d/) { $o{$f}{index($_, "[")} = 1 }
+      END { print join(" ", map { "$_:" . join(",", sort keys %{$o{$_}}) } sort keys %o), "\n" }')"
+    if [[ "$offsets" =~ ^a:[0-9]+\ b:[0-9]+$ ]]; then pass "$name"; else fail "$name" "offsets by feature: $offsets"$'\n'"$(LC_ALL=$loc bash "$BOARD")"; fi
+  done
+}
+
+t_read-only() {
+  new_repo read-only
+  ticket .scratch/a 01 ready-for-agent; ticket .scratch/a 02 resolved; commit
+  want "read-only: no ticket file or git state changes" || return 0
+  local before after
+  before="$(git rev-parse HEAD) $(git status --porcelain --ignored | tr '\n' ' ')"
+  board >/dev/null
+  after="$(git rev-parse HEAD) $(git status --porcelain --ignored | tr '\n' ' ')"
+  if [ "$before" = "$after" ] && [ -z "$(git status --porcelain --ignored)" ]; then pass "read-only: no ticket file or git state changes"
+  else fail "read-only: no ticket file or git state changes" "before '$before', after '$after'"; fi
+}
+
+t_readme() {   # the sample board in the README is what the board prints, padding included
+  new_repo readme
+  local d=.scratch/login-hardening
+  ticket $d 01 resolved "" "Count failed sign-ins"; ticket $d 02 resolved "" "Store the lock"
+  ticket $d 03 ready-for-agent "" "Lock after repeated failures"; ticket $d 04 ready-for-agent 03 "Unlock by email"
+  ticket $d 05 needs-triage "" "Audit lockouts"
+  want "readme: the sample board matches the board's output" || return 0
+  local sample got
+  sample="$(tr -d '\r' < "$ROOT/README.md" | sed -n '/^## The ticket board$/,/^## /p' | sed -n '/^```$/,/^```$/p' | sed '1d;$d')"
+  got="$(bash "$BOARD" login-hardening | tr -d '\r')"
+  if [ -n "$sample" ] && [ "$sample" = "$got" ]; then pass "readme: the sample board matches the board's output"
+  else fail "readme: the sample board matches the board's output" "README has:"$'\n'"$sample"$'\n'"board prints:"$'\n'"$got"; fi
+}
+
+for s in empty open order blocked frontier notes fields summary all feature kinds align read-only readme html; do
+  section "$s" && "t_$s"
+done
+if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi
+[ "$failed" = 0 ] && echo "all passed ($ran cases)" || { echo "FAILED"; exit 1; }

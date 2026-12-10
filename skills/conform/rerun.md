@@ -21,15 +21,18 @@ Compare format versions. The repo's is in the `<!-- stoops-skills:format vN -->`
    - `progress.md`: the Area's line, its `paths:` and the order. Splitting gives new codes (`[a-z]{3}`, unique across all Areas, including retired ones); merging keeps one code and retires nothing that was reviewed.
    - the README area table rows (code, name, file, scope), file names unique and lowercase kebab-case. Don't create area files yet.
    - the `# conform: pending areas` block in `.drift-ignore`, so each pending Area's `# <code>: <name>` comment and path lines match `progress.md`.
-   - Coverage: every non-exempt tracked path is in exactly one Area or in the ignored list (see step 2 of `SKILL.md`; exempt paths are the `DEFAULT_EXEMPT` in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh`). Show any path matched by none or by two, and fix it. Paths that moved into a pending Area must leave the Area they came from, and paths of a reviewed Area are never given to another.
+   - Coverage: every non-exempt tracked path is in exactly one Area or in the ignored list (see step 2 of `SKILL.md`; exempt paths are the `DEFAULT_EXEMPT` in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh`, with the test-file patterns in `${CLAUDE_PLUGIN_ROOT}/lib/test-patterns.gitignore`). Show any path matched by none or by two, and fix it. Paths that moved into a pending Area must leave the Area they came from, and paths of a reviewed Area are never given to another.
 4. **Commit** what changed (one commit, stage and commit in separate commands, no paths and no `-a`; every file is exempt, so no trailer). Message: `Refresh conform conventions` or `Re-plan pending conform Areas` as fits, with a body naming what changed. If nothing changed, skip the commit.
 5. **ADR pass.** Run step 8 (`${CLAUDE_PLUGIN_ROOT}/skills/conform/adr-pass.md`). It is its own commit, after the one above.
-6. **Continue** with step 6 for the next `pending` Area in the agreed order (or the `drafted` one a lost session left), or the Area the user names. The user may stop here and continue in a later session.
+6. **Retire offer.** Check step 9's "When to offer" in `SKILL.md`.
+7. **Continue** with step 6 for the next `pending` Area in the agreed order (or the `drafted` one a lost session left), or the Area the user names. The user may stop here and continue in a later session.
 
 ## Fully conformed
 
 - **Equal format version**: change nothing in the conventions, make no commit for them, and say the repo's conventions are already at the plugin's version (`vN`). There is no coverage sweep, no Area review and no `CLAUDE.md` rewrite. Then run the ADR pass (step 8); on conformed ADRs it finds nothing and changes nothing.
 - **Repo version behind**: upgrade (below), then run the ADR pass in its own commit. This is how a repo conformed at v3 gets the ADR pass. Never ask about Areas.
+
+In both, check step 9's "When to offer" in `SKILL.md` last.
 
 ## Upgrade
 
@@ -39,6 +42,12 @@ Do these, then commit once (`Upgrade stoops-skills conventions to vN`, body list
 2. **`CLAUDE.md` section**: replace between its markers as in "Partly conformed", step 1.
 3. **`CODING_STANDARDS.md` `## Requirements`**: never overwrite it. Compare the file's `## Requirements` section (to the next `##` heading or end of file) with `${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md`. If they differ, show the diff, explain what changed, and ask whether to apply the plugin's text, keep the user's, or merge by hand. Apply only on a yes, and only to that section. If they are identical, or the file has no such section, say so (offer the text if it's missing) and write nothing. This file may be changed after the upgrade commit if the user answers later; commit it alone as `Update CODING_STANDARDS Requirements section`.
 
-4. **`.scratch/conform/progress.md`**, when it exists: set its `Format version:` line to the new version. The file is expected to be uncommitted, so leave it out of the commit.
+4. **Pin doc `Source:` entries**, when the repo's version read before item 1 was below v5. Work on the committed area files under `docs/requirements/`; a `drafted` Area's uncommitted file is left alone, as above. Find the `Source:` lines whose value is a bare doc path in the README's `Source` rule: one path, no ` @ `, naming a doc that is not a stories file, Spec or ticket (`conform (derived from code)` is not a path). Take those naming a legacy requirements doc listed under `## Legacy requirements docs` in `progress.md`, or, when `progress.md` records no such list, every one. For each line taken:
+   - `<sha>` is the commit that added that line, which is when the doc was read: `git blame --porcelain -L <n>,<n> HEAD -- <area file>`, the first word of its output, with `<n>` the line's number. Blame rather than `git log -S`: many requirements share the same `Source:` text, and each needs the commit that added its own line.
+   - Check that `git show <sha>:<path>` succeeds. If it does, append ` @ <sha>` (the full sha) to the line, keeping the line's ending. If it doesn't, leave the line bare.
 
-Report what was replaced, what was left alone, and the answer on `CODING_STANDARDS.md`.
+   Then confirm no `Source:` line in the area files holds ` @ ` twice.
+
+5. **`.scratch/conform/progress.md`**, when it exists: set its `Format version:` line to the new version. The file is expected to be uncommitted, so leave it out of the commit.
+
+Report what was replaced, what was left alone, and the answer on `CODING_STANDARDS.md`. List each pinned entry (area file, Requirement ID, path, sha) and each doc `Source:` left bare with the reason (no commit holds the doc, or a `drafted` Area's file), so the user can pin it by hand.

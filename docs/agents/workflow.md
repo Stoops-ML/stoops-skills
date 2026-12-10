@@ -2,22 +2,32 @@
 
 ## Tests
 
+Full suite: `bash tests/all.sh`, with `run_in_background`. It runs every `tests/*.test.sh` one after another and prints a pass/fail summary with each suite's time; running the slow suites side by side instead skews their times.
+
 - `tests/drift-check.test.sh`: the drift check hook, at one seam. Slow (about two minutes): run the bare command with `run_in_background` and wait for the completion notice (wrapping it in a subshell or redirecting its output hides the results until the end), or filter by case name (`bash tests/drift-check.test.sh smoke:`).
 - `tests/templates.test.sh`: the installed templates and the `/conform` skill's links to them. Fast.
 - `tests/hook-try.test.sh`: `hook-try.sh`, including a non-ASCII (em dash) trailer. Fast.
-- `tests/whats-next-facts.test.sh`: the repo facts `/whats-next` reads (`skills/whats-next/facts.sh`). Fast. The decision table is a prompt, tried by hand like the other skills.
-- A pre-commit hook (`.claude/hooks/syntax-check.sh`) runs the shell syntax check and the `smoke:` cases before every commit Claude makes.
+- `tests/whats-next-facts.test.sh`: the repo facts `/whats-next` reads (`skills/whats-next/facts.sh`, with the ticket parsing it loads from `lib/tickets.sh`). About a minute and a half on Windows, where each process start is slow: run it on its own with `run_in_background`, like `drift-check.test.sh`. Filter by case-name prefix while working on one fact (`bash tests/whats-next-facts.test.sh frontier:`). `facts.sh` alone takes about 20 seconds on this repo. The decision table is a prompt, tried by hand like the other skills.
+- `tests/ticket-board.test.sh`: the board script (`skills/ticket-board/board.sh`) at its command line, including the data `--html` embeds in the page. About five and a half minutes on Windows: run it on its own with `run_in_background`, like `drift-check.test.sh`. Filter by section while working on one part (`bash tests/ticket-board.test.sh blocked`, or `html` for the page, about a minute). Its `readme` section checks the sample board in the README's `## The ticket board` against a real run, padding included, so a change to that sample or to the board's format runs it.
+- `tests/req-check.test.sh`: the requirements check (`lib/req-check.sh`) at its command line: area-file paths in, findings, stderr and exit code out, plus its `--statements` and `--attributes` modes. Fast.
+- `tests/trace-check.test.sh`: the trace check (`lib/trace-check.sh`) at its command line, run from the root of a throwaway repo per case: findings, stderr and exit code out. About 20 seconds on Windows.
+- `tests/syntax-check.test.sh`: which scripts the pre-commit hook's syntax check covers (every `*.sh` git sees, tracked or untracked, not ignored). Fast.
+- A pre-commit hook (`.claude/hooks/syntax-check.sh`) runs the shell syntax check, refuses a `for` loop over `$(ls …)` or `$(find …)` in `skills/` and `lib/` scripts, and runs the `smoke:` cases before every commit Claude makes.
 
 ## Trials
 
 Skills are prompts, so they are tried in a scratch repo, not unit-tested. This section covers `/conform`; the conventions trial is below it.
+
+A skill added or changed on the current branch is not in the session's skill list (the installed plugin is an older copy), so its trial follows its `SKILL.md` by hand from the repo root; say so in the ticket's trial notes.
 
 1. `bash tests/conform-trial-setup.sh <new-directory>` builds the scratch repo (`--no-setup` leaves out Matt's setup; `--installed` starts from a partly conformed repo at format v1, built from the frozen copies in `tests/fixtures/`, for re-runs).
 2. Run the skill there. A nested `claude -p` run needs the user's approval, and the permission classifier refuses it in auto mode; the fallback is to follow `skills/conform/SKILL.md` by hand in the scratch repo, stating that in the ticket.
 3. `bash tests/conform-trial-check.sh <repo> <code> <area-file> <reviewed-source> <pending-source>` checks the mechanical facts. Comparing the requirements and their statuses against the spec stays manual.
    For the no-source path, `bash tests/conform-trial-setup.sh <new-directory> --empty` builds a repo with Matt's setup and no source, and `bash tests/conform-trial-check.sh <repo> --empty` checks the install's mechanical facts (listed in its header); run it before the second case, since added source makes the tree dirty. Then add one source file with an approved Area and try commits with `tests/hook-try.sh`: source alone is denied, a requirements change or the `Requirements: unchanged — <reason>` trailer is allowed.
    For the ADR pass, add `--adrs` to the setup (`conform-trial-setup.sh <dir> --adrs` for a first run, `<dir> --installed --adrs` for a re-run from an older format): it adds `docs/adr/` with a numbered, a numberless (linked from `docs/notes.md`), an untitled and a duplicate-numbered ADR. After `/conform`, `bash tests/conform-trial-check.sh <repo> --adrs <install-commit>`; for a repo built without `--adrs`, `--adrs-absent` checks that no directory or commit appeared.
-4. For re-runs, `bash tests/conform-rerun-check.sh <repo> <before-commit> <same|upgrade|resume>` checks the mechanical facts of each case.
+   For legacy requirements docs, add `--legacy` to the setup (with or without `--installed` and `--adrs`; not with `--empty`): it adds `docs/specs/authentication.md` with AUTH Legacy IDs and one section no code covers (AUTH-14), linked from `docs/notes.md`, and from an ADR with `--adrs`; without `--adrs` there is no `docs/adr/`. After the install, `bash tests/conform-trial-check.sh <repo> --legacy` checks that `progress.md` lists it under `## Legacy requirements docs` with `State: pending`. With `--installed`, it also commits `aut`'s area file with two bare `Source:` entries to that doc, added in different commits (plus an already pinned one, a `conform (derived from code)` one, a Spec path and a stories file); after the upgrade re-run, the `upgrade` case of `conform-rerun-check.sh` checks that only the bare ones were pinned, each to the commit that added its own line, in the upgrade commit.
+   For the retire step (step 9), build with `--reviewed --legacy` (add `--adrs` if wanted): every Area reviewed at the plugin's current format, `progress.md` committed with the fixture doc `pending` and three open items (one names the fixture doc). Note `HEAD` before each run. After a decline, `conform-rerun-check.sh <repo> <before> kept`; after an accept, `<repo> <before> retire` checks the coverage pass (AUTH-14 kept as an ADR or a `proposed` requirement with a pinned `Source:`, in one commit before the delete; an ADR on a repo built without `--adrs` creates `docs/adr/` at `0001`), the delete commit (exactly the listed docs and `progress.md`, nothing added, each changed file a link fix, Legacy IDs kept, trailer rule) and the follow-ups ticket (the open items carried, each listed doc path in them pinned as `` `<path> @ <sha>` `` that `git show` reads, none left bare). The ADR pass of the same re-run may commit first (with `--adrs`); the check allows for it. The trailer rule for a non-exempt doc is in `tests/hook-try.test.sh`.
+4. For re-runs, `bash tests/conform-rerun-check.sh <repo> <before-commit> <same|upgrade|adrs|kept|retire|resume>` checks the mechanical facts of each case.
 
 ## Conventions trial
 
@@ -34,13 +44,15 @@ Matt's `/to-spec`, `/to-tickets` and `/implement` can only be started by the use
    Review the changes since <old HEAD> as the fixed point: everything in <old HEAD>..HEAD. Do not review <old HEAD> itself. Use `git diff <old HEAD>...HEAD` and `git log <old HEAD>..HEAD`. Run the Standards and Spec reviews as parallel sub-agents and report both axes separately.
    ```
 
-The trial repos are sibling directories, `C:\Users\tavai\Documents\stoops-trial-NN`, named for the ticket that built them; the seed expects `stoops-trial-08` (its requirements cite `.scratch/lockout-reset/spec.md`, which a bare scratch repo lacks). Nothing deletes them; remove one by hand once its ticket is resolved.
+The trial repos are sibling directories, `../stoops-trial-NN` next to this repo, named for the ticket that built them; the seed expects `stoops-trial-08` (its requirements cite `.scratch/lockout-reset/spec.md`, which a bare scratch repo lacks). Nothing deletes them; remove one by hand once its ticket is resolved.
 
 ## Writing tickets
 
 Before a spec or ticket calls an attribute or term new, grep `templates/requirements-readme.md` and `GLOSSARY.md` for it. A name that already exists there is an extension of it, and the spec says how.
 
 For each trial criterion, say which script checks it, or mark it manual; a criterion with no mechanical form (such as "a re-run changes nothing") invites a weaker stand-in. In a docs-only ticket the README structure check is `bash tests/templates.test.sh`; mark prose and diagram criteria (such as "the flowchart still renders") manual.
+
+A refactor or extraction ticket whose regression check is an existing test also names at least one input that test doesn't cover (an unexpected file, an empty directory, a malformed line) and checks it, so "the old test still passes" isn't the whole check.
 
 Commit a glossary or doc edit that a ticket relies on before the ticket is worked, and in its own commit when the file also holds unrelated changes. A criterion such as "no term the glossary doesn't define" names the terms it covers, so each one can be checked against the committed glossary.
 
@@ -55,8 +67,12 @@ Name a skill in an acceptance criterion by its name ("the `conform` skill has…
 1. Note the base before starting: `git rev-parse HEAD`.
 2. Implement and run the tests.
 3. Tick the ticket's criteria and add its trial notes (saying so when a trial was followed by hand, and giving the `drift-check.test.sh` pass count when it was run), then commit the work.
-4. Review with the base as the fixed point: `/code-review <base>`. Run its Standards and Spec sub-agents in parallel; sub-agents are authorised for this step in this repo.
+4. Review with the base as the fixed point: `/mattpocock-skills:code-review <base>` (not the plain `/code-review`; see step 4 of the conventions trial). Run its Standards and Spec sub-agents in parallel; sub-agents are authorised for this step in this repo.
 5. Fix what the review finds in a follow-up commit.
-6. Set the ticket's `Status: resolved` in that commit. `/whats-next` reads the `Status:` lines, so a finished ticket left at `ready-for-agent` gets recommended again. When the input was a spec with no tickets, set `Status: resolved` on the spec file itself and tick nothing.
+6. Set the ticket's `Status: resolved` in that commit. `/whats-next` reads the `Status:` lines, so a finished ticket left at `ready-for-agent` gets recommended again. When the input was a spec with no tickets, set `Status: resolved` on the spec file itself and tick nothing. When a manual criterion needs the user (a browser, hardware, an account), leave its box open, set `Status: ready-for-human` instead, and end the ticket's notes with the exact check to run; the user ticks it and resolves the ticket. A `ready-for-human` ticket still blocks the tickets that name it in `Blocked by:`, so check each of them: when one needs only the code that landed, take this ticket off its `Blocked by:` line and say why in its notes.
 
 In Git Bash, read a file from another branch with `MSYS_NO_PATHCONV=1 git show <branch>:<path>`; without it `<branch>:<path>` is mangled as a Windows path.
+
+## Plugin version
+
+Bump `version` in `.claude-plugin/plugin.json`: minor for a new skill or a finished feature, patch for fixes. Make it its own commit, touching only `plugin.json`: `chore(release): bump plugin version to X.Y.Z`.

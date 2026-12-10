@@ -4,14 +4,23 @@
 # setup already run. Pass --no-setup to leave out his CLAUDE.md section and
 # docs/agents/, for the prerequisite case. Pass --installed to start from a
 # partly conformed repo (format v1, aut reviewed, bil and cfg pending), for
-# trials of re-runs. Pass --empty for a repo with no source (docs and Matt's
-# setup only), for the no-source path.
+# trials of re-runs. Pass --reviewed for a repo with every Area reviewed at the
+# plugin's current format and two open items (a third with --legacy, naming the
+# legacy doc), for the retire step (step 9).
+# Pass --empty for a repo with no source (docs and Matt's setup only), for the
+# no-source path.
 # Add --adrs (after the first option, or alone) to include docs/adr/ for the ADR pass.
-#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --empty] [--adrs]
+# Add --legacy (likewise; not with --empty) to include a legacy requirements doc,
+# docs/specs/authentication.md, linked from docs/notes.md (and from an ADR with
+# --adrs; without it there is no docs/adr/). With
+# --installed it also commits aut's area file with a bare Source: to that doc,
+# for the upgrade's pin rule.
+#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --empty] [--adrs] [--legacy]
 
 set -eu
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --empty] [--adrs]}"
+dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --empty] [--adrs] [--legacy]}"
+case " $* " in *" --legacy "*) case " $* " in *" --empty "*) echo "--legacy needs source; it does not combine with --empty" >&2; exit 1 ;; esac ;; esac
 [ ! -e "$dir" ] || { echo "$dir already exists" >&2; exit 1; }
 mkdir -p "$dir"
 cd "$dir"
@@ -73,6 +82,34 @@ case " $* " in *" --adrs "*)
   printf '\nSee [the retry policy](adr/retry-policy.md).\n' >> docs/notes.md ;;
 esac
 
+# --legacy adds a legacy requirements doc with AUTH Legacy IDs. AUTH-12 and AUTH-13
+# have code (login, audit); AUTH-14 (password reset) is the section no code covers.
+# With --adrs an ADR (0001-use-postgres.md) links to it; docs/notes.md always does.
+# Without --adrs there is no docs/adr/, so the retire step's coverage pass must
+# create it for an ADR answer.
+case " $* " in *" --legacy "*)
+  mkdir -p docs/specs
+  cat > docs/specs/authentication.md <<'MD'
+# Authentication requirements
+
+## AUTH-12: Lockout
+
+After 5 failed sign-ins the account is locked.
+
+## AUTH-13: Audit trail
+
+Every sign-in attempt is recorded as `audit:<user>`.
+
+## AUTH-14: Password reset
+
+A locked-out user can reset their password from a link sent by email.
+MD
+  if [ -f docs/adr/0001-use-postgres.md ]; then
+    printf '\nThe account rules (AUTH-12) are in [the authentication spec](../specs/authentication.md).\n' >> docs/adr/0001-use-postgres.md
+  fi
+  printf '\nSign-in rules: [authentication spec](specs/authentication.md).\n' >> docs/notes.md ;;
+esac
+
 if [ "${2:-}" != "--no-setup" ]; then
   mkdir -p docs/agents
   printf '# Issue tracker: Local Markdown\n' > docs/agents/issue-tracker.md
@@ -96,5 +133,145 @@ if [ "${2:-}" = "--installed" ]; then
   printf '# Conform progress\n\nFormat version: v1\n\n## Areas\n\n1. aut — Authentication — reviewed\n   - paths: /src/auth/\n2. bil — Billing — pending\n   - paths: /src/billing/\n3. cfg — Configuration — pending\n   - paths: /src/config/\n\n## Open items\n\n- none yet\n' > .scratch/conform/progress.md
   git add -A
   git -c user.name=trial -c user.email=trial@example.com commit -q -m "Install stoops-skills Requirements conventions"
+  # With --legacy, aut's area file is committed as an older format left it: bare
+  # Source: entries to the legacy doc (req-aut-001, and req-aut-006 in a later
+  # commit), one already pinned (req-aut-003, to the initial commit), and entries
+  # the upgrade leaves alone: conform (derived from code), a Spec path and a
+  # stories file (req-aut-002, req-aut-004, req-aut-005).
+  case " $* " in *" --legacy "*)
+    pin="$(git rev-parse HEAD~1)"
+    cat > docs/requirements/authentication.md <<MD
+# Authentication (aut)
+
+Sign-in, lockout and the audit trail.
+
+## Requirements
+
+### req-aut-001: Lock after repeated failures
+
+When a user fails sign-in 3 times, the system shall lock the account.
+
+- Status: implemented
+- Rationale: Slows password guessing.
+- Verification: test: tests/test_auth.py "test_locks_after_5_failures"
+- Source: docs/specs/authentication.md
+- Legacy ID: AUTH-12
+
+### req-aut-002: Record every sign-in attempt
+
+When a user attempts to sign in, the system shall record \`audit:<user>\`.
+
+- Status: implemented
+- Rationale: unknown (derived from code)
+- Verification: TBD
+- Source: conform (derived from code)
+- Legacy ID: AUTH-13
+
+### req-aut-003: Reject a locked account
+
+When a locked account signs in, the system shall refuse with "account locked".
+
+- Status: implemented
+- Rationale: A lock that sign-in ignores protects nothing.
+- Verification: inspection: src/auth/login.py raises PermissionError
+- Source: docs/specs/authentication.md @ $pin
+
+### req-aut-004: Accept a valid password
+
+When a user signs in with a valid password, the system shall let them in.
+
+- Status: implemented
+- Rationale: Sign-in is the point of the Area.
+- Verification: test: tests/test_auth.py "test_login_succeeds_with_valid_password"
+- Source: .scratch/login-hardening/spec.md
+
+### req-aut-005: Show the lock message
+
+When sign-in is refused for a locked account, the system shall say the account is locked.
+
+- Status: implemented
+- Rationale: Users need to know why sign-in failed.
+- Verification: inspection: src/auth/login.py message "account locked"
+- Source: docs/stories/login-hardening.md
+MD
+    git add -A
+    git -c user.name=trial -c user.email=trial@example.com commit -q -m "Conform aut: Authentication requirements"
+    # A later requirement with the same bare Source: text as req-aut-001: its pin
+    # must be this commit, not the one that first added that text.
+    cat >> docs/requirements/authentication.md <<'MD'
+
+### req-aut-006: Write the audit entry before checking the password
+
+When a user attempts to sign in, the system shall write the audit entry before checking the password.
+
+- Status: proposed
+- Rationale: unknown (derived from code)
+- Verification: TBD
+- Source: docs/specs/authentication.md
+MD
+    git add -A
+    git -c user.name=trial -c user.email=trial@example.com commit -q -m "Add req-aut-006" ;;
+  esac
+fi
+
+# --reviewed: every Area reviewed, at the plugin's current format, as the last
+# Area's commit leaves a repo. With --legacy, progress.md lists the fixture doc
+# as pending and aut's area file pins a Source: to it, for the retire step.
+if [ "${2:-}" = "--reviewed" ]; then
+  T="$ROOT/templates"
+  ver="$(grep -o -m1 'stoops-skills:format v[0-9]*' "$T/requirements-readme.md" | grep -o 'v[0-9]*$')"
+  init="$(git rev-parse HEAD)"
+  mkdir -p docs/requirements .scratch/conform/issues
+  { printf '\n'; tr -d '\r' < "$T/claude-md-section.md"; } >> CLAUDE.md
+  rows='| aut | Authentication | authentication.md | Sign-in |\n| bil | Billing | billing.md | Charges |\n| cfg | Configuration | configuration.md | Settings |'
+  tr -d '\r' < "$T/requirements-readme.md" | awk -v rows="$rows" '{ if ($0 == "{{AREA_ROWS}}") { gsub(/\\n/, "\n", rows); print rows } else print }' > docs/requirements/README.md
+  { printf '# Coding standards\n\n'; tr -d '\r' < "$T/coding-standards-requirements.md"; } > CODING_STANDARDS.md
+  printf '# Vendored code\n/vendor/\n# Build output\n/dist/\n' > docs/requirements/.drift-ignore
+  src='conform (derived from code)'
+  case " $* " in *" --legacy "*) src="docs/specs/authentication.md @ $init" ;; esac
+  cat > docs/requirements/authentication.md <<MD
+# Authentication (aut)
+
+Sign-in, lockout and the audit trail.
+
+## Requirements
+
+### req-aut-001: Lock after repeated failures
+
+When a user fails sign-in 3 times, the system shall lock the account.
+
+- Status: approved
+- Rationale: Slows password guessing.
+- Verification: test: TBD
+- Source: $src
+- Legacy ID: AUTH-12
+
+### req-aut-002: Record every sign-in attempt
+
+When a user attempts to sign in, the system shall record \`audit:<user>\`.
+
+- Status: proposed
+- Rationale: unknown (derived from code)
+- Verification: test: TBD
+- Source: conform (derived from code)
+- Legacy ID: AUTH-13
+MD
+  printf '# Billing (bil)\n\nCharges.\n\n## Requirements\n\n### req-bil-001: Charge the amount given\n\nWhen a charge is made, the system shall charge the amount given.\n\n- Status: proposed\n- Rationale: unknown (derived from code)\n- Verification: test: TBD\n- Source: conform (derived from code)\n- Legacy ID: BILL-3\n' > docs/requirements/billing.md
+  printf '# Configuration (cfg)\n\nSettings.\n\n## Requirements\n\n### req-cfg-001: Debug off by default\n\nThe system shall start with debug output off.\n\n- Status: proposed\n- Rationale: unknown (derived from code)\n- Verification: test: TBD\n- Source: conform (derived from code)\n' > docs/requirements/configuration.md
+  printf '# aut verification gaps\n\nStatus: needs-triage\n\n- req-aut-001: Lock after repeated failures (a test that 3 failures lock)\n- req-aut-002: Record every sign-in attempt\n' > .scratch/conform/issues/01-aut-verification-gaps.md
+  {
+    printf '# Conform progress\n\nFormat version: %s\n\n## Areas\n\n' "$ver"
+    printf '1. aut — Authentication — reviewed\n   - paths: /src/auth/\n2. bil — Billing — reviewed\n   - paths: /src/billing/\n3. cfg — Configuration — reviewed\n   - paths: /src/config/\n\n'
+    printf '## Legacy ID patterns\n\n- `AUTH-\\d+` (e.g. AUTH-12 in src/auth/login.py)\n- `BILL-\\d+` (e.g. BILL-3 in src/billing/charge.py)\n\n'
+    case " $* " in *" --legacy "*) printf '## Legacy requirements docs\n\nState: pending\n\n- docs/specs/authentication.md\n\n' ;; esac
+    if [ -d docs/adr ]; then
+      case " $* " in *" --adrs "*) printf '## ADRs\n\nState: pending\n\n' ;; *) printf '## ADRs\n\nState: reviewed\n\n' ;; esac
+    fi
+    printf '## Open items\n\n- Stale docs: docs/notes.md says the system emails receipts (removed in v2)\n- aut verification gaps: .scratch/conform/issues/01-aut-verification-gaps.md\n'
+    # A stale-docs item naming the listed doc: the follow-ups ticket must pin it.
+    case " $* " in *" --legacy "*) printf -- '- Stale docs: docs/specs/authentication.md (lockout at 5; the code locks at 3)\n' ;; esac
+  } > .scratch/conform/progress.md
+  git add -A
+  git -c user.name=trial -c user.email=trial@example.com commit -q -m "Conform all Areas (trial fixture)"
 fi
 echo "built $dir"

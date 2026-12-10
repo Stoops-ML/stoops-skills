@@ -21,3 +21,17 @@ Applies to `skills/*/SKILL.md` and the files they read.
 4. **Branches stay out of the main flow.** Flag first-run-only or resume-only material in the body of a skill that serves both; it belongs in a sibling file behind a pointer.
 5. **Resumable.** For any state the skill writes before it commits, check that its own guards let a later session pick up from it.
 6. **Positive instructions.** Flag a prohibition that can be written as the behaviour to do instead.
+
+## Skill scripts and `lib/`
+
+Applies to `skills/*/*.sh` and `lib/*.sh`. Code shared by more than one skill lives in `lib/`.
+
+1. **Shared rules live in `lib/`.** Flag a ticket rule (status, blockers, open, frontier) restated in a skill script instead of called from `lib/tickets.sh`.
+2. **Sourced files own their names.** Every variable a `lib/` function assigns is declared `local`, so a script that sources the file keeps its own.
+3. **Paths survive spaces.** The pre-commit hook refuses a `for` loop over `$(ls …)` or `$(find …)`. Flag any other file list built by word-splitting a command's output (such as `for f in $(git ls-files)`); loop over a glob, or `while IFS= read -r` from the command.
+
+## Tests
+
+Applies to `tests/*.test.sh`.
+
+1. **Negative checks prove their subject exists.** A case asserting that something is absent (no match, no change, a clean tree) first asserts that the file or output it inspects exists, or makes it happen in the same case. Flag a case that passes when the code under test does nothing.

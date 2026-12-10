@@ -30,7 +30,7 @@ Read the repo: tracked files (`git ls-files`), module layout, `GLOSSARY.md`, the
 
 Rules:
 
-- Every non-exempt tracked source path is in exactly one Area, or in an explicit "ignored" list the user approves. Exempt paths are those the drift check never counts: the `DEFAULT_EXEMPT` patterns in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh` (read them there; they cover tests, lockfiles, docs and plumbing). Manifests such as `package.json` and `pyproject.toml` are not exempt: give them an Area or ignore them.
+- Every non-exempt tracked source path is in exactly one Area, or in an explicit "ignored" list the user approves. Exempt paths are those the drift check never counts: the `DEFAULT_EXEMPT` patterns in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh` with the test-file patterns it loads from `${CLAUDE_PLUGIN_ROOT}/lib/test-patterns.gitignore` (read them there; together they cover tests, lockfiles, docs and plumbing). Manifests such as `package.json` and `pyproject.toml` are not exempt: give them an Area or ignore them.
 - Prefer a few coherent Areas to many tiny ones. Use glossary terms for names where they fit.
 - Check coverage mechanically: for every tracked, non-exempt path, confirm exactly one Area pattern (or the ignored list) matches it. Show any path matched by none or by two, and fix the proposal.
 
@@ -40,9 +40,11 @@ Show a table (code, name, scope, paths) plus the ignored list. The user edits it
 
 Look for generated code, vendored directories, fixtures and tracked build output (`dist/`, `vendor/`, `*.min.js`, generated clients, snapshot or fixture directories not already exempt). Propose gitignore-syntax patterns, each under a `#` comment saying why. Only patterns the user approves are written. Paths already in the ignored list from step 2 belong here too.
 
-## 4. Find Legacy IDs
+## 4. Find Legacy IDs and legacy requirements docs
 
 Scan tests, docs and code comments (not commit messages, not tracker references such as issue links or `#123`) for ID-shaped tokens with Grep, using `\b[A-Z]{2,}-\d+\b` (this also covers `REQ-12`, `FR-3`, `US-7`). Group them into patterns (for example `AUTH-\d+`), and show each pattern with its match count and two or three example tokens with file locations. Ask which patterns are requirement IDs. Skip things that are obviously not, such as `UTF-8` or `ISO-8601`. Record only the confirmed ones.
+
+Once the patterns are confirmed, propose the repo's legacy requirements docs: tracked docs (not source or tests) that hold a token matching a confirmed pattern, plus files in doc directories that read as requirements documents, such as `docs/specs/`. Grep can't read binary docs (`.docx`, `.pdf`), so judge those by name and directory, wherever they are. Draw candidates only from outside `.scratch/`, `docs/requirements/`, `docs/stories/`, `docs/adr/` and `docs/agents/`, which hold the workflow's own files (Specs, stories files, ADRs). Show each candidate with why it is on the list (the Legacy IDs it holds, or its directory). The user edits the list until they confirm it; record only the confirmed paths. An empty list is a valid answer.
 
 ## 5. Install, in one commit
 
@@ -66,7 +68,7 @@ Write these in order, then commit them together. Use Edit/Write for all files. C
    ```markdown
    # Conform progress
 
-   Format version: v4
+   Format version: v6
 
    ## Areas
 
@@ -81,6 +83,12 @@ Write these in order, then commit them together. Use Edit/Write for all files. C
 
    - `AUTH-\d+` (e.g. AUTH-12 in tests/auth.test.ts)
 
+   ## Legacy requirements docs
+
+   State: pending
+
+   - docs/specs/auth.md
+
    ## ADRs
 
    State: pending
@@ -90,7 +98,7 @@ Write these in order, then commit them together. Use Edit/Write for all files. C
    - none yet
    ```
 
-   Write the `## ADRs` section only when `docs/adr/` exists; the ADR pass (step 8) keeps it up to date. Suggest the order from how central each Area is (imported by others) and how well tested it is. Show it and let the user change it before writing. States are `pending`, `drafted`, `reviewed`. If `.scratch/` is ignored by git, say so and tell the user the progress file won't be committed.
+   Write the `## Legacy requirements docs` section, with the paths confirmed in step 4, only when that list is non-empty. Write the `## ADRs` section only when `docs/adr/` exists; the ADR pass (step 8) keeps it up to date. Suggest the order from how central each Area is (imported by others) and how well tested it is. Show it and let the user change it before writing. States are `pending`, `drafted`, `reviewed`. If `.scratch/` is ignored by git, say so and tell the user the progress file won't be committed.
 5. **`docs/requirements/README.md`**, last, from `${CLAUDE_PLUGIN_ROOT}/templates/requirements-readme.md`. Replace `{{AREA_ROWS}}` with one table row per approved Area: `| aut | Authentication | authentication.md | <scope> |`. Area file names are lowercase kebab-case of the Area name and must be unique (rename on a clash). Scopes are one line, with `|` written as `\|`. Don't create the area files yet.
 
 Then commit: stage with `git add` in one command and run `git commit -m` in a separate one, with no paths and no `-a`, because the drift check denies commits it can't see. Every installed file is exempt, so no trailer is needed. Message: `Install stoops-skills Requirements conventions`, with a body naming the Areas.
@@ -103,8 +111,14 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/draft-area.md` and follow it for the 
 
 ## 7. Re-runs
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/rerun.md` and follow it. It covers a partly conformed repo (refresh the conventions, report progress, adjust pending Areas, continue with step 6) and a fully conformed one (upgrade the conventions only when the format version is behind). Both end with the ADR pass (step 8).
+Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/rerun.md` and follow it. It covers a partly conformed repo (refresh the conventions, report progress, adjust pending Areas, continue with step 6) and a fully conformed one (upgrade the conventions only when the format version is behind). Both end with the ADR pass (step 8), then the retire offer (step 9).
 
 ## 8. ADR pass
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/adr-pass.md` and follow it: it fixes the filenames and titles of existing ADRs in `docs/adr/`, in its own commit after the install commit, and skips quietly when that directory doesn't exist. On a first run it comes right after the install commit, before step 6, so drafting can link requirements to the ADRs.
+
+## 9. Retire legacy requirements docs
+
+**When to offer.** Check this straight after the commit of an Area (step 6) and at the end of a re-run (step 7). Offer the step when every Area in `.scratch/conform/progress.md` is `reviewed` and its `## Legacy requirements docs` section says `State: pending` or `State: drafted`. When the state is `kept`, say nothing. When `progress.md` exists with every Area reviewed but has no such section (a repo conformed before v5, or one whose list was empty), say in one line that the user can ask for the retire step. Otherwise there is nothing to offer.
+
+The user may also ask for the step at any time once every Area is reviewed, whatever the state. When they accept or ask, read `${CLAUDE_PLUGIN_ROOT}/skills/conform/retire.md` and follow it; when they decline, follow its "Decline".

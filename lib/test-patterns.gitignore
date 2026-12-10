@@ -1,0 +1,10 @@
+# Test files, in gitignore syntax: the drift check (hooks/drift-check.sh)
+# exempts them, and the trace check reads requirement IDs from them.
+# Read as data, never sourced. Comment lines start with "#".
+test/
+tests/
+__tests__/
+*.test.*
+*.spec.*
+*_test.*
+test_*.*

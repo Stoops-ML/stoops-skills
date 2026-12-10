@@ -24,6 +24,14 @@ _Avoid_: spec ID, requirement number
 An identifier a requirement carried before the repo adopted Requirement IDs, kept as an alias so existing references still trace to it.
 _Avoid_: old ID, external ID
 
+**Legacy requirements doc**:
+A document that described what the system should do before the repo was conformed, replaced by Requirements once its Areas are reviewed and then deleted. Its Legacy IDs live on as aliases on the requirements that replaced it.
+_Avoid_: legacy spec, old spec
+
+**Statement**:
+The text of a requirement that says what the system shall do: everything between its `### req-…` heading and its first attribute line. It holds exactly one "shall". A retired requirement's statement is no longer checked.
+_Avoid_: requirement text, description
+
 **Requirement status**:
 Where a requirement stands in its lifecycle: proposed, approved, implemented, or retired. A retired requirement stays in place and its Requirement ID is never reused. Whether a requirement is verified is not a status: it is found by checking the requirement's pass criterion, never recorded.
 _Avoid_: state, deleted requirement, verified (as a status)
@@ -35,6 +43,10 @@ _Avoid_: spec update, docs step
 **Pass criterion**:
 The concrete check that shows a requirement is met: a named test case, or what an inspection, analysis or demonstration must show.
 _Avoid_: acceptance criteria (those belong to a ticket), fit criterion
+
+**Trace**:
+The link between a requirement and the test that checks it: the test named in its Verification, and the Requirement ID cited in the test. A trace is broken when either end doesn't resolve.
+_Avoid_: traceability matrix, coverage
 
 **Drift**:
 A change to what the code observably does that its Requirements don't reflect.
