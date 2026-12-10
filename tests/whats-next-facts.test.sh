@@ -41,12 +41,12 @@ expect() {   # expect <name> <key> <value-regex>
   got="$(bash "$FACTS" "$r" | grep "^$2=" | head -1)"
   if printf '%s' "$got" | grep -Eq "^$2=$3\$"; then echo "ok   - $1"; else echo "FAIL - $1: got '$got', want $2=$3"; failed=1; fi
 }
-absent() {   # absent <name> <key>: facts.sh ran to its last key (broken_traces) and printed no <key> line
+absent() {   # absent <name> <key> <present-key>: facts.sh printed <present-key> (so it ran) and no <key> line
   selected "$1" || return 0
   ran=$((ran + 1))
   local all; all="$(bash "$FACTS" "$r")"
   got="$(printf '%s\n' "$all" | grep "^$2=")"
-  if ! printf '%s\n' "$all" | grep -q '^broken_traces='; then echo "FAIL - $1: facts.sh printed no broken_traces line"; failed=1
+  if ! printf '%s\n' "$all" | grep -q "^$3="; then echo "FAIL - $1: facts.sh printed no $3 line"; failed=1
   elif [ -n "$got" ]; then echo "FAIL - $1: got '$got', want no $2 line"; failed=1
   else echo "ok   - $1"; fi
 }
@@ -166,7 +166,7 @@ printf '### req-aut-003: C\n\nThe system shall wait.\n\n- Status: approved\n- Ve
 expect "traces: an approved test: TBD requirement doesn't" broken_traces 1
 printf 'test "req-aut-009 typo"\n' > tests/b.test.sh; git add tests/b.test.sh
 expect "traces: the count of findings" broken_traces 2
-absent "traces: tbd_implemented is gone" tbd_implemented
+absent "traces: tbd_implemented is gone" tbd_implemented broken_traces
 printf '### req-aut-004 No colon\n' >> docs/requirements/auth.md
 expect "traces: a trace-check error is an error value" broken_traces 'error \(.*cannot parse requirement heading.*\)'
 

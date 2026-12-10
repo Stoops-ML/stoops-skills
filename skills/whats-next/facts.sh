@@ -52,7 +52,8 @@ if [ -f "$inst" ] && tr -d '\r' < "$inst" | sed 's/[[:space:]]*$//' | grep -qx '
 if [ -z "$missing" ]; then echo "setup=yes"; else echo "setup=no (missing: $missing)"; fi
 
 # --- conform state ---
-if [ -f docs/requirements/README.md ]; then echo "conformed=yes"; else echo "conformed=no"; fi
+conformed=no; [ -f docs/requirements/README.md ] && conformed=yes
+echo "conformed=$conformed"
 partial=no
 if [ -f .scratch/conform/progress.md ] && tr -d '\r' < .scratch/conform/progress.md | grep -E '^[0-9]+\. ' | grep -vq ' — reviewed$'; then partial=yes; fi
 if [ -f docs/requirements/.drift-ignore ] && tr -d '\r' < docs/requirements/.drift-ignore | sed -n '/^# conform: pending areas/,$p' | grep -q '^# [a-z][a-z][a-z]:'; then partial=yes; fi
@@ -127,15 +128,15 @@ done < <(find .scratch -name '*.md' 2>/dev/null | sort)
 echo "needs_triage=$(list_or_none "$triage")"
 
 # --- broken traces (lib/trace-check.sh) ---
-traces=none
-if [ -f docs/requirements/README.md ]; then
+broken_traces=none
+if [ "$conformed" = yes ]; then
   trace_err="$(mktemp)" || exit 1
   trace_code=0; trace_out="$(bash "$lib/trace-check.sh" 2>"$trace_err")" || trace_code=$?
   case "$trace_code" in
     0) ;;
-    1) traces="$(printf '%s\n' "$trace_out" | grep -c .)" ;;
-    *) traces="error ($(tr -d '\r' < "$trace_err" | grep -m1 . || echo "exit $trace_code"))" ;;
+    1) broken_traces="$(printf '%s\n' "$trace_out" | grep -c .)" ;;
+    *) broken_traces="error ($(tr -d '\r' < "$trace_err" | grep -m1 . || echo "exit $trace_code"))" ;;
   esac
   rm -f "$trace_err"
 fi
-echo "broken_traces=$traces"
+echo "broken_traces=$broken_traces"
