@@ -1,6 +1,6 @@
 # Spec: Spec-driven workflow for stoops-skills
 
-Status: ready-for-agent
+Status: resolved
 
 Source map: `.scratch/spec-driven-workflow/map.md` (decisions in tickets 01–11 under `issues/`).
 
