@@ -8,7 +8,7 @@ A single test was never a decision. Ticket 03 described the criterion as "the fi
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Parsing: after `test:`, the criterion is one or more `<path> "<name>"` entries separated by `;`. A name ends at a `"` followed by optional whitespace and then `;` or the end of the line, so a name may contain `"` (ticket 02's case still resolves) but not `";`. A single entry is read exactly as today (`tests/trace-check.test.sh`)
 - [x] Direction 1: each entry resolves on its own. A requirement with one broken entry gets one finding for that entry (`<path> is not a tracked file`, `<path> is missing from the working tree` or `no test "<name>" in <path>`, the same reasons as today); its good entries give none. Two broken entries give two findings, in entry order (same test)
@@ -28,4 +28,8 @@ A single test was never a decision. Ticket 03 described the criterion as "the fi
 - Parsing is in `verification()` in `lib/trace-check.sh`: entries are read one after another with `\G\s*([^";]*?)\s*"(.+?)"\s*(;|\z)`, so a path holds no `"` or `;`, and a name ends at the first `"` followed by optional whitespace and `;` or the end. One consequence of that rule: `test: a "x" y; a "z"` is one entry whose name is `x" y; a "z`, as it was before this ticket; the name holds `"` but not `";`. Text after the last name (`"b" trailing`) is still `cannot parse Verification`.
 - Trial (followed by hand from the repo root, since a nested `claude -p` is refused in auto mode): `conform-trial-setup.sh ../stoops-trial-07 --installed`, then the `/conform` re-run as `skills/conform/rerun.md` describes (partly conformed, v1 behind v7): README format part and `CLAUDE.md` section replaced, `CODING_STANDARDS.md` `## Requirements` identical to the template so left alone, no area files so no `Source:` pins, `progress.md` set to v7 and left uncommitted, no plan changes, no `docs/adr/` so the ADR pass finds nothing. The commit `Upgrade stoops-skills conventions to v7` was `allow` under `hook-try.sh`; `conform-rerun-check.sh ../stoops-trial-07 8f9e426 upgrade` passed.
 - `bash tests/all.sh` passed; `drift-check.test.sh`: 197 passed, 0 failed.
-- Not yet done: the plugin's minor version bump, in a commit of its own after the review.
+- Review (Standards and Spec sub-agents, base `84bd268`):
+  - A path can't contain `;`, though a single-entry Verification with one used to parse. Allowing `;` inside a path makes `test: TBD; <path> "<name>"` read as the one path `TBD; <path>` rather than `cannot parse Verification`, which breaks the TBD-in-a-list criterion, so the rule stays. It is now stated in the `lib/trace-check.sh` header and the README's Verification bullet (checked by `templates.test.sh`), and `d1listbad` covers it.
+  - The comment above `verification()` now points to the header rather than repeating the name rule.
+  - Kept as is: when any entry fails to parse, none of the list's paths is read in direction 3, the same as a single unparseable entry before this ticket. The requirement still gets `cannot parse Verification` unless it is retired. Each entry also reads its file again; a cache isn't worth it at this size.
+  - The trial repo `../stoops-trial-07` was upgraded before the README gained the path sentence, so its README differs from the template by that clause.

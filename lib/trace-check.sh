@@ -13,7 +13,8 @@
 #    in the working tree, and <name> must occur in it as an exact substring; a
 #    name only in a comment counts. A name runs from the first `"` after the
 #    path to the first `"` followed by optional whitespace and then `;` or the
-#    end of the line, so it may hold `"` but not `";`.
+#    end of the line, so it may hold `"` but not `";`. A path holds no `"` and
+#    no `;`.
 #    A `test:` Verification of any other shape (an empty entry, a trailing
 #    `;`, an entry with no path or no quoted name, text after a name, TBD as
 #    one entry of a list) is `cannot parse Verification`.
@@ -117,9 +118,7 @@ perl -e '
   }
 
   # The kind of a Verification value, plus its [path, name] entries for kind
-  # "test": one or more `<path> "<name>"` split by `;`. A name ends at a `"`
-  # followed by optional whitespace and then `;` or the end, so it may hold
-  # `"` but not `";`.
+  # "test", read as direction 1 in the header says.
   sub verification {
     my $v = shift;
     return "none" if $v eq "";

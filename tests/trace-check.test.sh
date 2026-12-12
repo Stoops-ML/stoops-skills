@@ -130,7 +130,10 @@ req authentication.md req-aut-005 approved 'test: tests/a.test.sh "a"; tests/a.t
 req authentication.md req-aut-006 approved 'test: TBD; tests/a.test.sh "a"'
 req authentication.md req-aut-007 approved 'test: tests/a.test.sh "a"; TBD'
 req authentication.md req-aut-008 approved 'test: tests/a.test.sh "a" ; ;'
-expect "d1: an empty entry, a trailing ;, an entry with no path or no quoted name, text after a name, or TBD in a list is cannot parse Verification" 1 \
+file 'tests/semi;colon.test.sh' 'test "a"'
+req authentication.md req-aut-009 approved 'test: tests/semi;colon.test.sh "a"'
+check "d1listbad: the file whose path holds ; is tracked" test -n "$(git ls-files 'tests/semi;colon.test.sh')"
+expect "d1: an empty entry, a trailing ;, an entry with no path or no quoted name, text after a name, TBD in a list, or a path holding ; is cannot parse Verification" 1 \
 'docs/requirements/authentication.md: req-aut-001: cannot parse Verification
 docs/requirements/authentication.md: req-aut-002: cannot parse Verification
 docs/requirements/authentication.md: req-aut-003: cannot parse Verification
@@ -138,7 +141,8 @@ docs/requirements/authentication.md: req-aut-004: cannot parse Verification
 docs/requirements/authentication.md: req-aut-005: cannot parse Verification
 docs/requirements/authentication.md: req-aut-006: cannot parse Verification
 docs/requirements/authentication.md: req-aut-007: cannot parse Verification
-docs/requirements/authentication.md: req-aut-008: cannot parse Verification'
+docs/requirements/authentication.md: req-aut-008: cannot parse Verification
+docs/requirements/authentication.md: req-aut-009: cannot parse Verification'
 
 # --- Direction 2: implemented → test ---
 
