@@ -43,7 +43,10 @@ tpl_v="$(lines "$readme" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 
 skill_v="$(lines "$ROOT/skills/conform/SKILL.md" | grep -o -m1 'Format version: v[0-9]*' | grep -o 'v[0-9]*$')"
 fixture_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v1.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
 [ -n "$tpl_v" ] && [ "$tpl_v" = "$skill_v" ] && ok "SKILL.md progress example version matches the README template ($tpl_v)" || fail "format version: template '$tpl_v', SKILL.md progress example '$skill_v'"
-[ "$tpl_v" = v7 ] && ok "format version is v7" || fail "format version is '$tpl_v', want v7"
+[ "$tpl_v" = v8 ] && ok "format version is v8" || fail "format version is '$tpl_v', want v8"
+# A Legacy ID is frozen history; a retired old ID's replacement is recorded in the old scheme (issue #5).
+legacy_attr="$(lines "$readme" | grep -F -- '- **Legacy ID**')"
+echo "$legacy_attr" | grep -q -F 'stays as written' && echo "$legacy_attr" | grep -q -F 'retires' && echo "$legacy_attr" | grep -q -F '`Replaced by:`' && ok "README says a Legacy ID stays as written and a retired one's replacement goes in the old scheme" || fail 'README must have a Legacy ID bullet saying it stays as written when the old scheme retires it, and to record the replacement there (`Replaced by:`)'
 # The trace check line sits directly under the Verification bullet.
 trace_line='The trace check (`lib/trace-check.sh`) fails when a `test:` pass criterion or a Requirement ID cited in a test doesn'"'"'t resolve.'
 lines "$readme" | grep -A1 -F -- '- **Verification**' | tail -1 | grep -q -F -- "$trace_line" && ok "README names the trace check under the Verification bullet" || fail "README must say, under the Verification bullet: $trace_line"

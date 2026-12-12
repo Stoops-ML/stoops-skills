@@ -1,6 +1,6 @@
 # Requirements
 
-<!-- stoops-skills:format v7 -->
+<!-- stoops-skills:format v8 -->
 Each Area has one file in this directory describing what that part of the system does now. Requirements describe the code as it is; when behaviour changes, the requirement changes in the same commit.
 
 ## File format
@@ -26,6 +26,7 @@ When a user fails sign-in 5 times within 15 minutes, the system shall lock the a
 - **Verification**: method (`test`, `inspection`, `analysis`, `demonstration`) plus pass criterion. `TBD` is allowed only before *implemented*. A `test:` pass criterion names one or more tests, `test: <path> "<name>"[; <path> "<name>"]…`; a path can't contain `;` and a test name can't contain `";`.
   The trace check (`lib/trace-check.sh`) fails when a `test:` pass criterion or a Requirement ID cited in a test doesn't resolve.
 - **Source** is required and append-only: the stories file (`docs/stories/<slug>.md`) of the Spec that wrote the requirement, or the ticket when there was no Spec, or `conform (derived from code)`. A `Source:` drawn from any other doc is written `<path> @ <sha>`, `<sha>` being the commit the doc was read at, so `git show <sha>:<path>` still finds it after the doc is deleted. Entries written before the stories files existed stay as written; the one allowed edit to an existing entry is appending ` @ <sha>` to a bare doc path.
+- **Legacy ID** is history: it stays as written, even after the old scheme retires, splits or replaces that ID. While the old scheme is still maintained (until its docs are retired), record what replaced a retired ID in the old scheme itself, such as a `Replaced by:` clause on the retired entry, so tools and readers can follow it.
 - **Retired**: the heading becomes `### ~~req-aut-002~~: <title> (retired)` with a `Retired:` attribute giving the reason and the Spec or issue.
 - One "shall" per requirement. Error or rejection behaviour is its own requirement.
 <!-- /stoops-skills:format -->

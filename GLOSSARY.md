@@ -21,7 +21,7 @@ The stable identifier of a single requirement, in the form `req-xxx-nnn`, where 
 _Avoid_: spec ID, requirement number
 
 **Legacy ID**:
-An identifier a requirement carried before the repo adopted Requirement IDs, kept as an alias so existing references still trace to it.
+An identifier a requirement carried before the repo adopted Requirement IDs, kept as an alias so existing references still trace to it. It is history: it stays as written even after the old scheme retires, splits or replaces that ID. While the old scheme is still maintained (until its Legacy requirements docs are retired), what replaced a retired ID is recorded in the old scheme itself, such as a `Replaced by:` clause on the retired entry, so tools and readers can follow it.
 _Avoid_: old ID, external ID
 
 **Legacy requirements doc**:
