@@ -15,7 +15,7 @@ Read the Area's code (its paths in `progress.md`), the tests that exercise it, a
 - **Source**: `conform (derived from code)`, or `<path> @ <sha>` for the doc the requirement drew on, `<sha>` being the commit at `HEAD` when you read the doc (`git rev-parse HEAD`). Read the committed doc: if it has uncommitted changes, ask the user to commit them first, so the pin holds the text you read.
 - **Rationale**: write one only when a doc, comment or test name states the reason. Otherwise `unknown (derived from code)`. Never invent a reason.
 - **ADR link**: read `docs/adr/` once per Area you draft (skip it when the directory doesn't exist). Where an ADR clearly states why a requirement exists, end its Rationale with `See docs/adr/<NNNN-slug.md>`, and let that ADR's stated reason count as the rationale. Never link an ADR that merely touches the topic. Only `pending` or `drafted` Areas get links; leave `reviewed` Areas alone unless the user asks.
-- **Verification**: if an existing test covers the behaviour, `test: <path> "<test name exactly as it is>"`. Otherwise `test: TBD`. Never rename a test, and never put the Requirement ID into an existing test.
+- **Verification**: if an existing test covers the behaviour, `test: <path> "<test name exactly as it is>"`; when several do, list each one, `test: <path> "<name>"; <path> "<name>"`. Otherwise `test: TBD`. Never rename a test, and never put the Requirement ID into an existing test.
 - **Legacy ID**: for each pattern in `progress.md`, map the tokens found near this Area's code, tests and docs onto the requirement they describe. One requirement can carry several (comma-separated); one Legacy ID can appear on several requirements when it was split. Don't invent a token.
 
 ### Check

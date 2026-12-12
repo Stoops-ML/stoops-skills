@@ -104,6 +104,42 @@ docs/requirements/authentication.md: req-aut-004: cannot parse Verification
 docs/requirements/authentication.md: req-aut-005: cannot parse Verification
 docs/requirements/authentication.md: req-aut-006: cannot parse Verification'
 
+new_repo d1list
+file tests/a.test.sh 'test "req-aut-001 first"
+test "req-aut-001 second"
+it("req-aut-003 says \"hi\" twice", () => {})'
+file tests/del.test.sh 'test "deleted"'
+rm tests/del.test.sh
+req authentication.md req-aut-001 implemented 'test: tests/a.test.sh "req-aut-001 first"; tests/a.test.sh "req-aut-001 second"'
+req authentication.md req-aut-002 approved 'test: tests/a.test.sh "req-aut-001 first"; tests/b.test.sh "x"; tests/del.test.sh "deleted"; tests/a.test.sh "gone two"; tests/a.test.sh "req-aut-001 second"'
+req authentication.md req-aut-003 implemented 'test: tests/a.test.sh "req-aut-003 says \"hi\" twice" ;tests/a.test.sh "req-aut-001 first"  '
+check "d1list: tests/del.test.sh is tracked but gone from the working tree" eval '[ -n "$(git ls-files tests/del.test.sh)" ] && [ ! -e tests/del.test.sh ]'
+expect "d1: each entry of a list resolves on its own; each broken entry is one finding, in entry order" 1 \
+'docs/requirements/authentication.md: req-aut-002: tests/b.test.sh is not a tracked file
+docs/requirements/authentication.md: req-aut-002: tests/del.test.sh is missing from the working tree
+docs/requirements/authentication.md: req-aut-002: no test "gone two" in tests/a.test.sh'
+
+new_repo d1listbad
+file tests/a.test.sh 'test "a"
+test "b"'
+req authentication.md req-aut-001 approved 'test: tests/a.test.sh "a";; tests/a.test.sh "b"'
+req authentication.md req-aut-002 approved 'test: tests/a.test.sh "a";'
+req authentication.md req-aut-003 approved 'test: tests/a.test.sh "a"; "b"'
+req authentication.md req-aut-004 approved 'test: tests/a.test.sh "a"; tests/a.test.sh b'
+req authentication.md req-aut-005 approved 'test: tests/a.test.sh "a"; tests/a.test.sh "b" trailing'
+req authentication.md req-aut-006 approved 'test: TBD; tests/a.test.sh "a"'
+req authentication.md req-aut-007 approved 'test: tests/a.test.sh "a"; TBD'
+req authentication.md req-aut-008 approved 'test: tests/a.test.sh "a" ; ;'
+expect "d1: an empty entry, a trailing ;, an entry with no path or no quoted name, text after a name, or TBD in a list is cannot parse Verification" 1 \
+'docs/requirements/authentication.md: req-aut-001: cannot parse Verification
+docs/requirements/authentication.md: req-aut-002: cannot parse Verification
+docs/requirements/authentication.md: req-aut-003: cannot parse Verification
+docs/requirements/authentication.md: req-aut-004: cannot parse Verification
+docs/requirements/authentication.md: req-aut-005: cannot parse Verification
+docs/requirements/authentication.md: req-aut-006: cannot parse Verification
+docs/requirements/authentication.md: req-aut-007: cannot parse Verification
+docs/requirements/authentication.md: req-aut-008: cannot parse Verification'
+
 # --- Direction 2: implemented → test ---
 
 new_repo d2
@@ -164,6 +200,16 @@ retired authentication.md req-aut-001 'test: src/old.py "old"'
 file src/old.py 'def test_old(): "req-aut-404"'
 expect "d3: a file named only by a retired requirement's Verification is read" 1 \
 'src/old.py: req-aut-404: undefined'
+
+new_repo d3list
+retired authentication.md req-aut-001 'test: src/old.py "old"; src/older.py "older"'
+req authentication.md req-aut-002 approved 'test: src/old.py "old"; src/live.py "live"'
+file src/old.py 'def test_old(): "old"'
+file src/older.py 'def test_older(): "older"  # req-aut-405'
+file src/live.py 'def test_live(): "live"  # req-aut-406'
+expect "d3: every path a list names is read, a retired requirement's later entries too" 1 \
+'src/live.py: req-aut-406: undefined
+src/older.py: req-aut-405: undefined'
 
 # The Areas table spells the file Authentication.md; the file is
 # authentication.md. Exact spelling, so the same result on every filesystem.

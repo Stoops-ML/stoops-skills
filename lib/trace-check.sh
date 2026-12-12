@@ -7,12 +7,16 @@
 # there is any finding, 0 when none, 2 on an error (reason on stderr).
 #
 # 1. Verification → test. Every requirement that isn't retired and has a
-#    `test: <path> "<name>"` Verification, whatever its status: <path>
-#    (relative to the repo root) must be a tracked file present in the working
-#    tree, and <name> (everything between the first `"` after the path and the
-#    last `"` on the line) must occur in it as an exact substring; a name only
-#    in a comment counts.
-#    A `test:` Verification of any other shape is `cannot parse Verification`.
+#    `test: <path> "<name>"[; <path> "<name>"]…` Verification, whatever its
+#    status, for each entry on its own (one finding per broken entry, in entry
+#    order): <path> (relative to the repo root) must be a tracked file present
+#    in the working tree, and <name> must occur in it as an exact substring; a
+#    name only in a comment counts. A name runs from the first `"` after the
+#    path to the first `"` followed by optional whitespace and then `;` or the
+#    end of the line, so it may hold `"` but not `";`.
+#    A `test:` Verification of any other shape (an empty entry, a trailing
+#    `;`, an entry with no path or no quoted name, text after a name, TBD as
+#    one entry of a list) is `cannot parse Verification`.
 # 2. implemented → test. An `implemented` requirement with `test: TBD`, a bare
 #    `TBD`, no Verification, or a method other than test, inspection, analysis
 #    or demonstration.
@@ -21,7 +25,7 @@
 #    requirement: `undefined` when xxx isn't a code in the README's Areas table
 #    or the ID isn't in that Area's file, `retired` when it is retired there.
 #    Test files are the tracked files matching lib/test-patterns.gitignore,
-#    plus every tracked file a `test:` Verification names (a retired
+#    plus every tracked file any `test:` Verification entry names (a retired
 #    requirement's too); .drift-ignore doesn't widen the set. Legacy IDs are
 #    not checked. <file> is the test file.
 #
@@ -112,15 +116,22 @@ perl -e '
     $$state = $r->{retired} ? "retired" : "live" unless ($$state // "") eq "live";
   }
 
-  # The kind of a Verification value, plus path and name for kind "test".
+  # The kind of a Verification value, plus its [path, name] entries for kind
+  # "test": one or more `<path> "<name>"` split by `;`. A name ends at a `"`
+  # followed by optional whitespace and then `;` or the end, so it may hold
+  # `"` but not `";`.
   sub verification {
     my $v = shift;
     return "none" if $v eq "";
     return "tbd" if $v eq "TBD";
     return "test-tbd" if $v =~ /^test:\s*TBD$/;
     if ($v =~ /^test:(.*)$/) {
-      return ("test", $1, $2) if $1 =~ /^\s*([^"]*?)\s*"(.+)"\s*$/ && length $1;
-      return "bad-test";
+      my ($rest, @entries) = ($1);
+      while (1) {
+        $rest =~ /\G\s*([^";]*?)\s*"(.+?)"\s*(;|\z)/gc && length $1 or return "bad-test";
+        push @entries, [$1, $2];
+        return ("test", @entries) if $3 eq "";
+      }
     }
     return "other" if $v =~ /^(?:inspection|analysis|demonstration):\s*\S/;
     return "bad";
@@ -131,18 +142,19 @@ perl -e '
   # Directions 1 and 2, and the files Verifications name (retired ones too).
   my (@findings, @verification_paths);
   for my $r (grep { $is_area{$_->{file}} } @reqs) {
-    my ($kind, $path, $name) = verification($r->{ver});
-    push @verification_paths, $path if $kind eq "test";
+    my ($kind, @entries) = verification($r->{ver});
+    push @verification_paths, map { $_->[0] } @entries;
     next if $r->{retired};
-    my $reason;
-    if ($kind eq "test") {
-      if (!$tracked{$path}) { $reason = "$path is not a tracked file" }
-      elsif (!-f $path) { $reason = "$path is missing from the working tree" }
-      elsif (index(slurp($path) // fail("$path: $!"), $name) < 0) { $reason = "no test \"$name\" in $path" }
+    my @reasons;
+    for my $entry (@entries) {
+      my ($path, $name) = @$entry;
+      if (!$tracked{$path}) { push @reasons, "$path is not a tracked file" }
+      elsif (!-f $path) { push @reasons, "$path is missing from the working tree" }
+      elsif (index(slurp($path) // fail("$path: $!"), $name) < 0) { push @reasons, "no test \"$name\" in $path" }
     }
-    elsif ($kind eq "bad-test") { $reason = "cannot parse Verification" }
-    elsif ($r->{implemented}) { $reason = $implemented_reason{$kind} }
-    push @findings, "$r->{file}: $r->{id}: $reason" if defined $reason;
+    if ($kind eq "bad-test") { push @reasons, "cannot parse Verification" }
+    elsif ($r->{implemented} && $implemented_reason{$kind}) { push @reasons, $implemented_reason{$kind} }
+    push @findings, "$r->{file}: $r->{id}: $_" for @reasons;
   }
 
   # Direction 3: each Requirement ID in a test file, once per file.

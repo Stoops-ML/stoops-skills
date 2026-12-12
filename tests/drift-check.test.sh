@@ -1120,6 +1120,27 @@ if case_start "trace: fixing a broken trace HEAD has passes"; then
   case_end
 fi
 
+if case_start "trace: a Verification listing several tests: editing its requirement passes, adding a mistyped entry is denied with that entry's finding"; then
+  adopt
+  trace_repo
+  printf 'test "req-aut-001 unlocks after an hour"\n' >> tests/auth.test.sh
+  sed -i 's|^- Verification: .*|- Verification: test: tests/auth.test.sh "req-aut-001 locks after 5 failures"; tests/auth.test.sh "req-aut-001 unlocks after an hour"|' docs/requirements/auth.md
+  git add docs/requirements tests
+  git commit -q -m 'List two tests'
+  git show HEAD:docs/requirements/auth.md | grep -q -F '"req-aut-001 locks after 5 failures"; tests/auth.test.sh "req-aut-001 unlocks after an hour"' ||
+    fail "HEAD should hold a Verification listing two tests"
+  sed -i 's|^- Rationale: Users asked\.|&\n- Source: docs/stories/lock.md|' docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  git diff --cached --quiet && fail "the Source edit should be staged"
+  run_hook Bash 'git commit -m "Add lock source"'
+  assert_allow
+  sed -i 's|"req-aut-001 unlocks after an hour"$|&; tests/auth.test.sh "req-aut-001 unlokcs"|' docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit -m "Add lock source and test"'
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: no test "req-aut-001 unlokcs" in tests/auth.test.sh')"
+  case_end
+fi
+
 if case_start "trace: a commit staging only the requirements README is checked: dropping an Areas row is denied"; then
   adopt
   trace_repo

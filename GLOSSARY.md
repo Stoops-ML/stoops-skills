@@ -41,7 +41,7 @@ The part of a ticket that updates the affected requirements before any tests or 
 _Avoid_: spec update, docs step
 
 **Pass criterion**:
-The concrete check that shows a requirement is met: a named test case, or what an inspection, analysis or demonstration must show.
+The concrete check that shows a requirement is met: one or more named test cases, or what an inspection, analysis or demonstration must show.
 _Avoid_: acceptance criteria (those belong to a ticket), fit criterion
 
 **Trace**:

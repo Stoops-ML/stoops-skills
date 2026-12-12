@@ -10,18 +10,22 @@ A single test was never a decision. Ticket 03 described the criterion as "the fi
 
 **Status:** ready-for-agent
 
-- [ ] Parsing: after `test:`, the criterion is one or more `<path> "<name>"` entries separated by `;`. A name ends at a `"` followed by optional whitespace and then `;` or the end of the line, so a name may contain `"` (ticket 02's case still resolves) but not `";`. A single entry is read exactly as today (`tests/trace-check.test.sh`)
-- [ ] Direction 1: each entry resolves on its own. A requirement with one broken entry gets one finding for that entry (`<path> is not a tracked file`, `<path> is missing from the working tree` or `no test "<name>" in <path>`, the same reasons as today); its good entries give none. Two broken entries give two findings, in entry order (same test)
-- [ ] `cannot parse Verification` for an empty entry (`;;`, a trailing `;`), an entry with no path or no quoted name, text after a closing `"` that isn't `;` (as now), and `TBD` as one entry of a list. `test: TBD` alone is unchanged (same test)
-- [ ] Direction 3: every path named by any entry, including on retired requirements, is read as a test file (same test)
-- [ ] The issue's reproduction passes. A requirement whose list resolves at `HEAD` is committed with an edited Source line, and the drift check allows it. Adding a third, mistyped entry is denied with that entry's finding (`tests/drift-check.test.sh`)
-- [ ] `templates/requirements-readme.md`: the Verification bullet gives the list form, `test: <path> "<name>"[; <path> "<name>"]…`, and says a test name can't contain `";`. The format marker moves to v7, along with every place the conform skill states the current version (`bash tests/templates.test.sh`)
-- [ ] `GLOSSARY.md` **Pass criterion** says "one or more named test cases". `skills/conform/draft-area.md` Draft rules: when several existing tests cover the behaviour, list each one (manual: read the text)
-- [ ] Trial: a re-run of `/conform` on `conform-trial-setup.sh <dir> --installed` upgrades the README to v7 (`conform-rerun-check.sh <repo> <before> upgrade`)
-- [ ] `bash tests/all.sh` passes; give the `drift-check.test.sh` pass count in the notes
+- [x] Parsing: after `test:`, the criterion is one or more `<path> "<name>"` entries separated by `;`. A name ends at a `"` followed by optional whitespace and then `;` or the end of the line, so a name may contain `"` (ticket 02's case still resolves) but not `";`. A single entry is read exactly as today (`tests/trace-check.test.sh`)
+- [x] Direction 1: each entry resolves on its own. A requirement with one broken entry gets one finding for that entry (`<path> is not a tracked file`, `<path> is missing from the working tree` or `no test "<name>" in <path>`, the same reasons as today); its good entries give none. Two broken entries give two findings, in entry order (same test)
+- [x] `cannot parse Verification` for an empty entry (`;;`, a trailing `;`), an entry with no path or no quoted name, text after a closing `"` that isn't `;` (as now), and `TBD` as one entry of a list. `test: TBD` alone is unchanged (same test)
+- [x] Direction 3: every path named by any entry, including on retired requirements, is read as a test file (same test)
+- [x] The issue's reproduction passes. A requirement whose list resolves at `HEAD` is committed with an edited Source line, and the drift check allows it. Adding a third, mistyped entry is denied with that entry's finding (`tests/drift-check.test.sh`)
+- [x] `templates/requirements-readme.md`: the Verification bullet gives the list form, `test: <path> "<name>"[; <path> "<name>"]…`, and says a test name can't contain `";`. The format marker moves to v7, along with every place the conform skill states the current version (`bash tests/templates.test.sh`)
+- [x] `GLOSSARY.md` **Pass criterion** says "one or more named test cases". `skills/conform/draft-area.md` Draft rules: when several existing tests cover the behaviour, list each one (manual: read the text)
+- [x] Trial: a re-run of `/conform` on `conform-trial-setup.sh <dir> --installed` upgrades the README to v7 (`conform-rerun-check.sh <repo> <before> upgrade`)
+- [x] `bash tests/all.sh` passes; give the `drift-check.test.sh` pass count in the notes
 
 ## Notes
 
 - The issue proposes the non-greedy `"([^"]+)"` for names. This ticket doesn't use it, because it would break ticket 02's deliberate support for names that contain `"`. Ending a name at `"` followed by `;` or the end of the line keeps that support.
 - Findings are compared as text between `HEAD` and the index, so reporting per entry means an existing broken entry stays hidden when someone adds a good one, and only new broken entries are denied. That's the behaviour story 4 of the spec asks for.
 - A format change needs a release. Bump the plugin's minor version afterwards in a commit of its own, as ticket 06 did.
+- Parsing is in `verification()` in `lib/trace-check.sh`: entries are read one after another with `\G\s*([^";]*?)\s*"(.+?)"\s*(;|\z)`, so a path holds no `"` or `;`, and a name ends at the first `"` followed by optional whitespace and `;` or the end. One consequence of that rule: `test: a "x" y; a "z"` is one entry whose name is `x" y; a "z`, as it was before this ticket; the name holds `"` but not `";`. Text after the last name (`"b" trailing`) is still `cannot parse Verification`.
+- Trial (followed by hand from the repo root, since a nested `claude -p` is refused in auto mode): `conform-trial-setup.sh ../stoops-trial-07 --installed`, then the `/conform` re-run as `skills/conform/rerun.md` describes (partly conformed, v1 behind v7): README format part and `CLAUDE.md` section replaced, `CODING_STANDARDS.md` `## Requirements` identical to the template so left alone, no area files so no `Source:` pins, `progress.md` set to v7 and left uncommitted, no plan changes, no `docs/adr/` so the ADR pass finds nothing. The commit `Upgrade stoops-skills conventions to v7` was `allow` under `hook-try.sh`; `conform-rerun-check.sh ../stoops-trial-07 8f9e426 upgrade` passed.
+- `bash tests/all.sh` passed; `drift-check.test.sh`: 197 passed, 0 failed.
+- Not yet done: the plugin's minor version bump, in a commit of its own after the review.
