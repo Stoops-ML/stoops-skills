@@ -3,26 +3,55 @@
 # Tests skills/whats-next/facts.sh: builds small scratch repos, one per repo
 # fact, and checks the key=value lines it prints. The decision table itself is a
 # prompt, tried by hand (see docs/agents/workflow.md).
-#   bash tests/whats-next-facts.test.sh [filter ...]
+#   bash tests/whats-next-facts.test.sh [-j N] [filter ...]
+#   SERIAL=1 bash tests/whats-next-facts.test.sh frontier:
 # A filter is the start of a case name (`frontier:`); only matching cases run
 # facts.sh. The scratch repos are still built, so each case sees the same state.
+#
+# Each repo starts as a copy of a fixture built once per run: `bare` (one
+# commit) or `setup` (one commit with Matt's setup). The cases on a repo change
+# it in turn; each case (expect or absent) copies the repo as it stands into
+# its own directory and runs facts.sh there as a background job, at most N at
+# once (-j N, default: the number of CPUs), while the next states are built.
+# Each case's output is buffered and checked and printed in case order once
+# all are done. SERIAL=1 (or -j 1) runs each case in the foreground and prints
+# as it goes: use it to debug a case that hangs or interferes.
 
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FACTS="$ROOT/skills/whats-next/facts.sh"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-failed=0 ran=0
-FILTERS=("$@")
+tmp="$(mktemp -d)"; trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$tmp"' EXIT
+FIXTURES="$tmp/fixtures"
+FILTERS=()
+JOBS="$(nproc 2>/dev/null || echo 1)"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -j) JOBS="$2"; shift 2 ;;
+    *) FILTERS+=("$1"); shift ;;
+  esac
+done
+if [ -n "${SERIAL:-}" ] && [ "$SERIAL" != 0 ]; then JOBS=1; fi
+failed=0 ran=0 running=0
+NAMES=() KINDS=() KEYS=() ARGS=()
 
-new_repo() {   # new_repo <name> [--setup]
-  r="$tmp/$1"; mkdir -p "$r"; cd "$r" || exit 1
+# build_fixture <name> [--setup]: a repo with one commit, in FIXTURES/<name>.
+build_fixture() {
+  mkdir -p "$FIXTURES/$1"; cd "$FIXTURES/$1" || exit 1
   git init -q -b main; git config core.autocrlf false
+  rm -f .git/hooks/*.sample   # fewer files to copy per case; no case runs one
   if [ "${2:-}" = --setup ]; then
     mkdir -p docs/agents
     printf '# Issue tracker\n' > docs/agents/issue-tracker.md
     printf '## Agent skills\n' > CLAUDE.md
   fi
   : > .keep; git add -A; git -c user.name=t -c user.email=t@e commit -q -m init
+}
+(build_fixture bare) & (build_fixture setup --setup) &
+wait %1 && wait %2 || { echo "FAIL - could not build the fixtures"; exit 1; }
+
+new_repo() {   # new_repo <name> [--setup]: a copy of the bare or setup fixture, as $r and the current directory
+  local fixture=bare; [ "${2:-}" = --setup ] && fixture=setup
+  r="$tmp/$1"; cp -r "$FIXTURES/$fixture" "$r"; cd "$r" || exit 1
 }
 commit() { git add -A; git -c user.name=t -c user.email=t@e commit -q -m "${1:-c}"; }
 merge() { git -c user.name=t -c user.email=t@e merge -q --no-ff -m merge "$1"; }   # merge <branch>, always a merge commit
@@ -36,24 +65,55 @@ selected() {   # selected <name>: the case matches a filter (or there are none)
   for p in "${FILTERS[@]}"; do [[ "$1" == "$p"* ]] && return 0; done
   return 1
 }
-expect() {   # expect <name> <key> <value-regex>
-  selected "$1" || return 0
+expect() { queue expect "$@"; }   # expect <name> <key> <value-regex>
+absent() { queue absent "$@"; }   # absent <name> <key> <present-key>: facts.sh printed <present-key> (so it ran) and no <key> line
+
+# queue <kind> <name> <key> <arg>: copy $r to the case's own directory and run
+# facts.sh there, in the background unless JOBS is 1.
+queue() {
+  selected "$2" || return 0
   ran=$((ran + 1))
-  got="$(bash "$FACTS" "$r" | grep "^$2=" | head -1)"
-  if printf '%s' "$got" | grep -Eq "^$2=$3\$"; then echo "ok   - $1"; else echo "FAIL - $1: got '$got', want $2=$3"; failed=1; fi
+  local k="$ran" dir="$tmp/case-$ran"
+  KINDS[k]="$1" NAMES[k]="$2" KEYS[k]="$3" ARGS[k]="$4"
+  cp -r "$r" "$dir"
+  if [ "$JOBS" -le 1 ]; then
+    bash "$FACTS" "$dir" > "$dir.out" 2> "$dir.err"
+    report "$k"
+    return
+  fi
+  if [ "$running" -ge "$JOBS" ]; then wait -n; running=$((running - 1)); fi
+  bash "$FACTS" "$dir" > "$dir.out" 2> "$dir.err" &
+  running=$((running + 1))
 }
-absent() {   # absent <name> <key> <present-key>: facts.sh printed <present-key> (so it ran) and no <key> line
-  selected "$1" || return 0
-  ran=$((ran + 1))
-  local all; all="$(bash "$FACTS" "$r")"
-  got="$(printf '%s\n' "$all" | grep "^$2=")"
-  if ! printf '%s\n' "$all" | grep -q "^$3="; then echo "FAIL - $1: facts.sh printed no $3 line"; failed=1
-  elif [ -n "$got" ]; then echo "FAIL - $1: got '$got', want no $2 line"; failed=1
-  else echo "ok   - $1"; fi
+
+# report <k>: print case k's stderr, then its result line. Builtin reads only:
+# a grep per case is a process start per case.
+report() {
+  local k="$1" line got="" seen=no key="${KEYS[$1]}" arg="${ARGS[$1]}" name="${NAMES[$1]}"
+  if [ -f "$tmp/case-$k.err" ]; then
+    while IFS= read -r line; do printf '%s\n' "$line"; done < "$tmp/case-$k.err"
+  fi
+  if [ -f "$tmp/case-$k.out" ]; then
+    while IFS= read -r line; do
+      if [ "${KINDS[k]}" = expect ]; then
+        [[ -z "$got" && "$line" == "$key="* ]] && got="$line"
+      else
+        [[ "$line" == "$key="* ]] && got="${got:+$got$'\n'}$line"
+        [[ "$line" == "$arg="* ]] && seen=yes
+      fi
+    done < "$tmp/case-$k.out"
+  fi
+  if [ "${KINDS[k]}" = expect ]; then
+    local re="^$key=$arg\$"
+    if [[ "$got" =~ $re ]]; then echo "ok   - $name"; else echo "FAIL - $name: got '$got', want $key=$arg"; failed=1; fi
+  elif [ "$seen" = no ]; then echo "FAIL - $name: facts.sh printed no $arg line"; failed=1
+  elif [ -n "$got" ]; then echo "FAIL - $name: got '$got', want no $key line"; failed=1
+  else echo "ok   - $name"; fi
 }
 
 new_repo nosetup;                                   expect "setup: nothing" setup 'no \(missing: instructions section, issue tracker doc\)'
 new_repo setup --setup;                             expect "setup: both signals" setup yes
+new_repo gap --setup; rm docs/agents/issue-tracker.md; expect "setup: tracker doc deleted from a setup copy" setup 'no \(missing: issue tracker doc\)'
 new_repo crlf --setup; printf '## Agent skills  \r\n' > CLAUDE.md; expect "setup: CRLF and trailing space" setup yes
 new_repo halfsetup; printf '## Agent skills\n' > CLAUDE.md; expect "setup: tracker doc missing" setup 'no \(missing: issue tracker doc\)'
 new_repo agents; mkdir -p docs/agents; : > docs/agents/issue-tracker.md; printf '## Agent skills\n' > AGENTS.md; expect "setup: AGENTS.md without CLAUDE.md" setup yes
@@ -172,4 +232,8 @@ printf '### req-aut-004 No colon\n' >> docs/requirements/auth.md
 expect "traces: a trace-check error is an error value" broken_traces 'error \(.*cannot parse requirement heading.*\)'
 
 if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi
+if [ "$JOBS" -gt 1 ]; then
+  wait
+  for ((k = 1; k <= ran; k++)); do report "$k"; done
+fi
 [ "$failed" = 0 ] && echo "all passed" || { echo "FAILED"; exit 1; }
