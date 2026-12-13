@@ -14,10 +14,13 @@
 # --html also writes the same tickets as JSON into a self-contained page at
 # .scratch/.status/index.html (rewritten each run, ignored by git through its own
 # .gitignore) and prints its path last.
-# Ticket rules (status, blockers, open, frontier) come from lib/tickets.sh.
+# Ticket rules (status, blockers, open, frontier) and the parsing of titles come
+# from lib/tickets.sh, which reads each ticket once. Process starts are slow on
+# Windows, so nothing here starts one (or a subshell) per feature or ticket.
 
 set -u
-. "$(dirname "${BASH_SOURCE[0]}")/../../lib/tickets.sh" || exit 1
+here="${BASH_SOURCE[0]%/*}"; [ "$here" != "${BASH_SOURCE[0]}" ] || here=.
+. "$here/../../lib/tickets.sh" || exit 1
 export LC_ALL=C
 
 usage() { echo "Usage: board.sh [--all] [--html] [feature]" >&2; exit 2; }
@@ -31,10 +34,6 @@ for arg in "$@"; do
   esac
 done
 
-# Title: the first `# ` heading, without its number prefix (`02: `, `02 - `).
-title_of() {
-  sed -n 's/^#[[:space:]]\{1,\}//p' "$1" | head -1 | tr -d '\r' | sed 's/^[0-9][0-9]*[[:space:]]*[:.)-]*[[:space:]]*//'
-}
 # With --html, each feature and ticket is collected raw as one field per line in $records
 # (feature: F, name, note; ticket: T, feature, number, title, status, type, open, frontier,
 # blockers space-separated; an empty field is null), and encode_page turns them all into the
@@ -70,17 +69,28 @@ encode_page() {   # encode_page <all> <open> <closed>, reading $records on stdin
     print "{\"all\":$all,\"features\":[", join(",", @features), "],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[", join(",", @tickets), "]}";
   ' "$@"
 }
-# A feature directory's tickets in number order, one path per line.
+# A feature directory's tickets in number order, ties in glob order (bytewise, under
+# LC_ALL=C), newline-separated in $tickets: an insertion sort of what tickets_load read.
 tickets_of() {
-  local f
-  for f in "$1"/issues/*.md; do is_ticket "$f" && printf '%s\t%s\n' "$(( 10#$(num_of "$f") ))" "$f"; done | sort -n -k1,1 | cut -f2-
+  local f n j
+  local -a sorted=() keys=()
+  tickets_load "$1/issues"
+  for f in "${tk_tickets[@]+"${tk_tickets[@]}"}"; do
+    n=$((10#${TK_NUM[$f]})); j=${#sorted[@]}
+    while [ "$j" -gt 0 ] && [ "${keys[j - 1]}" -gt "$n" ]; do
+      sorted[j]="${sorted[j - 1]}"; keys[j]="${keys[j - 1]}"; j=$((j - 1))
+    done
+    sorted[j]="$f"; keys[j]="$n"
+  done
+  tickets=""
+  for f in "${sorted[@]+"${sorted[@]}"}"; do tickets+="${tickets:+$'\n'}$f"; done
 }
 
 # Each feature directory, with its tickets (newline-separated) at the same index.
 features=(); feature_tickets=()
 for feature in .scratch/*/; do
   feature="${feature%/}"
-  tickets="$(tickets_of "$feature")"
+  tickets_of "$feature"
   if [ -n "$tickets" ] || [ -f "$feature/spec.md" ] || [ -f "$feature/map.md" ]; then
     features+=("$feature"); feature_tickets+=("$tickets")
   fi
@@ -89,7 +99,7 @@ if [ "$named" = yes ]; then
   found=""
   for i in "${!features[@]}"; do [ "${features[$i]}" = ".scratch/$name" ] && found="$i"; done
   if [ -z "$found" ]; then
-    list=""; for feature in "${features[@]+"${features[@]}"}"; do list="$list${list:+, }$(basename "$feature")"; done
+    list=""; for feature in "${features[@]+"${features[@]}"}"; do list="$list${list:+, }${feature##*/}"; done
     echo "No feature named '$name' under .scratch/. Known features: ${list:-none}." >&2
     exit 1
   fi
@@ -100,50 +110,51 @@ open=0; closed=0
 for tickets in "${feature_tickets[@]+"${feature_tickets[@]}"}"; do
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    if is_open "$f"; then open=$((open + 1)); else closed=$((closed + 1)); fi
+    if ticket_is_open "$f"; then open=$((open + 1)); else closed=$((closed + 1)); fi
   done <<< "$tickets"
 done
 if [ "$((open + closed))" != 0 ]; then echo "Tickets: $open open, $closed closed"
 else echo "No tickets under .scratch/${name:+$name/}."; fi
 
 for i in "${!features[@]}"; do
-  feature="${features[$i]}"; fname="$(basename "$feature")"
+  feature="${features[$i]}"; fname="${feature##*/}"
   echo
   echo "$fname"
   note=""
   if [ -z "${feature_tickets[$i]}" ]; then
     if [ -f "$feature/spec.md" ]; then
       # A Spec worked without tickets is closed on its own Status line.
-      if is_open "$feature/spec.md"; then note="spec, no tickets yet"
-      else note="spec $(status_of "$feature/spec.md"), no tickets"; fi
+      if ticket_is_open "$feature/spec.md"; then note="spec, no tickets yet"
+      else note="spec ${TK_STATUS[$feature/spec.md]}, no tickets"; fi
     else note="map, no tickets yet"; fi
     echo "  ($note)"
   fi
   [ "$html" = yes ] && record F "$fname" "$note"
   [ -n "$note" ] && continue
-  frontier="$(frontier_of "$feature/issues")"
+  tickets_frontier "$feature/issues"; frontier="$tk_frontier"
   nums=(); titles=(); lens=(); attrs=(); width=0
   while IFS= read -r f; do
     # The open blockers' numbers, comma-separated for the board and space-separated for the page.
     blockers=""; blocked_raw=""
-    if is_open "$f"; then
+    if ticket_is_open "$f"; then
       open_json=true
-      while IFS= read -r b; do
+      ticket_open_blockers "$f"
+      for b in "${tk_open_blockers[@]+"${tk_open_blockers[@]}"}"; do
         blockers="$blockers${blockers:+, }$b"; blocked_raw="$blocked_raw${blocked_raw:+ }$b"
-      done < <(open_blockers_of "$f")
+      done
       if [ -n "$blockers" ]; then marker="[blocked by $blockers]"; else marker="[free]"; fi
     else
       [ "$all" = yes ] || continue
       open_json=false
       marker=""
     fi
-    status="$(status_of "$f")"; status="${status:-unknown}"
+    status="${TK_STATUS[$f]}"; status="${status:-unknown}"
     attr="[$status]"
-    type="$(field_of Type "$f")"
+    type="${TK_TYPE[$f]}"
     [ -n "$type" ] && attr="$attr [type: $type]"
     [ -n "$marker" ] && attr="$attr $marker"
     if [ "$f" = "$frontier" ]; then frontier_json=true; attr="$attr [frontier]"; else frontier_json=false; fi
-    title="$(title_of "$f")"; num="$(num_of "$f")"
+    title="${TK_TITLE[$f]}"; num="${TK_NUM[$f]}"
     # The title's length in characters: its bytes less the UTF-8 continuation bytes
     # (0x80-0xBF), the same under any locale (here LC_ALL=C, where ${#...} counts bytes).
     stripped="${title//[$'\x80'-$'\xbf']/}"; len="${#stripped}"
@@ -170,6 +181,6 @@ data="$(printf '%s' "$records" | encode_page "$all_json" "$open" "$closed")" || 
 while IFS= read -r line || [ -n "$line" ]; do
   line="${line%$'\r'}"
   if [ "$line" = "@@DATA@@" ]; then printf '%s\n' "$data"; else printf '%s\n' "${line//@@GENERATED@@/$generated}"; fi
-done < "$(dirname "${BASH_SOURCE[0]}")/page.html" > "$page" || exit 1
+done < "$here/page.html" > "$page" || exit 1
 echo
 echo "Page: $(cd .scratch/.status && { pwd -W 2>/dev/null || pwd; })/index.html"

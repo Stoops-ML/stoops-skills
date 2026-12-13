@@ -1,0 +1,41 @@
+# 01: Ticket parsing in one pass
+
+**What to build:** Make the ticket board and the `/whats-next` facts fast on Windows. On this repo (55 tickets), `bash skills/ticket-board/board.sh --all` took 80 min 9 s and `bash skills/whats-next/facts.sh` took 28 s. Nearly all of it is process starts: one costs about 80 ms on the dev laptop (50 runs of `true` took 4 s), and the board used only about 71 s of CPU.
+
+The cause is `lib/tickets.sh`. Each helper starts processes per call (`field_of`/`status_of`: sed, head, tr; `blockers_of`: five; `num_of`: basename, sed; `is_ticket`: basename), and the rules call them in nested loops. `open_blockers_of` rescans every ticket in the directory for each blocker, which is O(B·N) calls per ticket. `frontier_of` calls it for each ticket until the frontier, up to O(N²·B). `board.sh` also reads each ticket's status more than once, and `facts.sh` runs `status_of` on every `.md` under `.scratch/` (`facts.sh:125-127`).
+
+Replace the per-file helpers with a bulk loader. It reads an issues directory once, with bash builtins only (`while read`, pattern matching, parameter expansion), into associative arrays holding each ticket's number, status, type, title and blockers. Open, open-blockers and frontier then become array lookups. `lib/tickets.sh` stays the one home of the ticket rules (`CODING_STANDARDS.md:29`), and both scripts use it.
+
+This is a pure refactor: same output, same exit codes, same rules.
+
+**Blocked by:** none
+
+**Status:** ready-for-agent
+
+- [x] `lib/tickets.sh` loads a directory's tickets in one pass, using bash builtins with no external process or `$(...)` subshell per ticket or per field. It keeps today's rules: the first `<Name>:` line, with or without bold; the first word of the value; `\r` stripped; blocker numbers with parenthesised text ignored, compared as decimal (`08` = `8`); a blocker with no ticket in the directory doesn't block; only files whose name starts with a digit are tickets; open means not `resolved`/`wontfix`; the frontier rule as in today's `frontier_of` comment. The old per-file helpers are removed, and nothing else sources them
+- [x] `skills/ticket-board/board.sh` and `skills/whats-next/facts.sh` use the loader. Titles, the `num_of` and `title_of` rules, and the `.scratch/**/*.md` status scan in `facts.sh` no longer start a process per file
+- [x] No behaviour change: `tests/ticket-board.test.sh` and `tests/whats-next-facts.test.sh` pass unmodified, including the byte-for-byte `exact` cases, the `--html` page data and the README sample board. If a test seems to need changing, stop and ask
+- [x] Process-count guard: a new `tests/ticket-perf.test.sh` builds a fixture of about 50 tickets across two features, with blockers chained so today's code would hit its quadratic path. It runs `board.sh --all`, `board.sh --html` and `facts.sh` with a `PATH` shim that counts external command starts, and asserts each stays under a fixed bound that doesn't grow with the ticket count (check it at about 25 and 50 tickets: same bound). No wall-clock assertions
+- [x] Speed, measured by hand on the dev laptop on this repo and recorded in the notes: `board.sh --all` under 3 s, `facts.sh` under 3 s
+- [x] `docs/agents/workflow.md`: re-time `tests/all.sh` and each affected suite (`ticket-board.test.sh`, `whats-next-facts.test.sh`, the new one, and the `facts.sh` alone figure), update the stated times, and drop the "run it on its own with `run_in_background`" advice where a suite is now fast. List the new suite there
+- [x] `bash tests/all.sh` passes
+
+## Notes
+
+- Decided in a grilling session (2026-12-13):
+  - Stay with bash + perl, no Rust or new toolchain. Rust is reconsidered only if the 3 s target is missed.
+  - Out of scope: `hooks/drift-check.sh`, `lib/req-check.sh`, `lib/trace-check.sh` and `.claude/hooks/syntax-check.sh`. Each does a fixed amount of work per run (one perl process, or an early exit unless the command is a commit) or scales only with area files.
+  - No separate work on test-harness speed: the board and facts suites mostly wait on the scripts they test.
+- Callers of `lib/tickets.sh` (checked 2026-12-13): only `board.sh` (`num_of`, `is_ticket`, `is_open`, `status_of`, `field_of`, `open_blockers_of`, `frontier_of`) and `facts.sh` (`status_of`, `is_open`, `frontier_of`). No test calls them directly.
+- `board.sh` runs under `LC_ALL=C` and measures title width in characters by stripping UTF-8 continuation bytes. Keep that when titles come from the loader.
+- A `PATH` shim counts only external commands found through `PATH`; subshells don't show up. On Git Bash a `$(...)` or pipeline subshell is an emulated fork and costs nearly as much as an exec. So keep per-ticket and per-field work free of subshells as well: have loader functions set variables or arrays (or use `printf -v`), never return values through `$(...)`. The guard test doesn't see subshells, so check for them in review.
+- Plugin behaviour doesn't change, so no format bump. Whether to bump the patch version afterwards is the releaser's call.
+
+## Trial notes (2026-12-13)
+
+- Design: `lib/tickets.sh` reads each file once with `mapfile` and parameter expansion into `TK_STATUS`, `TK_TYPE`, `TK_BLOCKERS`, `TK_TITLE` and `TK_NUM` (associative arrays keyed by path, so a file read by both the `claimed` scan and the loader is read once). `tickets_load <dir>` indexes the open tickets' decimal numbers; `ticket_open_blockers` and `tickets_frontier` are lookups. Results come back in `tk_*` variables, never through `$(...)`. The title and number rules moved into the loader. The board sorts by number with a stable insertion sort over glob order, which is what `sort -n` gave under `LC_ALL=C`. These `TK_*`/`tk_*` names are the lib's outputs, so they are global by design, an exception to `CODING_STANDARDS.md` "Sourced files own their names" stated in the lib's header.
+- `\r`: Git Bash's `sed` drops the `\r` of a CRLF line before matching (`printf '#\r\n' | sed -n 's/^#[[:space:]]\{1,\}//p'` prints nothing), so the loader drops one trailing `\r` per line first, then deletes the rest from the title and the blockers, as `tr -d '\r'` did.
+- Old vs new, diffed (old copies kept outside the repo): `facts.sh` on this repo and `board.sh --all` on this repo are byte-identical. An edge-case fixture the suites don't cover (CRLF, `*Status:*` and `***Status:***x`, an empty `Status:`, two `Status:` lines, `Blocked by: 08 (see 3), 2a (x (y) 12) 99`, an unclosed `(`, `01,01`, `08-a` resolved plus `08-b` open, `4`/`9`/`10` ordering, a `#\r` line before the title, `## ` headings, a tab and UTF-8 in titles, a file with spaces, no trailing newline, `notes.md` in `issues/`, a directory named `05-dir.md`, a needs-triage file under a hidden `.scratch/.hid/`) gives the same stdout for the board (default, `--all`, a feature, an unknown feature), the `--html` page data and `facts.sh`. One difference, on stderr only: the old `facts.sh` printed `sed: read error on …/05-dir.md: Is a directory` from the needs-triage scan; the loader skips a non-file quietly.
+- Process counts (`tests/ticket-perf.test.sh`): `board.sh --all` 0, `board.sh --html` 3, `facts.sh` 9, at both 25 and 50 tickets (bounds 2, 5 and 20). The same test pointed at the old scripts, 25 tickets: 2687, 2643 and 1336, all failing.
+- Speed on the dev laptop, this repo (50 runs of `true` took 3.5 s at the time): `board.sh --all` 0.7 to 0.9 s (was 80 min 9 s), `facts.sh` 2.5 to 2.8 s (was 26.6 s). The loader alone got `facts.sh` to 2.2 to 3.6 s depending on load, so two fixed costs in it went too: the `## Agent skills` check reads `CLAUDE.md` with builtins instead of `tr | sed | grep`, and `main` is verified once instead of twice. What remains is git calls and `find | sort`, one each per run.
+- `tests/all.sh`: all nine suites pass, about 10 minutes. `ticket-board.test.sh` 60 s (was about five and a half minutes), `ticket-perf.test.sh` 25 s, `whats-next-facts.test.sh` 182 s (162 s on a rerun after the two fixed-cost cuts), `drift-check.test.sh` 235 s. The facts suite's time is mostly its own scratch repos plus `facts.sh` per case. It and `drift-check.test.sh` both ran slower than the times `workflow.md` stated before, on the same machine, so this laptop was slower today across the board.

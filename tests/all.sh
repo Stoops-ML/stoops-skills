@@ -2,7 +2,7 @@
 # Runs every tests/*.test.sh one after another (never in parallel, so the run
 # times stay comparable) and prints one summary line per suite: its result, its
 # own last line and how long it took. A failing suite's FAIL lines follow the
-# summary. About nine minutes on Windows: run it with run_in_background.
+# summary. About ten minutes on Windows: run it with run_in_background.
 #   bash tests/all.sh
 
 set -u

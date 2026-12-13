@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Process-count guard for the ticket board (skills/ticket-board/board.sh) and the
+# /whats-next facts (skills/whats-next/facts.sh). A process start costs about 80 ms
+# on Windows, so both read tickets with bash builtins (lib/tickets.sh) and start a
+# fixed number of processes however many tickets there are.
+#   bash tests/ticket-perf.test.sh
+# Builds a scratch repo of 25 and then 50 tickets across two features, each
+# ticket blocked by the next two so the frontier is the last ticket, and runs each
+# script with PATH set to a shim directory whose commands log their name before
+# exec'ing the real one. The count of logged starts must stay within the same
+# fixed bound at both sizes. Subshells don't show up here; check for them in review.
+# A command the scripts use that the shim lacks fails the run, which the
+# same-output check catches: add it to CMDS.
+
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BOARD="$ROOT/skills/ticket-board/board.sh"
+FACTS="$ROOT/skills/whats-next/facts.sh"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+failed=0 ran=0
+
+# The most process starts each run may make. A start per ticket would exceed it at 25.
+BOARD_BOUND=2 HTML_BOUND=5 FACTS_BOUND=20
+CMDS=(awk basename bash cat cut date dirname find git grep head ls mkdir mktemp perl rm sed sort tr wc)
+
+BASH_BIN="$(type -P bash)" || { echo "FAIL - bash not found"; exit 1; }
+shim="$tmp/shim"; mkdir "$shim" || exit 1
+for c in "${CMDS[@]}"; do
+  real="$(type -P "$c")" || { echo "FAIL - setup: $c not found on PATH"; exit 1; }
+  printf '#!%s\nprintf %%s\\\\n %q >> "$TICKET_PERF_LOG"\nexec %q "$@"\n' "$BASH_BIN" "$c" "$real" > "$shim/$c"
+done
+chmod +x "$shim"/* || exit 1
+
+build() {   # build <n>: a repo in $tmp/repo-<n> with n tickets, half under a spec and half under a map
+  r="$tmp/repo-$1"; mkdir -p "$r" && cd "$r" || exit 1
+  git init -q -b main; git config core.autocrlf false
+  local feat half=$(($1 / 2)) i
+  for feat in chain map; do
+    mkdir -p ".scratch/$feat/issues"
+    [ "$feat" = chain ] && printf '# Chain\n' > ".scratch/$feat/spec.md" || printf '# Map\n' > ".scratch/$feat/map.md"
+    for ((i = 1; i <= half; i++)); do
+      local status=ready-for-agent blocked=none
+      [ $((i % 5)) = 0 ] && status=resolved
+      [ "$i" -lt "$half" ] && blocked="$(printf '%02d' $((i + 1)))"
+      [ $((i + 1)) -lt "$half" ] && blocked="$blocked, $(printf '%02d' $((i + 2))) (and its tests)"
+      printf '# %02d: Ticket %d\n\n**Blocked by:** %s\n\n**Status:** %s\n\n**Type:** task\n' \
+        "$i" "$i" "$blocked" "$status" > "$(printf '.scratch/%s/issues/%02d-t.md' "$feat" "$i")"
+    done
+  done
+  git add -A; git -c user.name=t -c user.email=t@e commit -q -m init
+}
+
+# starts <name> <bound> <script> [args...]: run the script under the shim from the repo root;
+# its stdout must match a run without the shim and name the frontier ticket, and the
+# number of process starts must be at most the bound.
+starts() {
+  local name="$1" bound="$2" want got n log="$tmp/log"; shift 2
+  ran=$((ran + 1))
+  want="$("$BASH_BIN" "$@" 2>&1)"
+  : > "$log"
+  got="$(PATH="$shim" TICKET_PERF_LOG="$log" "$BASH_BIN" "$@" 2>&1)"
+  local -a lines=(); mapfile -t lines < "$log"; n="${#lines[@]}"
+  if [ "$got" != "$want" ]; then
+    echo "FAIL - $name: output under the shim differs (a command missing from CMDS?):"; printf '%s\n' "$got"; failed=1
+  elif [[ $want != *'[frontier]'* && $want != *frontier=.scratch/chain/issues/* ]]; then
+    echo "FAIL - $name: no frontier in the output:"; printf '%s\n' "$want"; failed=1
+  elif [ "$n" -gt "$bound" ]; then
+    echo "FAIL - $name: $n process starts, bound $bound:"; printf '%s\n' "${lines[@]}" | sort | uniq -c; failed=1
+  else echo "ok   - $name ($n process starts, bound $bound)"; fi
+}
+
+for n in 25 50; do
+  build "$n"
+  starts "board --all, $n tickets" "$BOARD_BOUND" "$BOARD" --all
+  starts "board --html, $n tickets" "$HTML_BOUND" "$BOARD" --html
+  starts "facts, $n tickets" "$FACTS_BOUND" "$FACTS"
+done
+
+[ "$failed" = 0 ] && echo "all passed ($ran cases)" || { echo "FAILED"; exit 1; }

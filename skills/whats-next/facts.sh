@@ -38,6 +38,8 @@
 set -u
 # Ticket parsing (see lib/tickets.sh for what it defines), shared
 # with the ticket board. Loaded before the cd, while our own path still resolves.
+# It reads each file once; process starts are slow on Windows, so the ticket
+# facts start none per file (find and sort run once, for the needs-triage scan).
 lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../lib" && pwd)" || exit 1
 . "$lib/tickets.sh" || exit 1
 cd "${1:-.}" || exit 1
@@ -47,7 +49,14 @@ list_or_none() { if [ -n "$1" ]; then echo "$1"; else echo none; fi; }
 # --- Matt's setup (references/matt-setup.md) ---
 missing=""
 inst=CLAUDE.md; [ -f CLAUDE.md ] || inst=AGENTS.md
-if [ -f "$inst" ] && tr -d '\r' < "$inst" | sed 's/[[:space:]]*$//' | grep -qx '## Agent skills'; then :; else missing="instructions section"; fi
+# A line that is `## Agent skills`, ignoring `\r` and trailing whitespace, read with builtins.
+found=no; lines=()
+[ -f "$inst" ] && mapfile -t lines < "$inst"
+for l in "${lines[@]+"${lines[@]}"}"; do
+  l="${l//$'\r'/}"; l="${l%"${l##*[![:space:]]}"}"
+  [ "$l" = "## Agent skills" ] && { found=yes; break; }
+done
+[ "$found" = yes ] || missing="instructions section"
 [ -f docs/agents/issue-tracker.md ] || missing="${missing:+$missing, }issue tracker doc"
 if [ -z "$missing" ]; then echo "setup=yes"; else echo "setup=no (missing: $missing)"; fi
 
@@ -71,7 +80,8 @@ echo "conform_retire=$retire"
 claimed=""
 for f in .scratch/*/issues/*.md; do
   [ -f "$f" ] || continue
-  [ "$(status_of "$f")" = claimed ] && { claimed="$claimed${claimed:+ }$f"; }
+  ticket_read "$f"
+  [ "${TK_STATUS[$f]}" = claimed ] && { claimed="$claimed${claimed:+ }$f"; }
 done
 echo "claimed=$(list_or_none "$claimed")"
 dirty=no
@@ -85,9 +95,10 @@ echo "dirty=$dirty"
 # --- branch ---
 branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo none)"
 echo "branch=$branch"
-base=main; git rev-parse -q --verify main >/dev/null 2>&1 || base=master
+base=main; has_base=yes
+git rev-parse -q --verify main >/dev/null 2>&1 || { base=master; git rev-parse -q --verify master >/dev/null 2>&1 || has_base=no; }
 ahead=0
-if git rev-parse -q --verify "$base" >/dev/null 2>&1; then ahead="$(git rev-list --count "$base"..HEAD 2>/dev/null || echo 0)"; fi
+if [ "$has_base" = yes ]; then ahead="$(git rev-list --count "$base"..HEAD 2>/dev/null || echo 0)"; fi
 echo "ahead=$ahead"
 if [ -n "$(git remote 2>/dev/null)" ]; then echo "remote=yes"; else echo "remote=no"; fi
 upstream="$(git rev-parse -q --abbrev-ref --symbolic-full-name "$base@{upstream}" 2>/dev/null)" || upstream=""
@@ -99,19 +110,20 @@ echo "unpushed=$unpushed"
 # --- specs, maps, frontier ---
 nospectickets=""; frontier=""; mapsclear=""; mapsfrontier=""
 for d in .scratch/*/; do
-  d="${d%/}"; feat="$(basename "$d")"
-  has_tickets=no; ls "$d"/issues/*.md >/dev/null 2>&1 && has_tickets=yes
+  d="${d%/}"; feat="${d##*/}"
+  # Any *.md entry in issues/ at all (the glob stays unexpanded when there is none).
+  has_tickets=no
+  for f in "$d"/issues/*.md; do { [ -e "$f" ] || [ -L "$f" ]; } && has_tickets=yes; break; done
+  tickets_frontier "$d/issues"; fr="$tk_frontier"
   if [ -f "$d/map.md" ] && [ ! -f "$d/spec.md" ]; then
     anyopen=no
-    for f in "$d"/issues/*.md; do [ -f "$f" ] && is_open "$f" && anyopen=yes; done
+    for f in "${tk_files[@]+"${tk_files[@]}"}"; do ticket_is_open "$f" && anyopen=yes; done
     [ "$anyopen" = no ] && mapsclear="$mapsclear${mapsclear:+ }$feat"
-    fr="$(frontier_of "$d/issues")"
     [ -n "$fr" ] && mapsfrontier="$mapsfrontier${mapsfrontier:+ }$feat: $fr"
     continue
   fi
   if [ -f "$d/spec.md" ] && [ "$has_tickets" = no ]; then nospectickets="$nospectickets${nospectickets:+ }$feat"; fi
   if [ "$has_tickets" = yes ]; then
-    fr="$(frontier_of "$d/issues")"
     [ -n "$fr" ] && frontier="$frontier${frontier:+ }$fr"
   fi
 done
@@ -123,7 +135,8 @@ echo "maps_frontier=$(list_or_none "$mapsfrontier")"
 # --- needs-triage issues ---
 triage=""
 while IFS= read -r f; do
-  [ "$(status_of "$f")" = needs-triage ] && triage="$triage${triage:+ }$f"
+  ticket_read "$f"
+  [ "${TK_STATUS[$f]}" = needs-triage ] && triage="$triage${triage:+ }$f"
 done < <(find .scratch -name '*.md' 2>/dev/null | sort)
 echo "needs_triage=$(list_or_none "$triage")"
 
