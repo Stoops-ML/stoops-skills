@@ -56,19 +56,22 @@ section() {
   for p in "${FILTERS[@]}"; do [ "${p%%:*}" = "$1" ] && return 0; done
   return 1
 }
-# want <name>: true when the case runs (no filter, or its name starts with one); counts it.
+# want <name>: true when the case runs (no filter, or its name starts with one).
 want() {
   local p
-  [ "${#FILTERS[@]}" = 0 ] && { ran=$((ran + 1)); return 0; }
-  for p in "${FILTERS[@]}"; do [[ "$1" == "$p"* ]] && { ran=$((ran + 1)); return 0; }; done
+  [ "${#FILTERS[@]}" = 0 ] && return 0
+  for p in "${FILTERS[@]}"; do [[ "$1" == "$p"* ]] && return 0; done
   return 1
 }
 
 # queue <check> <name> [check-args...]: copy $r to the case's own directory and
 # run `<check> <name> [check-args...]` there, in the background unless JOBS is
-# 1. The check prints the case's result line with pass or fail.
+# 1. The check prints the case's result line with pass or fail. Each public
+# check (`has`, `lacks`, …) queues its body, `c_has`, `c_lacks`, …; a case
+# with no public check queues its own `c_*` function.
 queue() {
   want "$2" || return 0
+  ran=$((ran + 1))
   local k="$ran" dir="$tmp/case-$ran"
   NAMES[k]="$2"
   cp -r "$r" "$dir"
@@ -98,7 +101,8 @@ c_has() {
 lacks() { queue c_lacks "$@"; }   # lacks <name> <regex>: no printed line contains the regex
 c_lacks() {
   out="$(board)"
-  if printf '%s\n' "$out" | grep -Eq "$2"; then fail "$1" "unexpected '$2' in:"$'\n'"$out"; else pass "$1"; fi
+  if [ -z "$out" ]; then fail "$1" "the board printed nothing"
+  elif printf '%s\n' "$out" | grep -Eq "$2"; then fail "$1" "unexpected '$2' in:"$'\n'"$out"; else pass "$1"; fi
 }
 order() { queue c_order "$@"; }   # order <name> <regex>...: the first lines matching each regex appear in this order
 c_order() {
@@ -357,8 +361,9 @@ c_html_not_feature() {
   if [ -d .scratch/.status ] && ! printf '%s\n' "$out" | grep -q '^\.status'; then pass "$1"; else fail "$1" "got:"$'\n'"$out"; fi
 }
 c_html_unknown() {
-  rm -rf .scratch/.status; bash "$BOARD" --html nope >/dev/null 2>&1
-  if [ ! -e "$PAGE" ]; then pass "$1"; else fail "$1" "page written"; fi
+  rm -rf .scratch/.status; out="$(bash "$BOARD" --html nope 2>&1)"
+  if [[ "$out" != *"No feature named 'nope'"* ]]; then fail "$1" "no unknown-feature message in:"$'\n'"$out"
+  elif [ ! -e "$PAGE" ]; then pass "$1"; else fail "$1" "page written"; fi
 }
 c_html_spec_note() {
   bash "$BOARD" --html >/dev/null 2>&1
