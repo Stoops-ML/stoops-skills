@@ -4,23 +4,44 @@
 # repos, one per fact, runs the board from the repo root and checks the lines it
 # prints. Whitespace is squeezed before matching, so column padding doesn't
 # matter. The skill's prompt is tried by hand (see docs/agents/workflow.md).
-#   bash tests/ticket-board.test.sh [filter ...]
+#   bash tests/ticket-board.test.sh [-j N] [filter ...]
+#   SERIAL=1 bash tests/ticket-board.test.sh blocked
 # A filter is a section name (`blocked`) or the start of a case name
 # (`blocked: names`); only the matching sections build their repos and run. The
 # sections are listed at the bottom of this file.
+#
+# Each repo starts as a copy of one fixture, an empty git repo built once per
+# run. The cases on a repo change it in turn; each case copies the repo as it
+# stands into its own directory and runs its check there as a background job,
+# at most N at once (-j N, default: the number of CPUs), while the next states
+# are built. Each case's output is buffered and printed in case order once all
+# are done. SERIAL=1 (or -j 1) runs each case in the foreground and prints as
+# it goes: use it to debug a case that hangs or interferes.
 
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BOARD="$ROOT/skills/ticket-board/board.sh"
 USAGE="Usage: board.sh [--all] [--html] [feature]"
 FACTS="$ROOT/skills/whats-next/facts.sh"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-failed=0 ran=0
-FILTERS=("$@")
+tmp="$(mktemp -d)"; trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$tmp"' EXIT
+FIXTURE="$tmp/fixture"
+FILTERS=()
+JOBS="$(nproc 2>/dev/null || echo 1)"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -j) JOBS="$2"; shift 2 ;;
+    *) FILTERS+=("$1"); shift ;;
+  esac
+done
+if [ -n "${SERIAL:-}" ] && [ "$SERIAL" != 0 ]; then JOBS=1; fi
+failed=0 ran=0 running=0
+NAMES=()
 
-new_repo() {   # new_repo <name>
-  r="$tmp/$1"; mkdir -p "$r"; cd "$r" || exit 1
-  git init -q -b main; git config core.autocrlf false
+mkdir -p "$FIXTURE"; git -C "$FIXTURE" init -q -b main; git -C "$FIXTURE" config core.autocrlf false
+rm -f "$FIXTURE"/.git/hooks/*.sample   # fewer files to copy per case; no case runs one
+
+new_repo() {   # new_repo <name>: a copy of the fixture, as $r and the current directory
+  r="$tmp/$1"; cp -r "$FIXTURE" "$r"; cd "$r" || exit 1
   args=()
 }
 commit() { git add -A; git -c user.name=t -c user.email=t@e commit -q -m "${1:-c}"; }
@@ -42,22 +63,45 @@ want() {
   for p in "${FILTERS[@]}"; do [[ "$1" == "$p"* ]] && { ran=$((ran + 1)); return 0; }; done
   return 1
 }
-args=()   # arguments for the board; new_repo clears them
+
+# queue <check> <name> [check-args...]: copy $r to the case's own directory and
+# run `<check> <name> [check-args...]` there, in the background unless JOBS is
+# 1. The check prints the case's result line with pass or fail.
+queue() {
+  want "$2" || return 0
+  local k="$ran" dir="$tmp/case-$ran"
+  NAMES[k]="$2"
+  cp -r "$r" "$dir"
+  if [ "$JOBS" -gt 1 ] && [ "$running" -ge "$JOBS" ]; then wait -n; running=$((running - 1)); fi
+  ( failed=0; cd "$dir" || exit 1; "$@" ) > "$dir.out" 2> "$dir.err" &
+  if [ "$JOBS" -gt 1 ]; then running=$((running + 1)); else wait $!; report "$k"; fi
+}
+# report <k>: print case k's stderr, then its output. Builtin reads only: a
+# grep per case is a process start per case.
+report() {
+  local k="$1" line first=""
+  while IFS= read -r line; do printf '%s\n' "$line"; done < "$tmp/case-$k.err"
+  while IFS= read -r line; do [ -n "$first" ] || first="$line"; printf '%s\n' "$line"; done < "$tmp/case-$k.out"
+  [ -n "$first" ] || echo "FAIL - ${NAMES[k]}: printed no result"
+  [[ "$first" == "ok   - "* ]] || failed=1
+}
+
+args=()   # arguments for the board; new_repo clears them, and each case keeps the ones set when it was queued
 board() { bash "$BOARD" "${args[@]+"${args[@]}"}" | tr -d '\r' | tr -s ' '; }
 pass() { echo "ok   - $1"; }
 fail() { echo "FAIL - $1: $2"; failed=1; }
-has() {   # has <name> <line-regex>: some printed line matches the whole regex
-  want "$1" || return 0
+has() { queue c_has "$@"; }   # has <name> <line-regex>: some printed line matches the whole regex
+c_has() {
   out="$(board)"
   if printf '%s\n' "$out" | grep -Eqx "$2"; then pass "$1"; else fail "$1" "no line matching '$2' in:"$'\n'"$out"; fi
 }
-lacks() {   # lacks <name> <regex>: no printed line contains the regex
-  want "$1" || return 0
+lacks() { queue c_lacks "$@"; }   # lacks <name> <regex>: no printed line contains the regex
+c_lacks() {
   out="$(board)"
   if printf '%s\n' "$out" | grep -Eq "$2"; then fail "$1" "unexpected '$2' in:"$'\n'"$out"; else pass "$1"; fi
 }
-order() {   # order <name> <regex>...: the first lines matching each regex appear in this order
-  want "$1" || return 0
+order() { queue c_order "$@"; }   # order <name> <regex>...: the first lines matching each regex appear in this order
+c_order() {
   out="$(board)"; local name="$1" prev=0 n re; shift
   for re in "$@"; do
     n="$(printf '%s\n' "$out" | grep -Enx "$re" | head -1 | cut -d: -f1)"
@@ -66,20 +110,20 @@ order() {   # order <name> <regex>...: the first lines matching each regex appea
   done
   pass "$name"
 }
-exact() {   # exact <name> <expected> [board-args...]: everything printed (stdout and stderr), then `exit <code>`
-  want "$1" || return 0
+exact() { queue c_exact "$@"; }   # exact <name> <expected> [board-args...]: everything printed (stdout and stderr), then `exit <code>`
+c_exact() {
   local name="$1" expected="$2"; shift 2
   out="$(bash "$BOARD" "$@" 2>&1; echo "exit $?")"; out="$(printf '%s\n' "$out" | tr -d '\r' | tr -s ' ')"
   if [ "$out" = "$expected" ]; then pass "$name"; else fail "$name" "got:"$'\n'"$out"; fi
 }
-first_line() {   # first_line <name> <expected first line>
-  want "$1" || return 0
+first_line() { queue c_first_line "$@"; }   # first_line <name> <expected first line>
+c_first_line() {
   out="$(board)"
   if [ "$(printf '%s\n' "$out" | head -1)" = "$2" ]; then pass "$1"; else fail "$1" "got:"$'\n'"$out"; fi
 }
 # The board's frontier tickets, as feature/number, against facts.sh's `frontier` line.
-same_frontier() {   # same_frontier <name>
-  want "$1" || return 0
+same_frontier() { queue c_same_frontier "$@"; }   # same_frontier <name>
+c_same_frontier() {
   local expected got
   expected="$(bash "$FACTS" | tr -d '\r' | sed -n 's/^frontier=//p' | tr ' ' '\n' | grep -v '^none$' \
     | sed 's|^\.scratch/\([^/]*\)/issues/\([0-9]*\).*|\1/\2|' | sort)"
@@ -140,20 +184,22 @@ t_frontier() {
   same_frontier "frontier: moves when a blocker resolves, still matching facts.sh"
 }
 
+c_notes_unnumbered() {
+  out="$(bash "$BOARD" 2>&1 | tr -d '\r' | tr -s ' ')"
+  if [ "$(printf '%s\n' "$out" | head -1)" = "Tickets: 2 open, 0 closed" ] && ! printf '%s\n' "$out" | grep -q 'Notes\|error'; then
+    pass "$1"; else fail "$1" "got:"$'\n'"$out"; fi
+}
+c_notes_facts() {
+  f="$(bash "$FACTS" 2>&1 | tr -d '\r' | grep -E '^frontier=|error')"
+  if [ "$f" = "frontier=none" ]; then pass "$1"; else fail "$1" "got '$f'"; fi
+}
 t_notes() {   # files in issues/ that are not tickets
   new_repo notes; mkdir -p .scratch/f/issues
   printf '# 01: Waits\n\nBlocked by: 02\n\nStatus: ready-for-agent\n' > .scratch/f/issues/01-a.md
   printf '# 02: Asks\n\nStatus: needs-info\n' > .scratch/f/issues/02-b.md
   printf '# Notes\n\nStatus: ready-for-agent\n' > .scratch/f/issues/notes.md
-  if want "notes: an unnumbered file is not a ticket"; then
-    out="$(bash "$BOARD" 2>&1 | tr -d '\r' | tr -s ' ')"
-    if [ "$(printf '%s\n' "$out" | head -1)" = "Tickets: 2 open, 0 closed" ] && ! printf '%s\n' "$out" | grep -q 'Notes\|error'; then
-      pass "notes: an unnumbered file is not a ticket"; else fail "notes: an unnumbered file is not a ticket" "got:"$'\n'"$out"; fi
-  fi
-  if want "notes: facts.sh finds no frontier"; then
-    f="$(bash "$FACTS" 2>&1 | tr -d '\r' | grep -E '^frontier=|error')"
-    if [ "$f" = "frontier=none" ]; then pass "notes: facts.sh finds no frontier"; else fail "notes: facts.sh finds no frontier" "got '$f'"; fi
-  fi
+  queue c_notes_unnumbered "notes: an unnumbered file is not a ticket"
+  queue c_notes_facts "notes: facts.sh finds no frontier"
 }
 
 t_fields() {   # Status and Type lines
@@ -213,6 +259,10 @@ t_feature() {   # one feature by name
   exact "feature: a second name prints the usage" "$USAGE"$'\n'"exit 2" alpha beta
 }
 
+c_kinds_map_facts() {
+  f="$(bash "$FACTS" | tr -d '\r' | sed -n 's/^maps_frontier=//p')"
+  if [ "$f" = "mapped: .scratch/mapped/issues/02-t.md" ]; then pass "$1"; else fail "$1" "facts says '$f'"; fi
+}
 t_kinds() {   # features charted with a map, and Specs with no tickets
   new_repo kinds
   mkdir -p .scratch/mapped .scratch/planned .scratch/charted
@@ -221,11 +271,7 @@ t_kinds() {   # features charted with a map, and Specs with no tickets
   echo '# Spec' > .scratch/planned/spec.md
   echo '# Map' > .scratch/charted/map.md
   order "kinds: a feature with a map is listed with its tickets" 'mapped' ' 02 Answer next \[ready-for-agent\] \[free\] \[frontier\]'
-  if want "kinds: the map's frontier matches facts.sh"; then
-    f="$(bash "$FACTS" | tr -d '\r' | sed -n 's/^maps_frontier=//p')"
-    if [ "$f" = "mapped: .scratch/mapped/issues/02-t.md" ]; then pass "kinds: the map's frontier matches facts.sh"
-    else fail "kinds: the map's frontier matches facts.sh" "facts says '$f'"; fi
-  fi
+  queue c_kinds_map_facts "kinds: the map's frontier matches facts.sh"
   order "kinds: a Spec with no tickets is listed with a note" 'planned' ' \(spec, no tickets yet\)'
   order "kinds: a map with no tickets is listed with a note" 'charted' ' \(map, no tickets yet\)'
   first_line "kinds: the summary counts only tickets" "Tickets: 1 open, 1 closed"
@@ -265,13 +311,65 @@ page_data() {
 # The data embedded in the written page, as written.
 raw_page_data() { sed -n '/<script type="application\/json" id="board-data">/,/<\/script>/p' "$PAGE" | sed '1d;$d'; }
 canonical() { perl -MJSON::PP -0777 -ne 'my $j = JSON::PP->new->utf8->canonical; print $j->encode($j->decode($_))'; }
-data() {   # data <name> <expected-json> [board-args...]: runs the board, then compares the page's data
-  want "$1" || return 0
+data() { queue c_data "$@"; }   # data <name> <expected-json> [board-args...]: runs the board, then compares the page's data
+c_data() {
   local name="$1" expected got; expected="$(printf '%s' "$2" | canonical)"; shift 2
   bash "$BOARD" "$@" >/dev/null 2>&1; got="$(page_data)"
   if [ "$got" = "$expected" ]; then pass "$name"; else fail "$name" "got:"$'\n'"$got"$'\n'"expected:"$'\n'"$expected"; fi
 }
 
+# The html cases that read the page without writing it read the one the repo's
+# state holds: the html sections run the board with --html between cases.
+c_html_path() {
+  out="$(bash "$BOARD" --html | tr -d '\r')"
+  if printf '%s\n' "$out" | tail -1 | grep -Eqx 'Page: .*/\.scratch/\.status/index\.html' && [ -f "$PAGE" ] \
+    && [ "$(printf '%s\n' "$out" | head -1)" = "Tickets: 3 open, 2 closed" ]; then
+    pass "$1"; else fail "$1" "got:"$'\n'"$out"; fi
+}
+c_html_rewritten() {
+  echo stale > "$PAGE"; bash "$BOARD" --html >/dev/null
+  if [ "$(page_data)" != none ] && ! grep -q '^stale$' "$PAGE"; then pass "$1"; else fail "$1" "page still stale"; fi
+}
+c_html_generated() {
+  if grep -Eq 'Generated [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC' "$PAGE"; then pass "$1"
+  else fail "$1" "no generation time in the page"; fi
+}
+c_html_external() {
+  if [ ! -f "$PAGE" ] || grep -Eiq 'https?://|//[a-z0-9.-]+\.[a-z]|<link|src=|@import|url\(' "$PAGE"; then fail "$1" "$(grep -Ein 'https?://|<link|src=|@import|url\(' "$PAGE")"
+  else pass "$1"; fi
+}
+c_html_clean() {
+  rm -rf .scratch/.status; bash "$BOARD" --html --all >/dev/null
+  if [ -f "$PAGE" ] && [ -z "$(git status --porcelain)" ]; then pass "$1"; else fail "$1" "$(git status --porcelain)"; fi
+}
+c_html_ignored() {
+  if git -C "$ROOT" check-ignore -q --no-index .scratch/.status/index.html; then pass "$1"; else fail "$1" "not ignored"; fi
+}
+c_html_gitignore_back() {   # the repo's state holds the page and its .gitignore; this copy drops the .gitignore
+  rm .scratch/.status/.gitignore
+  local before; before="$(git status --porcelain)"
+  bash "$BOARD" --html >/dev/null
+  if [ -n "$before" ] && [ -f .scratch/.status/.gitignore ] && [ -z "$(git status --porcelain)" ]; then pass "$1"
+  else fail "$1" "status before the run '$before', after '$(git status --porcelain)'"; fi
+}
+c_html_not_feature() {
+  bash "$BOARD" --html >/dev/null; out="$(board)"
+  if [ -d .scratch/.status ] && ! printf '%s\n' "$out" | grep -q '^\.status'; then pass "$1"; else fail "$1" "got:"$'\n'"$out"; fi
+}
+c_html_unknown() {
+  rm -rf .scratch/.status; bash "$BOARD" --html nope >/dev/null 2>&1
+  if [ ! -e "$PAGE" ]; then pass "$1"; else fail "$1" "page written"; fi
+}
+c_html_spec_note() {
+  bash "$BOARD" --html >/dev/null 2>&1
+  note="$(raw_page_data | perl -MJSON::PP -0777 -ne 'print JSON::PP->new->utf8->decode($_)->{features}[0]{note}')"
+  if [ "$note" = "spec resolved, no tickets" ]; then pass "$1"; else fail "$1" "note '$note'"; fi
+}
+c_html_escaped() {
+  local raw; raw="$(raw_page_data)"
+  if printf '%s' "$raw" | grep -q 'Ends' && ! printf '%s' "$raw" | grep -q '</script>\|[<>&]'; then pass "$1"
+  else fail "$1" "data:"$'\n'"$raw"; fi
+}
 t_html() {   # --html writes the data page
   new_repo html
   ticket .scratch/a 01 resolved "" "Done one"; ticket .scratch/a 02 ready-for-agent "03 (the third)" "Waits"
@@ -285,56 +383,24 @@ t_html() {   # --html writes the data page
   local a1='{"feature":"a","number":"01","title":"Done one","status":"resolved","type":null,"open":false,"blockedBy":[],"frontier":false}'
   local b1='{"feature":"b","number":"01","title":"Dropped","status":"wontfix","type":null,"open":false,"blockedBy":[],"frontier":false}'
   local abc='[{"name":"a","note":null},{"name":"b","note":null},{"name":"c","note":"spec, no tickets yet"}]'
-  if want "html: prints the page's path, and the page is there"; then
-    out="$(bash "$BOARD" --html | tr -d '\r')"
-    if printf '%s\n' "$out" | tail -1 | grep -Eqx 'Page: .*/\.scratch/\.status/index\.html' && [ -f "$PAGE" ] \
-      && [ "$(printf '%s\n' "$out" | head -1)" = "Tickets: 3 open, 2 closed" ]; then
-      pass "html: prints the page's path, and the page is there"; else fail "html: prints the page's path, and the page is there" "got:"$'\n'"$out"; fi
-  fi
+  queue c_html_path "html: prints the page's path, and the page is there"
   data "html: the data holds the open tickets" \
     "{\"all\":false,\"features\":$abc,\"counts\":{\"open\":3,\"closed\":2},\"tickets\":[$a2,$a3,$b2]}" --html
   data "html: --all adds the closed tickets" \
     "{\"all\":true,\"features\":$abc,\"counts\":{\"open\":3,\"closed\":2},\"tickets\":[$a1,$a2,$a3,$b1,$b2]}" --html --all
   data "html: a feature argument limits the data" \
     "{\"all\":false,\"features\":[{\"name\":\"b\",\"note\":null}],\"counts\":{\"open\":1,\"closed\":1},\"tickets\":[$b2]}" --html b
-  if want "html: the page is rewritten on every run"; then
-    echo stale > "$PAGE"; bash "$BOARD" --html >/dev/null
-    if [ "$(page_data)" != none ] && ! grep -q '^stale$' "$PAGE"; then pass "html: the page is rewritten on every run"
-    else fail "html: the page is rewritten on every run" "page still stale"; fi
-  fi
-  if want "html: the page shows when it was generated"; then
-    if grep -Eq 'Generated [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC' "$PAGE"; then pass "html: the page shows when it was generated"
-    else fail "html: the page shows when it was generated" "no generation time in the page"; fi
-  fi
-  if want "html: the page names no external resource"; then
-    if [ ! -f "$PAGE" ] || grep -Eiq 'https?://|//[a-z0-9.-]+\.[a-z]|<link|src=|@import|url\(' "$PAGE"; then fail "html: the page names no external resource" "$(grep -Ein 'https?://|<link|src=|@import|url\(' "$PAGE")"
-    else pass "html: the page names no external resource"; fi
-  fi
-  if want "html: no ticket file changes and the tree stays clean"; then
-    rm -rf .scratch/.status; bash "$BOARD" --html --all >/dev/null
-    if [ -f "$PAGE" ] && [ -z "$(git status --porcelain)" ]; then pass "html: no ticket file changes and the tree stays clean"
-    else fail "html: no ticket file changes and the tree stays clean" "$(git status --porcelain)"; fi
-  fi
-  if want "html: this repo's .gitignore ignores the page"; then
-    if git -C "$ROOT" check-ignore -q --no-index .scratch/.status/index.html; then pass "html: this repo's .gitignore ignores the page"
-    else fail "html: this repo's .gitignore ignores the page" "not ignored"; fi
-  fi
-  if want "html: the page's directory is not a feature"; then
-    bash "$BOARD" --html >/dev/null; out="$(board)"
-    if [ -d .scratch/.status ] && ! printf '%s\n' "$out" | grep -q '^\.status'; then pass "html: the page's directory is not a feature"
-    else fail "html: the page's directory is not a feature" "got:"$'\n'"$out"; fi
-  fi
-  if want "html: an unknown feature writes no page"; then
-    rm -rf .scratch/.status; bash "$BOARD" --html nope >/dev/null 2>&1
-    if [ ! -e "$PAGE" ]; then pass "html: an unknown feature writes no page"; else fail "html: an unknown feature writes no page" "page written"; fi
-  fi
+  bash "$BOARD" --html >/dev/null   # the page the next cases read
+  queue c_html_rewritten "html: the page is rewritten on every run"
+  queue c_html_generated "html: the page shows when it was generated"
+  queue c_html_external "html: the page names no external resource"
+  queue c_html_clean "html: no ticket file changes and the tree stays clean"
+  queue c_html_ignored "html: this repo's .gitignore ignores the page"
+  queue c_html_gitignore_back "html: a page directory without its .gitignore gets it back"
+  queue c_html_not_feature "html: the page's directory is not a feature"
+  queue c_html_unknown "html: an unknown feature writes no page"
   new_repo html-closed; mkdir -p .scratch/d; printf '# Spec\n\n**Status:** resolved\n' > .scratch/d/spec.md
-  if want "html: a resolved Spec's note is in the data"; then
-    bash "$BOARD" --html >/dev/null 2>&1
-    note="$(raw_page_data | perl -MJSON::PP -0777 -ne 'print JSON::PP->new->utf8->decode($_)->{features}[0]{note}')"
-    if [ "$note" = "spec resolved, no tickets" ]; then pass "html: a resolved Spec's note is in the data"
-    else fail "html: a resolved Spec's note is in the data" "note '$note'"; fi
-  fi
+  queue c_html_spec_note "html: a resolved Spec's note is in the data"
   new_repo html-chars; mkdir -p .scratch/a/issues
   printf '# 01: Back\\slash\ttab caf\xc3\xa9 \xe2\x80\x94 dash\n\n**Status:** claimed\n' > .scratch/a/issues/01-t.md
   printf '# 02: Ends </script> <b> & more\n\n**Status:** claimed\n' > .scratch/a/issues/02-t.md
@@ -342,13 +408,18 @@ t_html() {   # --html writes the data page
   local c2='{"feature":"a","number":"02","title":"Ends </script> <b> & more","status":"claimed","type":null,"open":true,"blockedBy":[],"frontier":false}'
   data "html: a backslash, a tab and non-ASCII round-trip" \
     "{\"all\":false,\"features\":[{\"name\":\"a\",\"note\":null}],\"counts\":{\"open\":2,\"closed\":0},\"tickets\":[$c1,$c2]}" --html
-  if want "html: the data holds no raw <, > or &"; then
-    local raw; raw="$(raw_page_data)"
-    if printf '%s' "$raw" | grep -q 'Ends' && ! printf '%s' "$raw" | grep -q '</script>\|[<>&]'; then pass "html: the data holds no raw <, > or &"
-    else fail "html: the data holds no raw <, > or &" "data:"$'\n'"$raw"; fi
-  fi
+  bash "$BOARD" --html >/dev/null   # the page the next case reads
+  queue c_html_escaped "html: the data holds no raw <, > or &"
 }
 
+c_align() {   # c_align <name> <locale>: per feature, the distinct character offsets of the first `[` on its ticket rows
+  local offsets
+  offsets="$(LC_ALL=$2 bash "$BOARD" | tr -d '\r' | perl -CS -ne '
+    if (/^(\S+)$/) { $f = $1; next }
+    if (/^  \d/) { $o{$f}{index($_, "[")} = 1 }
+    END { print join(" ", map { "$_:" . join(",", sort keys %{$o{$_}}) } sort keys %o), "\n" }')"
+  if [[ "$offsets" =~ ^a:[0-9]+\ b:[0-9]+$ ]]; then pass "$1"; else fail "$1" "offsets by feature: $offsets"$'\n'"$(LC_ALL=$2 bash "$BOARD")"; fi
+}
 t_align() {   # markers line up whatever bytes a title holds, under any locale
   new_repo align
   # a: an ASCII title is longest; b: a title with non-ASCII characters is longest.
@@ -357,47 +428,46 @@ t_align() {   # markers line up whatever bytes a title holds, under any locale
   ticket .scratch/a 03 ready-for-agent "" $'Caf\xc3\xa9 \xe2\x80\x94 dash'
   ticket .scratch/b 01 ready-for-agent "" "Short"
   ticket .scratch/b 02 ready-for-agent "" $'\xe2\x86\x92 \xe2\x86\x92 \xe2\x86\x92 arrows lead the longest title, caf\xc3\xa9'
-  local loc name offsets
-  for loc in C C.UTF-8; do
-    name="align: markers start in one column per feature (LC_ALL=$loc)"
-    want "$name" || continue
-    # Per feature, the distinct character offsets of the first `[` on its ticket rows.
-    offsets="$(LC_ALL=$loc bash "$BOARD" | tr -d '\r' | perl -CS -ne '
-      if (/^(\S+)$/) { $f = $1; next }
-      if (/^  \d/) { $o{$f}{index($_, "[")} = 1 }
-      END { print join(" ", map { "$_:" . join(",", sort keys %{$o{$_}}) } sort keys %o), "\n" }')"
-    if [[ "$offsets" =~ ^a:[0-9]+\ b:[0-9]+$ ]]; then pass "$name"; else fail "$name" "offsets by feature: $offsets"$'\n'"$(LC_ALL=$loc bash "$BOARD")"; fi
-  done
+  local loc
+  for loc in C C.UTF-8; do queue c_align "align: markers start in one column per feature (LC_ALL=$loc)" "$loc"; done
 }
 
-t_read-only() {
-  new_repo read-only
-  ticket .scratch/a 01 ready-for-agent; ticket .scratch/a 02 resolved; commit
-  want "read-only: no ticket file or git state changes" || return 0
+c_read_only() {
   local before after
   before="$(git rev-parse HEAD) $(git status --porcelain --ignored | tr '\n' ' ')"
   board >/dev/null
   after="$(git rev-parse HEAD) $(git status --porcelain --ignored | tr '\n' ' ')"
-  if [ "$before" = "$after" ] && [ -z "$(git status --porcelain --ignored)" ]; then pass "read-only: no ticket file or git state changes"
-  else fail "read-only: no ticket file or git state changes" "before '$before', after '$after'"; fi
+  if [ "$before" = "$after" ] && [ -z "$(git status --porcelain --ignored)" ]; then pass "$1"
+  else fail "$1" "before '$before', after '$after'"; fi
+}
+t_read-only() {
+  new_repo read-only
+  ticket .scratch/a 01 ready-for-agent; ticket .scratch/a 02 resolved; commit
+  queue c_read_only "read-only: no ticket file or git state changes"
 }
 
+c_readme() {
+  local sample got
+  sample="$(tr -d '\r' < "$ROOT/README.md" | sed -n '/^## The ticket board$/,/^## /p' | sed -n '/^```$/,/^```$/p' | sed '1d;$d')"
+  got="$(bash "$BOARD" login-hardening | tr -d '\r')"
+  if [ -n "$sample" ] && [ "$sample" = "$got" ]; then pass "$1"
+  else fail "$1" "README has:"$'\n'"$sample"$'\n'"board prints:"$'\n'"$got"; fi
+}
 t_readme() {   # the sample board in the README is what the board prints, padding included
   new_repo readme
   local d=.scratch/login-hardening
   ticket $d 01 resolved "" "Count failed sign-ins"; ticket $d 02 resolved "" "Store the lock"
   ticket $d 03 ready-for-agent "" "Lock after repeated failures"; ticket $d 04 ready-for-agent 03 "Unlock by email"
   ticket $d 05 needs-triage "" "Audit lockouts"
-  want "readme: the sample board matches the board's output" || return 0
-  local sample got
-  sample="$(tr -d '\r' < "$ROOT/README.md" | sed -n '/^## The ticket board$/,/^## /p' | sed -n '/^```$/,/^```$/p' | sed '1d;$d')"
-  got="$(bash "$BOARD" login-hardening | tr -d '\r')"
-  if [ -n "$sample" ] && [ "$sample" = "$got" ]; then pass "readme: the sample board matches the board's output"
-  else fail "readme: the sample board matches the board's output" "README has:"$'\n'"$sample"$'\n'"board prints:"$'\n'"$got"; fi
+  queue c_readme "readme: the sample board matches the board's output"
 }
 
 for s in empty open order blocked frontier notes fields summary all feature kinds align read-only readme html; do
   section "$s" && "t_$s"
 done
 if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi
+if [ "$JOBS" -gt 1 ]; then
+  wait
+  for ((k = 1; k <= ran; k++)); do report "$k"; done
+fi
 [ "$failed" = 0 ] && echo "all passed ($ran cases)" || { echo "FAILED"; exit 1; }
