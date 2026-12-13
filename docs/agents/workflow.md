@@ -6,18 +6,18 @@ Full suite: `bash tests/all.sh`, with `run_in_background`. It runs every `tests/
 
 Budgets, kept in `tests/all.sh`: 300 seconds for a full run, 120 seconds for a selective run (`--since`, not built yet). A run over its budget prints a `WARNING:` line after the summary and keeps its exit code; a wall-clock time is too noisy on a laptop to fail a run. `ALL_BUDGET_FULL` and `ALL_BUDGET_SELECTIVE` override them, for tests.
 
-Times on the Windows laptop, measured on 2026-12-13: a full run takes 280 s side by side and 381 s with `--serial` (491 s before suites ran side by side). Each suite's own time, from the `--serial` run, is in its line below.
+Times on the Windows laptop, measured on 2026-12-13: a full run takes 280–322 s side by side (two runs; the budget warning can fire) and 381 s with `--serial` (491 s before suites ran side by side). Each suite's own time, from the `--serial` run, is in its line below.
 
 - `tests/drift-check.test.sh`: the drift check hook, at one seam. Slow (128 s): run the bare command with `run_in_background` and wait for the completion notice (wrapping it in a subshell or redirecting its output hides the results until the end), or filter by case name (`bash tests/drift-check.test.sh smoke:`).
-- `tests/templates.test.sh`: the installed templates and the `/conform` skill's links to them. Fast.
-- `tests/hook-try.test.sh`: `hook-try.sh`, including a non-ASCII (em dash) trailer. Fast.
+- `tests/templates.test.sh`: the installed templates and the `/conform` skill's links to them. Fast (13 s).
+- `tests/hook-try.test.sh`: `hook-try.sh`, including a non-ASCII (em dash) trailer. Fast (14 s).
 - `tests/whats-next-facts.test.sh`: the repo facts `/whats-next` reads (`skills/whats-next/facts.sh`, with the ticket parsing it loads from `lib/tickets.sh`). About 110 s on Windows, where each process start is slow (it builds many scratch repos and runs `facts.sh` per case): run it on its own with `run_in_background`, like `drift-check.test.sh`. Filter by case-name prefix while working on one fact (`bash tests/whats-next-facts.test.sh frontier:`). `facts.sh` alone takes about 3 seconds on this repo. The decision table is a prompt, tried by hand like the other skills.
 - `tests/ticket-board.test.sh`: the board script (`skills/ticket-board/board.sh`) at its command line, including the data `--html` embeds in the page. About 35 s on Windows. Filter by section while working on one part (`bash tests/ticket-board.test.sh blocked`, or `html` for the page). Its `readme` section checks the sample board in the README's `## The ticket board` against a real run, padding included, so a change to that sample or to the board's format runs it.
 - `tests/ticket-perf.test.sh`: the process-count guard for `board.sh` and `facts.sh`. It runs them on 25 and 50 tickets with `PATH` set to a shim that logs each command start, and checks the count stays within a fixed bound, so a process start per ticket fails it. Subshells don't show up there; check for them in review. A command they start that the shim lacks fails the same-output check: add it to `CMDS`. About 15 s on Windows; it passes side by side with the other suites, since its counts, not its times, are checked.
-- `tests/req-check.test.sh`: the requirements check (`lib/req-check.sh`) at its command line: area-file paths in, findings, stderr and exit code out, plus its `--statements` and `--attributes` modes. Fast.
+- `tests/req-check.test.sh`: the requirements check (`lib/req-check.sh`) at its command line: area-file paths in, findings, stderr and exit code out, plus its `--statements` and `--attributes` modes. Fast (5 s).
 - `tests/trace-check.test.sh`: the trace check (`lib/trace-check.sh`) at its command line, run from the root of a throwaway repo per case: findings, stderr and exit code out. About 30 s on Windows.
 - `tests/runner.test.sh`: the test runner (`tests/all.sh`) at its command line. Each case copies the runner into a throwaway repo next to stub suites, which record that they ran and what else was running, so side by side and one at a time are checked by overlap, not by wall-clock time. About 26 s on Windows.
-- `tests/syntax-check.test.sh`: which scripts the pre-commit hook's syntax check covers (every `*.sh` git sees, tracked or untracked, not ignored). Fast.
+- `tests/syntax-check.test.sh`: which scripts the pre-commit hook's syntax check covers (every `*.sh` git sees, tracked or untracked, not ignored). Fast (8 s).
 - A pre-commit hook (`.claude/hooks/syntax-check.sh`) runs the shell syntax check, refuses a `for` loop over `$(ls …)` or `$(find …)` in `skills/` and `lib/` scripts, and runs the `smoke:` cases before every commit Claude makes.
 
 ## Trials

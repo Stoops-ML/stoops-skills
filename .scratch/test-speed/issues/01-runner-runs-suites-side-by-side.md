@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] With no arguments, the runner runs every suite side by side. Each suite's output goes to its own file, so suites never interleave
 - [x] `--serial` runs one suite at a time, as today
@@ -23,3 +23,12 @@
 - **Ticket performance suite.** It passed in both parallel full runs, so it runs side by side like the rest. It checks process counts, not times.
 - **Measured times (2026-12-13, this laptop).** A full run takes 280 s side by side and 381 s with `--serial`, against 491 s for the serial baseline. Side by side is short of the spec's "about as long as its slowest suite" (drift check, 128 s on its own). The suites compete for process starts, which are slow on Windows, so each one runs about twice as slowly beside the others (drift check 218 s, whats-next facts 279 s). The run is under the 300 s budget, but only by 20 s. The rewrite tickets (03–05) are where the remaining gain is. `drift-check.test.sh`: 197 passed, 0 failed.
 - **Budgets.** `ALL_BUDGET_FULL` and `ALL_BUDGET_SELECTIVE` override them. The selective budget is defined but unused until ticket 02 adds `--since`.
+- **Review fixes.** Fixes from the Standards and Spec review:
+  - The negative checks now prove their subject. The unknown-argument case also runs the runner normally and sees the stub run. The parallel case shows that a stub does see the others running, which `all_alone` depends on. The stub registers itself before counting the stubs that are running.
+  - The runner kills its suite jobs on exit.
+  - `LC_ALL=C` applies only to the glob, so suites keep the caller's locale.
+  - The runner suite unsets the budget overrides.
+  - The four fast suites have measured times in the workflow doc.
+  - spec.md's test list describes the overlap check.
+  - Left as is: the shared pass/FAIL format in `all.sh`'s progress and summary lines (two uses), and `git init` per case, which ticket 02's cases need.
+- **Full run after the review fixes.** All 10 suites passed in 322 s, over the 300 s budget, against 280 s in the run before. The warning fired and the exit code stayed 0, as designed. Side-by-side runs on this laptop sit at the budget line until tickets 03–05 speed up the slow suites.

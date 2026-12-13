@@ -22,9 +22,12 @@ for arg in "$@"; do
 done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-LC_ALL=C   # glob in byte order, so the summary order is fixed
-suites=("$ROOT"/tests/*.test.sh)
+tmp="$(mktemp -d)"
+trap 'jobs="$(jobs -p)"; [ -z "$jobs" ] || kill $jobs 2>/dev/null; rm -rf "$tmp"' EXIT
+# list_suites: sets suites to every tests/*.test.sh in byte order, so the
+# summary order is fixed, without passing LC_ALL=C on to the suites.
+list_suites() { local LC_ALL=C; suites=("$ROOT"/tests/*.test.sh); }
+list_suites
 budget="$BUDGET_FULL"
 
 # run_suite <path>: runs one suite with its output in $tmp/<name>.out, writes

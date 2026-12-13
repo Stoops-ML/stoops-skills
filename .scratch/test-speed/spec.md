@@ -87,7 +87,7 @@ The test runner runs suites side by side by default, and can run only the suites
     - the always-run suites;
     - a bad ref;
     - the stale-header error;
-    - parallel versus serial (a fixed summary order; total time near the slowest stub's in parallel and near the sum in serial);
+    - parallel versus serial (a fixed summary order; in parallel every stub runs while the others do, and in serial none does, checked by overlap rather than wall-clock time, which is too noisy beside the other suites);
     - the exit code on a failing stub, with its FAIL lines after the summary;
     - the over-budget warning (the budgets lowered for the test through an environment variable).
 - **Stale headers in the repo**: one new case in the syntax check suite. Every `# Covers:` pattern in the real suites matches at least one tracked file.

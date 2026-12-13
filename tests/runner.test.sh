@@ -11,6 +11,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUNNER="$ROOT/tests/all.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export GIT_CEILING_DIRECTORIES="$tmp"   # a case's repo never finds one above it
+unset ALL_BUDGET_FULL ALL_BUDGET_SELECTIVE   # the cases set the budgets they need
 failed=0
 
 # new_repo <name>: a repo with the runner in tests/ and no suites yet.
@@ -30,9 +31,8 @@ stub() {
   { printf '#!/usr/bin/env bash\nr=%q name=%q\n' "$r" "$name"
     cat <<'STUB'
 shopt -s nullglob
-touch "$r/ran/$name"
-others=("$r"/running/*); echo "${#others[@]}" > "$r/seen/$name"
-touch "$r/running/$name"
+touch "$r/ran/$name" "$r/running/$name"
+running=("$r"/running/*); echo "$((${#running[@]} - 1))" > "$r/seen/$name"
 if [ -f "$r/barrier" ]; then
   want="$(cat "$r/barrier")"
   for _ in $(seq 200); do started=("$r"/ran/*); [ "${#started[@]}" -ge "$want" ] && break; sleep 0.1; done
@@ -56,6 +56,10 @@ all_ran() { local s; for s in "$@"; do [ -f "ran/$s" ] || return 1; done; }
 all_met() { local s; for s in "$@"; do [ -f "met/$s" ] || return 1; done; }
 # all_alone <stub>...: each stub saw no other stub running when it started.
 all_alone() { local s; for s in "$@"; do [ "$(cat "seen/$s")" = 0 ] || return 1; done; }
+# any_saw_others <stub>...: some stub saw another running when it started.
+any_saw_others() { local s; for s in "$@"; do [ "$(cat "seen/$s")" -gt 0 ] && return 0; done; return 1; }
+# first_line <text>: is the first line of the output.
+first_line() { [ "$(printf '%s\n' "$out" | head -1)" = "$1" ]; }
 # summary: the summary lines, from "Summary:" up to the Total line.
 summary() { printf '%s\n' "$out" | sed -n '/^Summary:$/,/^Total /p' | sed '1d;$d'; }
 # order: the suite names in the summary, in the order printed.
@@ -74,11 +78,11 @@ run
 check "parallel: exit 0 when every suite passes" [ "$code" = 0 ]
 check "parallel: every suite ran" all_ran a b c
 check "parallel: the suites run side by side" all_met a b c
+check "parallel: a stub sees the others running (so the serial check can fail)" any_saw_others a b c
 check "parallel: the summary lists suites in alphabetical order" [ "$(order)" = "a.test.sh b.test.sh c.test.sh " ]
 check "parallel: each summary line has its result, time and last line" \
   bash -c '[[ "$1" =~ ^pass\ +a\.test\.sh\ +[0-9]+s\ +a\ passed$ ]]' _ "$(summary | head -1)"
-check "parallel: lists the suites it runs before any ends" \
-  bash -c '[ "$(printf "%s\n" "$1" | head -1)" = "Running 3 suites: a b c" ]' _ "$out"
+check "parallel: lists the suites it runs before any ends" first_line "Running 3 suites: a b c"
 check "parallel: a progress line per suite before the summary" \
   [ "$(printf '%s\n' "$out" | sed '/^Summary:$/q' | grep -c '^pass ')" = 3 ]
 
@@ -89,13 +93,14 @@ check "serial: exit 0 when every suite passes" [ "$code" = 0 ]
 check "serial: every suite ran" all_ran a b c
 check "serial: the suites run one at a time" all_alone a b c
 check "serial: the summary lists suites in alphabetical order" [ "$(order)" = "a.test.sh b.test.sh c.test.sh " ]
-check "serial: says it runs one at a time" \
-  bash -c '[ "$(printf "%s\n" "$1" | head -1)" = "Running 3 suites, one at a time: a b c" ]' _ "$out"
+check "serial: says it runs one at a time" first_line "Running 3 suites, one at a time: a b c"
 
-new_repo bad; stub a 0 0 "all passed"; stub a1 0 0 "fine"
+new_repo bad; stub a 0 0 "all passed"
 run --fast
 check "an unknown argument exits 2" [ "$code" = 2 ]
 check "an unknown argument runs no suite" [ ! -f ran/a ]
+run
+check "without the unknown argument, the same suite runs" all_ran a
 
 # --- A failing suite ---
 
