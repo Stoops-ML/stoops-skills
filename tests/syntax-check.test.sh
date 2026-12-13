@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Covers: always .claude/hooks/syntax-check.sh
 # Tests .claude/hooks/syntax-check.sh: which shell scripts its syntax check
 # covers. Each case builds a scratch repo, feeds the hook a commit command on
 # stdin with the repo as CLAUDE_PROJECT_DIR, and checks the exit code and the
@@ -40,6 +41,22 @@ new_repo splitout;  split tests/t.sh ls;             expect "for loop outside sk
 new_repo other;    bad lib/x.sh
 out="$(echo 'git status' | CLAUDE_PROJECT_DIR="$r" bash "$HOOK" 2>&1)"
 if [ $? = 0 ]; then echo "ok   - a command that isn't a commit passes"; else echo "FAIL - non-commit command was blocked: $out"; failed=1; fi
+
+# Every real suite's `# Covers:` header (read by tests/all.sh --since): each
+# suite has one, and each pattern matches a tracked file, asked of git itself.
+headers=0 stale=""
+for suite in "$ROOT"/tests/*.test.sh; do
+  covers="$(tr -d '\r' < "$suite" | sed -n '/^[^#]/q; s/^# Covers://p')"
+  if [ -z "$covers" ]; then stale+=" ${suite#"$ROOT"/}: no # Covers: header;"; continue; fi
+  headers=$((headers + 1))
+  read -ra pats <<< "$covers"
+  for p in "${pats[@]}"; do
+    [ "$p" = always ] && continue
+    [ -n "$(git -C "$ROOT" ls-files -- "$p")" ] || stale+=" ${suite#"$ROOT"/}: '$p' matches no tracked file;"
+  done
+done
+if [ "$headers" -gt 0 ] && [ -z "$stale" ]; then echo "ok   - every suite's # Covers: patterns match tracked files ($headers suites)"
+else echo "FAIL - # Covers: headers:${stale:- no suite found}"; failed=1; fi
 
 [ "$failed" = 0 ] && echo "all passed"
 exit "$failed"

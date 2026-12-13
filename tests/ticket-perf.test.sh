@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Covers: skills/ticket-board/board.sh skills/whats-next/facts.sh lib/tickets.sh lib/trace-check.sh
 # Process-count guard for the ticket board (skills/ticket-board/board.sh) and the
 # /whats-next facts (skills/whats-next/facts.sh). A process start costs about 80 ms
 # on Windows, so both read tickets with bash builtins (lib/tickets.sh) and start a

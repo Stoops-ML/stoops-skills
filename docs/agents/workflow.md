@@ -4,7 +4,13 @@
 
 Full suite: `bash tests/all.sh`, with `run_in_background`. It runs every `tests/*.test.sh` side by side, each into its own output file, prints a progress line as each suite ends, then a summary in alphabetical order with each suite's result, time and last line, the total time, and each failing suite's FAIL lines. It exits non-zero when any suite fails. `bash tests/all.sh --serial` runs one suite at a time: use it to measure a suite's own time, since side by side the suites slow each other down.
 
-Budgets, kept in `tests/all.sh`: 300 seconds for a full run, 120 seconds for a selective run (`--since`, not built yet). A run over its budget prints a `WARNING:` line after the summary and keeps its exit code; a wall-clock time is too noisy on a laptop to fail a run. `ALL_BUDGET_FULL` and `ALL_BUDGET_SELECTIVE` override them, for tests.
+While working a ticket, `bash tests/all.sh --since <base>` runs only the suites that cover the files changed since `<base>`: committed, uncommitted, and untracked files that aren't ignored. It combines with `--serial`, and prints the suites it selected and why the rest were skipped. A ref git can't resolve is an error, and no suite runs.
+
+- **Coverage header.** Each suite names what it covers in a `# Covers:` line in its leading comments: git pathspec globs relative to the repo root, space-separated (`*` also matches `/`; a directory covers everything under it). Include the scripts the tested script runs or sources, such as `lib/tickets.sh`. The word `always` among the patterns marks a suite that runs on every selective run: the fast `req-check` and `syntax-check`. A new suite needs a header; `tests/syntax-check.test.sh` checks that every suite has one and that each pattern matches a tracked file.
+- **Selection**, for each changed file: a file on the ignore list (`.scratch/`, `docs/`, `GLOSSARY.md`, `CODING_STANDARDS.md`, `CLAUDE.md`, `.claude-plugin/plugin.json`, kept in `tests/all.sh`) selects nothing; a change to the runner selects every suite; otherwise the file selects each suite whose header matches it, and a suite's own file selects that suite. A file no header matches selects every suite, and the runner names it: add it to the right header if a suite does cover it.
+- **Stale header.** Before a selective run, a pattern that matches no tracked file (a renamed or deleted script) stops the runner with an error naming the suite and the pattern. A full run doesn't read the headers.
+
+Budgets, kept in `tests/all.sh`: 300 seconds for a full run, 120 seconds for a selective run (`--since`); a `--since` run that skips no suite is a full run, held to the full budget. A run over its budget prints a `WARNING:` line after the summary and keeps its exit code; a wall-clock time is too noisy on a laptop to fail a run. `ALL_BUDGET_FULL` and `ALL_BUDGET_SELECTIVE` override them, for tests.
 
 Times on the Windows laptop, measured on 2026-12-13: a full run takes 280–322 s side by side (two runs; the budget warning can fire) and 381 s with `--serial` (491 s before suites ran side by side). Each suite's own time, from the `--serial` run, is in its line below.
 
@@ -16,8 +22,8 @@ Times on the Windows laptop, measured on 2026-12-13: a full run takes 280–322 
 - `tests/ticket-perf.test.sh`: the process-count guard for `board.sh` and `facts.sh`. It runs them on 25 and 50 tickets with `PATH` set to a shim that logs each command start, and checks the count stays within a fixed bound, so a process start per ticket fails it. Subshells don't show up there; check for them in review. A command they start that the shim lacks fails the same-output check: add it to `CMDS`. About 15 s on Windows; it passes side by side with the other suites, since its counts, not its times, are checked.
 - `tests/req-check.test.sh`: the requirements check (`lib/req-check.sh`) at its command line: area-file paths in, findings, stderr and exit code out, plus its `--statements` and `--attributes` modes. Fast (5 s).
 - `tests/trace-check.test.sh`: the trace check (`lib/trace-check.sh`) at its command line, run from the root of a throwaway repo per case: findings, stderr and exit code out. About 30 s on Windows.
-- `tests/runner.test.sh`: the test runner (`tests/all.sh`) at its command line. Each case copies the runner into a throwaway repo next to stub suites, which record that they ran and what else was running, so side by side and one at a time are checked by overlap, not by wall-clock time. About 26 s on Windows.
-- `tests/syntax-check.test.sh`: which scripts the pre-commit hook's syntax check covers (every `*.sh` git sees, tracked or untracked, not ignored). Fast (8 s).
+- `tests/runner.test.sh`: the test runner (`tests/all.sh`) at its command line. Each case copies the runner into a throwaway repo next to stub suites, which record that they ran and what else was running, so side by side and one at a time are checked by overlap, not by wall-clock time. Its `since:` and `stale header:` cases give each stub its own `# Covers:` header and change files in the repo before running `--since`. About 26 s on Windows.
+- `tests/syntax-check.test.sh`: which scripts the pre-commit hook's syntax check covers (every `*.sh` git sees, tracked or untracked, not ignored), and that every suite's `# Covers:` patterns match tracked files. Fast (8 s).
 - A pre-commit hook (`.claude/hooks/syntax-check.sh`) runs the shell syntax check, refuses a `for` loop over `$(ls …)` or `$(find …)` in `skills/` and `lib/` scripts, and runs the `smoke:` cases before every commit Claude makes.
 
 ## Trials
@@ -71,7 +77,7 @@ Name a skill in an acceptance criterion by its name ("the `conform` skill has…
 `/implement` asks for a review before the commit, but `/code-review` needs a fixed point and an uncommitted diff against `HEAD` is empty. So:
 
 1. Note the base before starting: `git rev-parse HEAD`.
-2. Implement and run the tests.
+2. Implement, running `bash tests/all.sh --since <base>` (with `run_in_background`) after each change, and the full run, `bash tests/all.sh`, once before step 3.
 3. Tick the ticket's criteria and add its trial notes (saying so when a trial was followed by hand, and giving the `drift-check.test.sh` pass count when it was run), then commit the work.
 4. Review with the base as the fixed point: `/mattpocock-skills:code-review <base>` (not the plain `/code-review`; see step 4 of the conventions trial). Run its Standards and Spec sub-agents in parallel; sub-agents are authorised for this step in this repo.
 5. Fix what the review finds in a follow-up commit.

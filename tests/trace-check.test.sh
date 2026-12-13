@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Covers: lib/trace-check.sh lib/test-patterns.gitignore
 # Tests lib/trace-check.sh at its command line: each case builds a throwaway
 # git repo, runs the check from its root, and compares stdout and the exit code
 # (and stderr for errors).

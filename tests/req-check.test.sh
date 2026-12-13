@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Covers: always
 # Tests lib/req-check.sh at its command line: area-file paths in; findings on
 # stdout, errors on stderr, and the exit code out. Each case writes its own
 # area files into a scratch directory.

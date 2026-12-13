@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Covers: templates/ skills/*/SKILL.md skills/conform/ skills/whats-next/facts.sh lib/req-check.sh lib/trace-check.sh tests/fixtures/ references/ README.md
 # Checks the installed-convention templates and the /conform skill's links to them.
 # These are the files conform copies into a user's repo, so a slip here ships to
 # every install. Runs under bash with grep and coreutils only.

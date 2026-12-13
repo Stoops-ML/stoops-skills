@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Covers: skills/whats-next/ lib/tickets.sh lib/trace-check.sh lib/test-patterns.gitignore
 # Tests skills/whats-next/facts.sh: builds small scratch repos, one per repo
 # fact, and checks the key=value lines it prints. The decision table itself is a
 # prompt, tried by hand (see docs/agents/workflow.md).

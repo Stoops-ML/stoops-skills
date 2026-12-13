@@ -6,19 +6,28 @@
 
 **Status:** ready-for-agent
 
-- [ ] `--since <ref>` compares `<ref>` with the working tree, plus untracked files that aren't ignored. It combines with `--serial`
-- [ ] A ref git can't resolve is an error with a non-zero exit, and no suite runs
-- [ ] Every real suite has a `# Covers:` header of git pathspec globs relative to the repo root. The fast suites (requirements check and syntax check) declare that they always run
-- [ ] Selection, applied to each changed file:
-  - [ ] a file on the ignore list (`.scratch/`, `docs/`, `GLOSSARY.md`, `CODING_STANDARDS.md`, `CLAUDE.md` and `.claude-plugin/plugin.json`, kept in the runner) selects nothing
-  - [ ] otherwise, the file selects every suite whose header matches it, and a suite's own file always selects that suite
-  - [ ] a change to the runner selects every suite
-  - [ ] a file that no header matches selects every suite
-- [ ] The always-run suites run on every selective run, so a selective run is never empty
-- [ ] On a selective run, any coverage pattern that matches no tracked file makes the runner exit with an error naming the suite and the pattern, before it runs anything. A full run doesn't check headers
-- [ ] The runner prints the suites it selected and why the rest were skipped. When an unmapped file forced a full run, it names that file
-- [ ] A selective run is checked against the 120 s budget
-- [ ] New runner-suite cases, using stub suites with headers set per case: selection by header, by a suite's own file and by a runner change; the ignore list; the full run for an unmapped file; uncommitted and untracked files; the always-run suites; a bad ref; the stale-header error
-- [ ] A new syntax-check case checks that every `# Covers:` pattern in the real suites matches at least one tracked file
-- [ ] The workflow doc's Tests section covers `--since`, the coverage header and the ignore list. Its `/implement` steps use `--since <base>` while working a ticket and the full run once before the review
-- [ ] `bash tests/all.sh` passes
+- [x] `--since <ref>` compares `<ref>` with the working tree, plus untracked files that aren't ignored. It combines with `--serial`
+- [x] A ref git can't resolve is an error with a non-zero exit, and no suite runs
+- [x] Every real suite has a `# Covers:` header of git pathspec globs relative to the repo root. The fast suites (requirements check and syntax check) declare that they always run
+- [x] Selection, applied to each changed file:
+  - [x] a file on the ignore list (`.scratch/`, `docs/`, `GLOSSARY.md`, `CODING_STANDARDS.md`, `CLAUDE.md` and `.claude-plugin/plugin.json`, kept in the runner) selects nothing
+  - [x] otherwise, the file selects every suite whose header matches it, and a suite's own file always selects that suite
+  - [x] a change to the runner selects every suite
+  - [x] a file that no header matches selects every suite
+- [x] The always-run suites run on every selective run, so a selective run is never empty
+- [x] On a selective run, any coverage pattern that matches no tracked file makes the runner exit with an error naming the suite and the pattern, before it runs anything. A full run doesn't check headers
+- [x] The runner prints the suites it selected and why the rest were skipped. When an unmapped file forced a full run, it names that file
+- [x] A selective run is checked against the 120 s budget
+- [x] New runner-suite cases, using stub suites with headers set per case: selection by header, by a suite's own file and by a runner change; the ignore list; the full run for an unmapped file; uncommitted and untracked files; the always-run suites; a bad ref; the stale-header error
+- [x] A new syntax-check case checks that every `# Covers:` pattern in the real suites matches at least one tracked file
+- [x] The workflow doc's Tests section covers `--since`, the coverage header and the ignore list. Its `/implement` steps use `--since <base>` while working a ticket and the full run once before the review
+- [x] `bash tests/all.sh` passes
+
+## Notes
+
+- **Pattern matching.** The runner matches `# Covers:` patterns in bash with git's default pathspec rule (exact path, a directory prefix, or a glob where `*` also matches `/`), against one `git ls-files` and one `git diff` listing, so the check costs a fixed handful of process starts. The syntax-check case asks git itself (`git ls-files -- <pattern>`) per pattern, which cross-checks the runner's rule on the real headers. Patterns are space-separated, so a pattern can't hold a space.
+- **Headers.** Each suite's header includes the scripts its script runs or sources (for example `lib/tickets.sh` and `lib/trace-check.sh` for the facts suite, `lib/req-check.sh` for the drift check). `syntax-check` is `always` and also names `.claude/hooks/syntax-check.sh`, so a change to the hook doesn't force a full run. Files no suite covers (the trial scripts in `tests/`, `.gitignore`, `.claude/settings.json`, `.claude-plugin/marketplace.json`) force a full run, by design.
+- **Budget for a full run through `--since`.** A `--since` run that skips no suite (the runner changed, or an unmapped file) is held to the 300 s full budget, not the 120 s selective one. The first real run here selected every suite because the runner changed, and warned against 120 s, which told nothing. A runner case checks both budgets.
+- **Deletions and renames.** `git diff --no-renames` lists both sides of a rename, and a deleted file still selects its suite (a runner case checks the delete).
+- **Mutations.** Dropping `.scratch/` from the ignore list, and dropping the unmapped-file fallback, each failed the matching runner cases. Disabling the runner-change rule still runs every suite (the runner is then an unmapped file); the "says the runner changed" check caught it. A stale pattern in a real header failed the new syntax-check case.
+- **Full run.** `bash tests/all.sh --since HEAD` before the commit selected all 10 suites (the runner changed) and all passed, in 318 s side by side. `drift-check.test.sh`: 197 passed, 0 failed. The runner suite takes 60 s on its own now (26 s before), and 273 s beside the others, as its new cases build a git repo and run git per case. The budget and the "already-covered" message changes after that run touched only `tests/all.sh` and `tests/runner.test.sh`, and the runner suite passes on them.
