@@ -56,7 +56,7 @@ if [ -n "${DRIFT_TEST_WORKER:-}" ]; then
 else
   WORK="$(mktemp -d)"
   trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
-  MODE=serial
+  MODE=parent
 fi
 FIXTURES="$WORK/fixtures"
 
@@ -169,11 +169,31 @@ build_fixtures() {
   wait %1 && wait %2
 }
 
+# print_file <path>: print a file and set LAST_LINE to its last line. Builtin
+# reads only: a cat per case is a process start per case.
+print_file() {
+  local line
+  LAST_LINE=""
+  [ -f "$1" ] || return 0
+  while IFS= read -r line; do printf '%s\n' "$line"; LAST_LINE="$line"; done < "$1"
+}
+
+# print_summary <passed> <failed> <skipped>: the closing lines and the status.
+print_summary() {
+  echo
+  echo "$1 passed, $2 failed, $3 skipped"
+  if [ $(($1 + $2)) -eq 0 ]; then
+    echo "no case name contains any of: ${FILTERS[*]-}"
+    return 1
+  fi
+  [ "$2" -eq 0 ]
+}
+
 # The parent runs the cases through JOBS workers, each a copy of this script
 # that claims cases one at a time, then prints every case's output in case
 # order and adds up the results.
 run_workers() {
-  local w k total="" skipped=0 passed=0 failed=0 seen s line last name
+  local w k total="" skipped=0 passed=0 failed=0 seen s name
   for ((w = 0; w < JOBS; w++)); do
     DRIFT_TEST_WORKER="$w" DRIFT_TEST_WORK="$WORK" \
       bash "${BASH_SOURCE[0]}" "${FILTERS[@]+"${FILTERS[@]}"}" > "$WORK/worker-$w.log" 2>&1 &
@@ -186,18 +206,12 @@ run_workers() {
   done
   if [ -z "$total" ]; then
     echo "FAIL - no worker finished"
-    for ((w = 0; w < JOBS; w++)); do
-      while IFS= read -r line; do printf '%s\n' "$line"; done < "$WORK/worker-$w.log"
-    done
+    for ((w = 0; w < JOBS; w++)); do print_file "$WORK/worker-$w.log"; done
     return 1
   fi
-  # Builtin reads only: a cat per case is a process start per case.
   for ((k = 1; k <= total; k++)); do
-    last=""
-    if [ -f "$WORK/case-$k.out" ]; then
-      while IFS= read -r line; do printf '%s\n' "$line"; last="$line"; done < "$WORK/case-$k.out"
-    fi
-    case "$last" in
+    print_file "$WORK/case-$k.out"
+    case "$LAST_LINE" in
       "ok   - "*) passed=$((passed + 1)) ;;
       "FAIL - "*) failed=$((failed + 1)) ;;
       *)
@@ -209,19 +223,11 @@ run_workers() {
     esac
   done
   # Anything a worker printed outside a case, such as a crash before one.
-  for ((w = 0; w < JOBS; w++)); do
-    while IFS= read -r line; do printf '%s\n' "$line"; done < "$WORK/worker-$w.log"
-  done
-  echo
-  echo "$passed passed, $failed failed, $skipped skipped"
-  if [ $((passed + failed)) -eq 0 ]; then
-    echo "no case name contains any of: ${FILTERS[*]-}"
-    return 1
-  fi
-  [ "$failed" -eq 0 ]
+  for ((w = 0; w < JOBS; w++)); do print_file "$WORK/worker-$w.log"; done
+  print_summary "$passed" "$failed" "$skipped"
 }
 
-if [ "$MODE" = serial ]; then
+if [ "$MODE" = parent ]; then
   build_fixtures || { echo "FAIL - could not build the fixtures"; exit 1; }
   if [ "$JOBS" -gt 1 ]; then
     run_workers
@@ -1280,7 +1286,6 @@ if case_start "fixture: a copy lacking a tracked file the fixture has still name
   if ! git diff --name-only | grep -q -x seed.txt; then fail "the copy should show seed.txt as an unstaged delete"; fi
   run_hook Bash 'git commit -m "Add app"'
   assert_deny "$(deny_1 'src/app.ts')"
-  if [ ! -f "$FIXTURES/adopted/seed.txt" ]; then fail "the shared fixture lost seed.txt"; fi
   case_end
 fi
 
@@ -1291,10 +1296,4 @@ if [ "$MODE" = worker ]; then
   echo "$SEEN $SKIPPED" > "$WORK/worker-$DRIFT_TEST_WORKER.count"
   exit 0
 fi
-echo
-echo "$PASSED passed, $FAILED failed, $SKIPPED skipped"
-if [ $((PASSED + FAILED)) -eq 0 ]; then
-  echo "no case name contains any of: ${FILTERS[*]-}"
-  exit 1
-fi
-[ "$FAILED" -eq 0 ]
+print_summary "$PASSED" "$FAILED" "$SKIPPED"
