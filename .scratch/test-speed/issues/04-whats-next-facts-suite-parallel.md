@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (Selective run with `--since <ref>`)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Its time before the rewrite is measured on the dev laptop with `bash tests/whats-next-facts.test.sh` and recorded in the notes
 - [x] Cases that start from the same repo state share one fixture built per run and copied per case. Each case still works in its own directory, so no case sees another's changes
@@ -29,3 +29,9 @@
 - **New case.** `setup: tracker doc deleted from a setup copy`. It deletes the tracked `docs/agents/issue-tracker.md` from a `setup` copy without committing the delete, and expects `setup=no (missing: issue tracker doc)`. The old suite only covered a doc that was never there. The case runs just before `setup: CRLF and trailing space`, whose fresh `setup` copy still needs the doc. So a copy that shared files with the fixture would fail that case.
 - `facts.sh` and `lib/tickets.sh` are unchanged. The `# Covers:` header is unchanged and still accurate, since the suite runs the same scripts.
 - **Full run.** `bash tests/all.sh`: all 10 suites passed in 248 s. `whats-next-facts.test.sh`: 62 cases in 104 s side by side, since the suites compete for process starts. `drift-check.test.sh`: 198 passed, 0 failed.
+- **Review fixes.** These come from the Standards and Spec review. Neither axis found a hard violation or a missing requirement.
+  - `ARGS`/`arg` is now `WANTS`/`want`: the value regex for `expect`, the present key for `absent`. `seen` is now `present`.
+  - `queue` runs `facts.sh` from one line. `SERIAL=1` waits for it straight away.
+  - `report` reads the output once with `mapfile` and branches on the case kind once, not once per line.
+  - Left as is: the parallel arrays (the bash idiom for a record per case); `-j` with no value aborting under `set -u`, as in `drift-check.test.sh`; stderr from the build steps printing before the deferred results; and the new case taking the same `facts.sh` path as `setup: tracker doc missing`. Its value is the isolation check on the copies, which is what the ticket's example asks for.
+- **After the review fixes.** `bash tests/all.sh --since b650f53` passed in 30 s: whats-next facts (62 cases), req-check and syntax-check.

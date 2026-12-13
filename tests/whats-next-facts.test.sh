@@ -32,7 +32,7 @@ while [ $# -gt 0 ]; do
 done
 if [ -n "${SERIAL:-}" ] && [ "$SERIAL" != 0 ]; then JOBS=1; fi
 failed=0 ran=0 running=0
-NAMES=() KINDS=() KEYS=() ARGS=()
+NAMES=() KINDS=() KEYS=() WANTS=()
 
 # build_fixture <name> [--setup]: a repo with one commit, in FIXTURES/<name>.
 build_fixture() {
@@ -68,45 +68,39 @@ selected() {   # selected <name>: the case matches a filter (or there are none)
 expect() { queue expect "$@"; }   # expect <name> <key> <value-regex>
 absent() { queue absent "$@"; }   # absent <name> <key> <present-key>: facts.sh printed <present-key> (so it ran) and no <key> line
 
-# queue <kind> <name> <key> <arg>: copy $r to the case's own directory and run
-# facts.sh there, in the background unless JOBS is 1.
+# queue <kind> <name> <key> <want>: copy $r to the case's own directory and run
+# facts.sh there, in the background unless JOBS is 1. <want> is the value regex
+# (expect) or the present key (absent).
 queue() {
   selected "$2" || return 0
   ran=$((ran + 1))
   local k="$ran" dir="$tmp/case-$ran"
-  KINDS[k]="$1" NAMES[k]="$2" KEYS[k]="$3" ARGS[k]="$4"
+  KINDS[k]="$1" NAMES[k]="$2" KEYS[k]="$3" WANTS[k]="$4"
   cp -r "$r" "$dir"
-  if [ "$JOBS" -le 1 ]; then
-    bash "$FACTS" "$dir" > "$dir.out" 2> "$dir.err"
-    report "$k"
-    return
-  fi
-  if [ "$running" -ge "$JOBS" ]; then wait -n; running=$((running - 1)); fi
+  if [ "$JOBS" -gt 1 ] && [ "$running" -ge "$JOBS" ]; then wait -n; running=$((running - 1)); fi
   bash "$FACTS" "$dir" > "$dir.out" 2> "$dir.err" &
-  running=$((running + 1))
+  if [ "$JOBS" -gt 1 ]; then running=$((running + 1)); else wait $!; report "$k"; fi
 }
 
 # report <k>: print case k's stderr, then its result line. Builtin reads only:
 # a grep per case is a process start per case.
 report() {
-  local k="$1" line got="" seen=no key="${KEYS[$1]}" arg="${ARGS[$1]}" name="${NAMES[$1]}"
+  local k="$1" line got="" present=no key="${KEYS[$1]}" want="${WANTS[$1]}" name="${NAMES[$1]}" out=()
   if [ -f "$tmp/case-$k.err" ]; then
     while IFS= read -r line; do printf '%s\n' "$line"; done < "$tmp/case-$k.err"
   fi
-  if [ -f "$tmp/case-$k.out" ]; then
-    while IFS= read -r line; do
-      if [ "${KINDS[k]}" = expect ]; then
-        [[ -z "$got" && "$line" == "$key="* ]] && got="$line"
-      else
-        [[ "$line" == "$key="* ]] && got="${got:+$got$'\n'}$line"
-        [[ "$line" == "$arg="* ]] && seen=yes
-      fi
-    done < "$tmp/case-$k.out"
-  fi
+  if [ -f "$tmp/case-$k.out" ]; then mapfile -t out < "$tmp/case-$k.out"; fi
   if [ "${KINDS[k]}" = expect ]; then
-    local re="^$key=$arg\$"
-    if [[ "$got" =~ $re ]]; then echo "ok   - $name"; else echo "FAIL - $name: got '$got', want $key=$arg"; failed=1; fi
-  elif [ "$seen" = no ]; then echo "FAIL - $name: facts.sh printed no $arg line"; failed=1
+    for line in "${out[@]+"${out[@]}"}"; do [[ "$line" == "$key="* ]] && { got="$line"; break; }; done
+    local re="^$key=$want\$"
+    if [[ "$got" =~ $re ]]; then echo "ok   - $name"; else echo "FAIL - $name: got '$got', want $key=$want"; failed=1; fi
+    return
+  fi
+  for line in "${out[@]+"${out[@]}"}"; do
+    [[ "$line" == "$key="* ]] && got="${got:+$got$'\n'}$line"
+    [[ "$line" == "$want="* ]] && present=yes
+  done
+  if [ "$present" = no ]; then echo "FAIL - $name: facts.sh printed no $want line"; failed=1
   elif [ -n "$got" ]; then echo "FAIL - $name: got '$got', want no $key line"; failed=1
   else echo "ok   - $name"; fi
 }
