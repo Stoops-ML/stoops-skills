@@ -2,20 +2,32 @@
 # Covers: hooks/ lib/req-check.sh lib/trace-check.sh lib/test-patterns.gitignore
 # Tests for the drift check hook (hooks/drift-check.sh).
 #
-# Each case builds a throwaway git repo, pipes the PreToolUse JSON Claude Code
-# sends for a tool_input.command into the hook with that repo as the working
-# directory, and asserts allow or deny plus the deny message.
+# Each case works in its own throwaway git repo, pipes the PreToolUse JSON
+# Claude Code sends for a tool_input.command into the hook with that repo as
+# the working directory, and asserts allow or deny plus the deny message.
 #
 # Runs under Git Bash (or any bash) with only bash, perl, git and coreutils.
-# Cases run in parallel shards (-j N, default: the number of cores). Pass text
-# to run only the cases whose names contain any of it:
+# Pass text to run only the cases whose names contain any of it:
 #   bash tests/drift-check.test.sh
 #   bash tests/drift-check.test.sh drift-ignore
 #   bash tests/drift-check.test.sh amend: message: -j 4
+#   SERIAL=1 bash tests/drift-check.test.sh amend:
 # The cases tagged "smoke:" are one per outcome; the pre-commit hook runs them.
 #
-# Each case is `if case_start "<name>"; then … case_end; fi`, so a case the
-# filter skips costs nothing.
+# Each case is `if case_start "<name>" [fixture]; then … case_end; fi`, so a
+# case the filter skips costs nothing. The fixture is the repo state the case
+# starts from, built once per run and copied into the case's own directory:
+#   seed      one commit (the default)
+#   adopted   seed plus docs/requirements/README.md (adopt)
+#   restored  adopted plus an auth area with req-aut-004 active and
+#             req-aut-002 retired (restored_repo)
+#   traced    adopted plus a traced requirement and its test (trace_repo)
+#
+# Cases run in parallel: -j N workers (default: the number of CPUs), each
+# taking the next case no worker has claimed, so at most N cases run at once.
+# Each case's output is buffered and printed in case order once all are done.
+# SERIAL=1 (or -j 1) runs the cases one at a time in this process, printing as
+# they go: use it to debug a case that hangs or interferes.
 #
 # On Windows the throwaway repos sit on a case-insensitive filesystem: a path
 # that differs only in case from an existing directory (Docs/ beside docs/)
@@ -31,41 +43,22 @@ while [ $# -gt 0 ]; do
     *) FILTERS+=("$1"); shift ;;
   esac
 done
+if [ -n "${SERIAL:-}" ] && [ "$SERIAL" != 0 ]; then JOBS=1; fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOK="$ROOT/hooks/drift-check.sh"
 HOOKS_JSON="$ROOT/hooks/hooks.json"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
 
-# The parent starts one copy of this script per shard, each running every
-# JOBS-th case, then prints their output and adds up their counts.
-if [ -z "${DRIFT_TEST_SHARD:-}" ] && [ "$JOBS" -gt 1 ]; then
-  for ((shard = 0; shard < JOBS; shard++)); do
-    DRIFT_TEST_SHARD="$shard/$JOBS" bash "${BASH_SOURCE[0]}" "${FILTERS[@]+"${FILTERS[@]}"}" \
-      > "$WORK/shard-$shard.out" 2>&1 &
-  done
-  wait
-  passed=0 failed=0 skipped=0
-  for ((shard = 0; shard < JOBS; shard++)); do
-    grep -v -E '^[0-9]+ passed, [0-9]+ failed, [0-9]+ skipped$' "$WORK/shard-$shard.out"
-    if read -r p f s < <(sed -n -E 's/^([0-9]+) passed, ([0-9]+) failed, ([0-9]+) skipped$/\1 \2 \3/p' "$WORK/shard-$shard.out"); then
-      passed=$((passed + p)) failed=$((failed + f)) skipped=$s
-    else
-      echo "FAIL - shard $shard did not finish"
-      failed=$((failed + 1))
-    fi
-  done
-  echo
-  echo "$passed passed, $failed failed, $skipped skipped"
-  if [ $((passed + failed)) -eq 0 ]; then
-    echo "no case name contains any of: ${FILTERS[*]-}"
-    exit 1
-  fi
-  [ "$failed" -eq 0 ]
-  exit
+# A worker shares its parent's WORK; the parent owns it and removes it.
+if [ -n "${DRIFT_TEST_WORKER:-}" ]; then
+  WORK="$DRIFT_TEST_WORK"
+  MODE=worker
+else
+  WORK="$(mktemp -d)"
+  trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
+  MODE=serial
 fi
-SHARD="${DRIFT_TEST_SHARD:-0/1}"
+FIXTURES="$WORK/fixtures"
 
 PASSED=0
 FAILED=0
@@ -76,39 +69,33 @@ CASE_FAILED=0
 
 # --- harness -----------------------------------------------------------------
 
-# One repo with one commit, copied for every case.
-SEED="$WORK/seed"
-mkdir -p "$SEED"
-(
-  cd "$SEED" || exit 1
-  git init -q
-  git config user.email test@example.com
-  git config user.name Test
-  git config commit.gpgsign false
-  git config core.autocrlf false
-  echo seed > seed.txt
-  git add seed.txt
-  git commit -q -m seed
-) || exit 1
-
-# Start a case: a copy of the seed repo, as the current directory. Returns 1,
-# doing nothing, when the name contains none of FILTERS or the case belongs to
-# another shard.
+# Start a case: a copy of fixture $2 (default: seed), as the current
+# directory. Returns 1, doing nothing, when the name contains none of FILTERS
+# or, in a worker, when another worker has already claimed the case.
 case_start() {
-  local filter matches=0
+  local name="$1" fixture="${2:-seed}" filter matches=0
   for filter in "${FILTERS[@]+"${FILTERS[@]}"}"; do
-    if [[ "$1" == *"$filter"* ]]; then matches=1; fi
+    if [[ "$name" == *"$filter"* ]]; then matches=1; fi
   done
   if [ "${#FILTERS[@]}" -gt 0 ] && [ "$matches" -eq 0 ]; then
     SKIPPED=$((SKIPPED + 1))
     return 1
   fi
   SEEN=$((SEEN + 1))
-  if [ $((SEEN % ${SHARD#*/})) -ne "${SHARD%/*}" ]; then return 1; fi
-  CURRENT="$1"
+  if [ "$MODE" = worker ]; then
+    # noclobber makes the redirection an exclusive create: one worker wins.
+    set -C
+    if ! { printf '%s\n' "$name" > "$WORK/case-$SEEN.claim"; } 2>/dev/null; then
+      set +C
+      return 1
+    fi
+    set +C
+    exec 3>&1 4>&2 > "$WORK/case-$SEEN.out" 2>&1
+  fi
+  CURRENT="$name"
   CASE_FAILED=0
-  REPO="$WORK/repo-$((PASSED + FAILED))"
-  cp -r "$SEED" "$REPO"
+  REPO="$WORK/repo-$SEEN"
+  cp -r "$FIXTURES/$fixture" "$REPO"
   cd "$REPO" || exit 1
 }
 
@@ -121,6 +108,7 @@ case_end() {
     FAILED=$((FAILED + 1))
     echo "FAIL - $CURRENT"
   fi
+  if [ "$MODE" = worker ]; then exec 1>&3 2>&4 3>&- 4>&-; fi
 }
 
 fail() {
@@ -135,6 +123,111 @@ adopt() {
   git add docs/requirements/README.md
   git commit -q -m 'Adopt requirements'
 }
+
+# restored: a fix that brings code back in line with an unchanged requirement.
+# Commit an auth area with req-aut-004 active and req-aut-002 retired.
+restored_repo() {
+  printf '# Auth\n\n## Requirements\n\n### req-aut-004: Lock after failures\n\n### ~~req-aut-002~~: Old (retired)\n' > docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  git commit -q -m 'Add auth area'
+}
+
+# Commit a repo whose traces all resolve: an Areas table with aut (auth.md),
+# req-aut-001 implemented and tested by tests/auth.test.sh, req-aut-002
+# retired.
+trace_repo() {
+  mkdir -p docs/requirements tests
+  printf '# Requirements\n\n## Areas\n\n| Code | Area | File | Scope |\n|---|---|---|---|\n| aut | Authentication | auth.md | Sign-in. |\n' > docs/requirements/README.md
+  printf '# Area\n\nScope.\n\n## Requirements\n\n### req-aut-001: Lock\n\nThe system shall lock the account.\n\n- Status: implemented\n- Rationale: Users asked.\n- Verification: test: tests/auth.test.sh "req-aut-001 locks after 5 failures"\n\n### ~~req-aut-002~~: Old (retired)\n\nThe system shall not.\n\n- Status: retired\n- Rationale: Replaced.\n' > docs/requirements/auth.md
+  printf 'test "req-aut-001 locks after 5 failures"\n' > tests/auth.test.sh
+  git add docs/requirements tests
+  git commit -q -m 'Add traced requirement'
+}
+
+# Build every fixture once: seed, then each one from the one it extends.
+build_fixtures() {
+  mkdir -p "$FIXTURES/seed"
+  (
+    cd "$FIXTURES/seed" || exit 1
+    git init -q
+    git config user.email test@example.com
+    git config user.name Test
+    git config commit.gpgsign false
+    git config core.autocrlf false
+    # Fewer files to copy per case; no case runs a sample hook.
+    rm -f .git/hooks/*.sample
+    echo seed > seed.txt
+    git add seed.txt
+    git commit -q -m seed
+  ) || return 1
+  cp -r "$FIXTURES/seed" "$FIXTURES/adopted"
+  (cd "$FIXTURES/adopted" && adopt) || return 1
+  cp -r "$FIXTURES/adopted" "$FIXTURES/restored"
+  cp -r "$FIXTURES/adopted" "$FIXTURES/traced"
+  (cd "$FIXTURES/restored" && restored_repo) &
+  (cd "$FIXTURES/traced" && trace_repo) &
+  wait %1 && wait %2
+}
+
+# The parent runs the cases through JOBS workers, each a copy of this script
+# that claims cases one at a time, then prints every case's output in case
+# order and adds up the results.
+run_workers() {
+  local w k total="" skipped=0 passed=0 failed=0 seen s line last name
+  for ((w = 0; w < JOBS; w++)); do
+    DRIFT_TEST_WORKER="$w" DRIFT_TEST_WORK="$WORK" \
+      bash "${BASH_SOURCE[0]}" "${FILTERS[@]+"${FILTERS[@]}"}" > "$WORK/worker-$w.log" 2>&1 &
+  done
+  wait
+  for ((w = 0; w < JOBS; w++)); do
+    if [ -f "$WORK/worker-$w.count" ] && read -r seen s < "$WORK/worker-$w.count"; then
+      total="$seen" skipped="$s"
+    fi
+  done
+  if [ -z "$total" ]; then
+    echo "FAIL - no worker finished"
+    for ((w = 0; w < JOBS; w++)); do
+      while IFS= read -r line; do printf '%s\n' "$line"; done < "$WORK/worker-$w.log"
+    done
+    return 1
+  fi
+  # Builtin reads only: a cat per case is a process start per case.
+  for ((k = 1; k <= total; k++)); do
+    last=""
+    if [ -f "$WORK/case-$k.out" ]; then
+      while IFS= read -r line; do printf '%s\n' "$line"; last="$line"; done < "$WORK/case-$k.out"
+    fi
+    case "$last" in
+      "ok   - "*) passed=$((passed + 1)) ;;
+      "FAIL - "*) failed=$((failed + 1)) ;;
+      *)
+        name="case $k"
+        if [ -f "$WORK/case-$k.claim" ]; then read -r name < "$WORK/case-$k.claim"; fi
+        echo "FAIL - $name (did not finish)"
+        failed=$((failed + 1))
+        ;;
+    esac
+  done
+  # Anything a worker printed outside a case, such as a crash before one.
+  for ((w = 0; w < JOBS; w++)); do
+    while IFS= read -r line; do printf '%s\n' "$line"; done < "$WORK/worker-$w.log"
+  done
+  echo
+  echo "$passed passed, $failed failed, $skipped skipped"
+  if [ $((passed + failed)) -eq 0 ]; then
+    echo "no case name contains any of: ${FILTERS[*]-}"
+    return 1
+  fi
+  [ "$failed" -eq 0 ]
+}
+
+if [ "$MODE" = serial ]; then
+  build_fixtures || { echo "FAIL - could not build the fixtures"; exit 1; }
+  if [ "$JOBS" -gt 1 ]; then
+    run_workers
+    exit
+  fi
+fi
 
 # Write a file and stage it.
 stage() {
@@ -226,32 +319,28 @@ for TOOL in Bash PowerShell; do
     case_end
   fi
 
-  if case_start "smoke: $TOOL: a source file without an area file is denied with message 1"; then
-    adopt
+  if case_start "smoke: $TOOL: a source file without an area file is denied with message 1" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Add app"'
     assert_deny "$(deny_1 'src/app.ts')"
     case_end
   fi
 
-  if case_start "$TOOL: the same commit passes when it also stages an area file"; then
-    adopt
+  if case_start "$TOOL: the same commit passes when it also stages an area file" adopted; then
     stage src/app.ts docs/requirements/auth.md
     run_hook "$TOOL" 'git commit -m "Add app"'
     assert_allow
     case_end
   fi
 
-  if case_start "smoke: $TOOL: the same commit passes when its message ends with the trailer"; then
-    adopt
+  if case_start "smoke: $TOOL: the same commit passes when its message ends with the trailer" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour"'
     assert_allow
     case_end
   fi
 
-  if case_start "$TOOL: a single-quoted message with the trailer passes"; then
-    adopt
+  if case_start "$TOOL: a single-quoted message with the trailer passes" adopted; then
     stage src/app.ts
     run_hook "$TOOL" "git commit -m 'Rename helper
 
@@ -260,8 +349,7 @@ Requirements: unchanged — pure rename, no behaviour'"
     case_end
   fi
 
-  if case_start "$TOOL: the README alone is not an area file"; then
-    adopt
+  if case_start "$TOOL: the README alone is not an area file" adopted; then
     stage src/app.ts docs/requirements/README.md
     run_hook "$TOOL" 'git commit -m "Add app"'
     assert_deny "$(deny_1 'src/app.ts')"
@@ -269,8 +357,7 @@ Requirements: unchanged — pure rename, no behaviour'"
   fi
 
   for COMMAND in 'git merge feature' 'git rebase main' 'git cherry-pick abc123' 'git revert HEAD' 'git status' 'ls -la' 'echo git commit'; do
-    if case_start "$TOOL: \`$COMMAND\` passes"; then
-      adopt
+    if case_start "$TOOL: \`$COMMAND\` passes" adopted; then
       stage src/app.ts
       run_hook "$TOOL" "$COMMAND"
       assert_allow
@@ -278,8 +365,7 @@ Requirements: unchanged — pure rename, no behaviour'"
     fi
   done
 
-  if case_start "$TOOL: \`git -C <dir> commit\` checks that repo"; then
-    adopt
+  if case_start "$TOOL: \`git -C <dir> commit\` checks that repo" adopted; then
     stage src/app.ts
     REPO_DIR="$(pwd)"
     cd "$WORK" || exit 1
@@ -294,8 +380,7 @@ Requirements: unchanged — pure rename, no behaviour'"
     'git commit -a -m "Add app"' 'git commit -am "Add app"' 'git commit --all -m "Add app"' \
     'git commit -m "Add app" src/app.ts' 'git commit -m "Add app" -- src/app.ts' \
     'git commit --pathspec-from-file=paths.txt -m "Add app"'; do
-    if case_start "$TOOL: unseeable: \`$COMMAND\` is denied with message 2"; then
-      adopt
+    if case_start "$TOOL: unseeable: \`$COMMAND\` is denied with message 2" adopted; then
       stage src/app.ts
       run_hook "$TOOL" "$COMMAND"
       assert_deny "$DENY_UNSEEABLE"
@@ -311,8 +396,7 @@ Requirements: unchanged — pure rename, no behaviour'"
     STAGE_THEN_COMMIT='git add src/app.ts; if ($?) { git commit -m "Add app" }'
   fi
   for COMMAND in "${WRAPPED[@]}"; do
-    if case_start "$TOOL: wrapped: a commit inside \`$COMMAND\` is still checked"; then
-      adopt
+    if case_start "$TOOL: wrapped: a commit inside \`$COMMAND\` is still checked" adopted; then
       stage src/app.ts
       run_hook "$TOOL" "$COMMAND"
       assert_deny "$(deny_1 'src/app.ts')"
@@ -325,8 +409,7 @@ Requirements: unchanged — pure rename, no behaviour'"
     'GIT_INDEX_FILE=other.index git commit -m "Add app"' \
     'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour"; git commit -m "Add app"' \
     'git commit --amen --no-edit' 'git commit --pathspec-from=paths.txt -m "Add app"' 'git commit -p -m "Add app"'; do
-    if case_start "$TOOL: unseeable: \`$COMMAND\` is denied with message 2"; then
-      adopt
+    if case_start "$TOOL: unseeable: \`$COMMAND\` is denied with message 2" adopted; then
       stage src/app.ts
       run_hook "$TOOL" "$COMMAND"
       assert_deny "$DENY_UNSEEABLE"
@@ -334,24 +417,21 @@ Requirements: unchanged — pure rename, no behaviour'"
     fi
   done
 
-  if case_start "smoke: $TOOL: unseeable: \`git commit -am\` is denied with message 2"; then
-    adopt
+  if case_start "smoke: $TOOL: unseeable: \`git commit -am\` is denied with message 2" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -am "Add app"'
     assert_deny "$DENY_UNSEEABLE"
     case_end
   fi
 
-  if case_start "smoke: $TOOL: message: \`git commit\` alone is denied with message 3"; then
-    adopt
+  if case_start "smoke: $TOOL: message: \`git commit\` alone is denied with message 3" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit'
     assert_deny "$DENY_NO_MESSAGE"
     case_end
   fi
 
-  if case_start "$TOOL: unseeable: option values aren't taken for paths"; then
-    adopt
+  if case_start "$TOOL: unseeable: option values aren't taken for paths" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit --author "A U Thor <a@example.com>" --date now --cleanup strip -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour"'
     assert_allow
@@ -361,8 +441,7 @@ Requirements: unchanged — pure rename, no behaviour'"
   # --- where the message comes from ---
 
   for COMMAND in 'git commit' 'git commit -v' 'git commit -c HEAD'; do
-    if case_start "$TOOL: message: \`$COMMAND\` is denied with message 3"; then
-      adopt
+    if case_start "$TOOL: message: \`$COMMAND\` is denied with message 3" adopted; then
       stage tests/a.py
       run_hook "$TOOL" "$COMMAND"
       assert_deny "$DENY_NO_MESSAGE"
@@ -370,8 +449,7 @@ Requirements: unchanged — pure rename, no behaviour'"
     fi
   done
 
-  if case_start "$TOOL: message: -F reads the message from that file"; then
-    adopt
+  if case_start "$TOOL: message: -F reads the message from that file" adopted; then
     stage src/app.ts
     printf 'Rename helper\n\nRequirements: unchanged — pure rename, no behaviour\n' > msg.txt
     run_hook "$TOOL" 'git commit -F msg.txt'
@@ -382,8 +460,7 @@ Requirements: unchanged — pure rename, no behaviour'"
     case_end
   fi
 
-  if case_start "$TOOL: message: -F with CRLF line endings reads the same"; then
-    adopt
+  if case_start "$TOOL: message: -F with CRLF line endings reads the same" adopted; then
     stage src/app.ts
     printf 'Rename helper\r\n\r\nRequirements: unchanged — pure rename, no behaviour\r\n' > msg.txt
     run_hook "$TOOL" 'git commit -F msg.txt'
@@ -391,16 +468,14 @@ Requirements: unchanged — pure rename, no behaviour'"
     case_end
   fi
 
-  if case_start "$TOOL: message: -F - (stdin) is denied with message 3"; then
-    adopt
+  if case_start "$TOOL: message: -F - (stdin) is denied with message 3" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -F -'
     assert_deny "$DENY_NO_MESSAGE"
     case_end
   fi
 
-  if case_start "$TOOL: message: -C reads that commit's message"; then
-    adopt
+  if case_start "$TOOL: message: -C reads that commit's message" adopted; then
     git commit -q --allow-empty -m 'Earlier' -m 'Requirements: unchanged — pure rename, no behaviour'
     git commit -q --allow-empty -m 'Latest'
     stage src/app.ts
@@ -411,24 +486,21 @@ Requirements: unchanged — pure rename, no behaviour'"
     case_end
   fi
 
-  if case_start "$TOOL: message: --no-edit counts as having the message"; then
-    adopt
+  if case_start "$TOOL: message: --no-edit counts as having the message" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit --no-edit'
     assert_deny "$(deny_1 'src/app.ts')"
     case_end
   fi
 
-  if case_start "$TOOL: message: --trailer adds to the message"; then
-    adopt
+  if case_start "$TOOL: message: --trailer adds to the message" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Rename helper" --trailer "Requirements: unchanged — pure rename, no behaviour"'
     assert_allow
     case_end
   fi
 
-  if case_start "smoke: $TOOL: message: the tool's own multi-line form is read"; then
-    adopt
+  if case_start "smoke: $TOOL: message: the tool's own multi-line form is read" adopted; then
     stage src/app.ts
     if [ "$TOOL" = Bash ]; then
       run_hook "$TOOL" 'git commit -m "$(cat <<'\''EOF'\''
@@ -454,8 +526,7 @@ Co-Authored-By: Someone <someone@example.com>
     case_end
   fi
 
-  if case_start "$TOOL: message: the multi-line form with the trailer outside the final block is denied"; then
-    adopt
+  if case_start "$TOOL: message: the multi-line form with the trailer outside the final block is denied" adopted; then
     stage src/app.ts
     if [ "$TOOL" = Bash ]; then
       run_hook "$TOOL" 'git commit -m "$(cat <<'\''EOF'\''
@@ -479,16 +550,14 @@ Co-Authored-By: Someone <someone@example.com>
     case_end
   fi
 
-  if case_start "$TOOL: message: a variable the shell would expand is denied with message 3"; then
-    adopt
+  if case_start "$TOOL: message: a variable the shell would expand is denied with message 3" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — $a $b $c"'
     assert_deny "$DENY_NO_MESSAGE"
     case_end
   fi
 
-  if case_start "$TOOL: message: a -C value can't smuggle in an option"; then
-    adopt
+  if case_start "$TOOL: message: a -C value can't smuggle in an option" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -C --output=written.txt'
     if [ "$HOOK_STATUS" -eq 0 ]; then fail "expected the hook to fail on a bad -C value"; fi
@@ -496,16 +565,14 @@ Co-Authored-By: Someone <someone@example.com>
     case_end
   fi
 
-  if case_start "$TOOL: message: --trailer joins an existing final trailer block"; then
-    adopt
+  if case_start "$TOOL: message: --trailer joins an existing final trailer block" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour" --trailer "Co-Authored-By: Someone <s@example.com>"'
     assert_allow
     case_end
   fi
 
-  if case_start "$TOOL: message: a 'Requirements:' line that isn't the trailer gets message 1"; then
-    adopt
+  if case_start "$TOOL: message: a 'Requirements:' line that isn't the trailer gets message 1" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Fix" -m "Requirements: none of the above apply here"'
     assert_deny "$(deny_1 'src/app.ts')"
@@ -513,8 +580,7 @@ Co-Authored-By: Someone <someone@example.com>
   fi
 
   if [ "$TOOL" = Bash ]; then
-    if case_start "$TOOL: message: an unquoted heredoc with nothing to expand is read"; then
-      adopt
+    if case_start "$TOOL: message: an unquoted heredoc with nothing to expand is read" adopted; then
       stage src/app.ts
       run_hook "$TOOL" 'git commit -m "$(cat <<EOF
 Rename helper
@@ -535,16 +601,14 @@ EOF
       case_end
     fi
 
-    if case_start "$TOOL: message: a heredoc with CRLF line endings is read"; then
-      adopt
+    if case_start "$TOOL: message: a heredoc with CRLF line endings is read" adopted; then
       stage src/app.ts
       run_hook "$TOOL" $'git commit -m "$(cat <<\'EOF\'\r\nRename helper\r\n\r\nRequirements: unchanged \xe2\x80\x94 pure rename, no behaviour\r\nEOF\r\n)"'
       assert_allow
       case_end
     fi
   else
-    if case_start "$TOOL: message: PowerShell quoting: '' and backtick escapes"; then
-      adopt
+    if case_start "$TOOL: message: PowerShell quoting: '' and backtick escapes" adopted; then
       stage src/app.ts
       run_hook "$TOOL" "git commit -m 'Rename helper' -m 'Requirements: unchanged — it''s a pure rename'"
       assert_allow
@@ -556,8 +620,7 @@ EOF
 
   # --- amend ---
 
-  if case_start "$TOOL: amend: checks HEAD~1..index, not just what's newly staged"; then
-    adopt
+  if case_start "$TOOL: amend: checks HEAD~1..index, not just what's newly staged" adopted; then
     stage src/app.ts
     git commit -q -m 'Add app'
     run_hook "$TOOL" 'git commit --amend --no-edit'
@@ -565,8 +628,7 @@ EOF
     case_end
   fi
 
-  if case_start "$TOOL: amend: without a new message, HEAD's message is used"; then
-    adopt
+  if case_start "$TOOL: amend: without a new message, HEAD's message is used" adopted; then
     stage src/app.ts
     git commit -q -m 'Rename helper' -m 'Requirements: unchanged — pure rename, no behaviour'
     stage src/util.ts
@@ -577,8 +639,7 @@ EOF
     case_end
   fi
 
-  if case_start "$TOOL: amend: a new message replaces HEAD's"; then
-    adopt
+  if case_start "$TOOL: amend: a new message replaces HEAD's" adopted; then
     stage src/app.ts
     git commit -q -m 'Rename helper' -m 'Requirements: unchanged — pure rename, no behaviour'
     run_hook "$TOOL" 'git commit --amend -m "Rename helper"'
@@ -586,8 +647,7 @@ EOF
     case_end
   fi
 
-  if case_start "$TOOL: amend: an area file in HEAD counts"; then
-    adopt
+  if case_start "$TOOL: amend: an area file in HEAD counts" adopted; then
     stage src/app.ts docs/requirements/auth.md
     git commit -q -m 'Add login'
     stage src/util.ts
@@ -610,8 +670,7 @@ EOF
 
   # --- trailer ---
 
-  if case_start "$TOOL: trailer: other trailers after it in the final block still count"; then
-    adopt
+  if case_start "$TOOL: trailer: other trailers after it in the final block still count" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour
 Co-Authored-By: Someone <someone@example.com>"'
@@ -620,8 +679,7 @@ Co-Authored-By: Someone <someone@example.com>"'
   fi
 
   for DASH in '-' '--'; do
-    if case_start "$TOOL: trailer: \`$DASH\` is accepted in place of the em dash"; then
-      adopt
+    if case_start "$TOOL: trailer: \`$DASH\` is accepted in place of the em dash" adopted; then
       stage src/app.ts
       run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"Requirements: unchanged $DASH pure rename, no behaviour\""
       assert_allow
@@ -629,16 +687,14 @@ Co-Authored-By: Someone <someone@example.com>"'
     fi
   done
 
-  if case_start "$TOOL: trailer: a mention earlier in the body is denied with message 4"; then
-    adopt
+  if case_start "$TOOL: trailer: a mention earlier in the body is denied with message 4" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour" -m "More notes here." -m "Co-Authored-By: Someone <someone@example.com>"'
     assert_deny "$DENY_TRAILER"
     case_end
   fi
 
-  if case_start "$TOOL: trailer: one in a final paragraph that also holds prose is denied with message 4"; then
-    adopt
+  if case_start "$TOOL: trailer: one in a final paragraph that also holds prose is denied with message 4" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Rename helper" -m "Some closing prose.
 Requirements: unchanged — pure rename, no behaviour"'
@@ -646,62 +702,50 @@ Requirements: unchanged — pure rename, no behaviour"'
     case_end
   fi
 
-  if case_start "$TOOL: trailer: as the subject line alone it is not a trailer block, message 4"; then
-    adopt
+  if case_start "$TOOL: trailer: as the subject line alone it is not a trailer block, message 4" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Requirements: unchanged — pure rename, no behaviour"'
     assert_deny "$DENY_TRAILER"
     case_end
   fi
 
-  if case_start "smoke: $TOOL: trailer: a reason under three words is denied with message 4"; then
-    adopt
+  if case_start "smoke: $TOOL: trailer: a reason under three words is denied with message 4" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename"'
     assert_deny "$DENY_TRAILER"
     case_end
   fi
 
-  if case_start "$TOOL: trailer: an area file makes a bad trailer irrelevant"; then
-    adopt
+  if case_start "$TOOL: trailer: an area file makes a bad trailer irrelevant" adopted; then
     stage src/app.ts docs/requirements/auth.md
     run_hook "$TOOL" 'git commit -m "Add login" -m "Requirements: unchanged — no"'
     assert_allow
     case_end
   fi
 
-  # restored: a fix that brings code back in line with an unchanged requirement.
-  restored_repo() {
-    adopt
-    printf '# Auth\n\n## Requirements\n\n### req-aut-004: Lock after failures\n\n### ~~req-aut-002~~: Old (retired)\n' > docs/requirements/auth.md
-    git add docs/requirements/auth.md
-    git commit -q -m 'Add auth area'
+  if case_start "smoke: $TOOL: restored: a trailer naming an active requirement passes" restored; then
     stage src/app.ts
-  }
-
-  if case_start "smoke: $TOOL: restored: a trailer naming an active requirement passes"; then
-    restored_repo
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004"'
     assert_allow
     case_end
   fi
 
-  if case_start "$TOOL: restored: a trailer naming an unknown requirement is denied"; then
-    restored_repo
+  if case_start "$TOOL: restored: a trailer naming an unknown requirement is denied" restored; then
+    stage src/app.ts
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-009"'
     assert_deny 'The restored trailer names req-aut-009, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
     case_end
   fi
 
-  if case_start "$TOOL: restored: a trailer naming a retired requirement is denied"; then
-    restored_repo
+  if case_start "$TOOL: restored: a trailer naming a retired requirement is denied" restored; then
+    stage src/app.ts
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-002"'
     assert_deny 'The restored trailer names req-aut-002, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
     case_end
   fi
 
-  if case_start "$TOOL: restored: an ID that appears only as an example in README.md is denied"; then
-    restored_repo
+  if case_start "$TOOL: restored: an ID that appears only as an example in README.md is denied" restored; then
+    stage src/app.ts
     printf '### req-aut-003: Example\n' >> docs/requirements/README.md
     git add docs/requirements/README.md
     git commit -q -m 'Example'
@@ -711,22 +755,22 @@ Requirements: unchanged — pure rename, no behaviour"'
     case_end
   fi
 
-  if case_start "$TOOL: restored: a trailer with no ID is denied"; then
-    restored_repo
+  if case_start "$TOOL: restored: a trailer with no ID is denied" restored; then
+    stage src/app.ts
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — the lock requirement"'
     assert_deny 'The restored trailer must be in the message'\''s final trailer block and name a Requirement ID: "Requirements: restored — req-xxx-nnn".'
     case_end
   fi
 
-  if case_start "$TOOL: restored: a trailer outside the final block is denied"; then
-    restored_repo
+  if case_start "$TOOL: restored: a trailer outside the final block is denied" restored; then
+    stage src/app.ts
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004" -m "Some closing prose."'
     assert_deny 'The restored trailer must be in the message'\''s final trailer block and name a Requirement ID: "Requirements: restored — req-xxx-nnn".'
     case_end
   fi
 
-  if case_start "$TOOL: restored: a hyphen or double hyphen stands in for the em dash"; then
-    restored_repo
+  if case_start "$TOOL: restored: a hyphen or double hyphen stands in for the em dash" restored; then
+    stage src/app.ts
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored - req-aut-004"'
     assert_allow
     git reset -q --soft HEAD
@@ -735,8 +779,8 @@ Requirements: unchanged — pure rename, no behaviour"'
     case_end
   fi
 
-  if case_start "$TOOL: restored: several IDs must each be active"; then
-    restored_repo
+  if case_start "$TOOL: restored: several IDs must each be active" restored; then
+    stage src/app.ts
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004
 Requirements: restored — req-aut-004"'
     assert_allow
@@ -746,16 +790,16 @@ Requirements: restored — req-aut-009"'
     case_end
   fi
 
-  if case_start "$TOOL: restored: a bad unchanged trailer beside a restored one is still denied"; then
-    restored_repo
+  if case_start "$TOOL: restored: a bad unchanged trailer beside a restored one is still denied" restored; then
+    stage src/app.ts
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: unchanged — no
 Requirements: restored — req-aut-004"'
     assert_deny "$DENY_TRAILER"
     case_end
   fi
 
-  if case_start "$TOOL: restored: amend reads active requirements from HEAD"; then
-    restored_repo
+  if case_start "$TOOL: restored: amend reads active requirements from HEAD" restored; then
+    stage src/app.ts
     git commit -q -m 'Fix' -m 'Requirements: restored — req-aut-004'
     stage src/app.ts
     run_hook "$TOOL" 'git commit --amend --no-edit'
@@ -763,8 +807,7 @@ Requirements: restored — req-aut-004"'
     case_end
   fi
 
-  if case_start "smoke: $TOOL: a hook crash exits non-zero instead of allowing"; then
-    adopt
+  if case_start "smoke: $TOOL: a hook crash exits non-zero instead of allowing" adopted; then
     stage src/app.ts
     HOOK_STDOUT="$(printf '{"tool_name": "%s", not json' "$TOOL" | bash "$HOOK" 2>/dev/null)"
     HOOK_STATUS=$?
@@ -781,8 +824,7 @@ EXEMPT_DOCS=(README.md src/notes.md docs/guide.html docs/img/a.png .scratch/x/is
 EXEMPT_PLUMBING=(.gitignore src/.gitignore .gitattributes .editorconfig .github/workflows/ci.yml .claude/settings.json LICENSE LICENSE-MIT)
 for GROUP in TESTS LOCKFILES DOCS PLUMBING; do
   declare -n FILES="EXEMPT_$GROUP"
-  if case_start "exempt ${GROUP,,}: a commit staging only ${FILES[*]} passes without a trailer"; then
-    adopt
+  if case_start "exempt ${GROUP,,}: a commit staging only ${FILES[*]} passes without a trailer" adopted; then
     stage "${FILES[@]}"
     run_hook Bash 'git commit -m "Tidy"'
     assert_allow
@@ -791,8 +833,7 @@ for GROUP in TESTS LOCKFILES DOCS PLUMBING; do
   unset -n FILES
 done
 
-if case_start "exempt tests: a *.spec.* file in a nested directory passes without a trailer"; then
-  adopt
+if case_start "exempt tests: a *.spec.* file in a nested directory passes without a trailer" adopted; then
   stage packages/web/src/components/button/button.spec.tsx
   run_hook Bash 'git commit -m "Tidy"'
   assert_allow
@@ -802,13 +843,12 @@ fi
 # The test-file patterns come from lib/test-patterns.gitignore. A copy of the
 # hook whose lib/ lacks a readable one must deny a source commit, not allow it.
 for BROKEN in missing unreadable; do
-  if case_start "test patterns $BROKEN: a commit staging a test file is denied"; then
+  if case_start "test patterns $BROKEN: a commit staging a test file is denied" adopted; then
     PLUGIN="$WORK/plugin-$BROKEN"
     mkdir -p "$PLUGIN/hooks" "$PLUGIN/lib"
     cp "$HOOK" "$PLUGIN/hooks/"
     # A directory in the file's place: it exists, but cat can't read it.
     [ "$BROKEN" = unreadable ] && mkdir "$PLUGIN/lib/test-patterns.gitignore"
-    adopt
     stage tests/a.py
     HOOK="$PLUGIN/hooks/drift-check.sh" run_hook Bash 'git commit -m "Tidy"'
     assert_deny "Drift check can't read its test-file patterns (lib/test-patterns.gitignore in the plugin). Reinstall the plugin."
@@ -845,8 +885,7 @@ commit_areas() {
   git commit -q -m 'Add areas'
 }
 
-if case_start "smoke: shall: a new requirement with two \"shall\"s is denied, naming the file and ID"; then
-  adopt
+if case_start "smoke: shall: a new requirement with two \"shall\"s is denied, naming the file and ID" adopted; then
   area docs/requirements/auth.md "$ONE"
   commit_areas docs/requirements/auth.md
   area docs/requirements/auth.md "$ONE" "$TWO"
@@ -856,8 +895,7 @@ if case_start "smoke: shall: a new requirement with two \"shall\"s is denied, na
   case_end
 fi
 
-if case_start "shall: rewriting a one-\"shall\" Statement to have two is denied"; then
-  adopt
+if case_start "shall: rewriting a one-\"shall\" Statement to have two is denied" adopted; then
   area docs/requirements/auth.md "$ONE"
   commit_areas docs/requirements/auth.md
   area docs/requirements/auth.md "$TWO_RESTATED"
@@ -867,8 +905,7 @@ if case_start "shall: rewriting a one-\"shall\" Statement to have two is denied"
   case_end
 fi
 
-if case_start "shall: editing only an attribute of a requirement whose Statement at HEAD has two passes"; then
-  adopt
+if case_start "shall: editing only an attribute of a requirement whose Statement at HEAD has two passes" adopted; then
   area docs/requirements/auth.md "$ONE" "$TWO"
   commit_areas docs/requirements/auth.md
   if ! git show HEAD:docs/requirements/auth.md | grep -q 'shall not mutate its inputs and shall have'; then
@@ -882,8 +919,7 @@ if case_start "shall: editing only an attribute of a requirement whose Statement
   case_end
 fi
 
-if case_start "shall: moving a two-\"shall\" requirement unchanged to another area file passes"; then
-  adopt
+if case_start "shall: moving a two-\"shall\" requirement unchanged to another area file passes" adopted; then
   area docs/requirements/auth.md "$ONE" "$TWO"
   commit_areas docs/requirements/auth.md
   if ! git show HEAD:docs/requirements/auth.md | grep -q 'shall not mutate its inputs and shall have'; then
@@ -897,8 +933,7 @@ if case_start "shall: moving a two-\"shall\" requirement unchanged to another ar
   case_end
 fi
 
-if case_start "shall: the count reads the staged blob, not a fix left unstaged"; then
-  adopt
+if case_start "shall: the count reads the staged blob, not a fix left unstaged" adopted; then
   area docs/requirements/auth.md "$ONE"
   commit_areas docs/requirements/auth.md
   area docs/requirements/auth.md "$ONE" "$TWO"
@@ -910,8 +945,7 @@ if case_start "shall: the count reads the staged blob, not a fix left unstaged";
   case_end
 fi
 
-if case_start "shall: an amend compares with HEAD's parent, so it can't keep a two-\"shall\" requirement HEAD added"; then
-  adopt
+if case_start "shall: an amend compares with HEAD's parent, so it can't keep a two-\"shall\" requirement HEAD added" adopted; then
   area docs/requirements/auth.md "$ONE" "$TWO"
   commit_areas docs/requirements/auth.md
   area docs/requirements/auth.md "$ONE" "${TWO%approved}implemented"
@@ -921,8 +955,7 @@ if case_start "shall: an amend compares with HEAD's parent, so it can't keep a t
   case_end
 fi
 
-if case_start "shall: a staged heading req-check can't parse is denied, naming the file"; then
-  adopt
+if case_start "shall: a staged heading req-check can't parse is denied, naming the file" adopted; then
   area docs/requirements/auth.md "$ONE"
   printf '\n### req-aut-003 No colon\n\nThe system shall work.\n\n- Status: approved\n' >> docs/requirements/auth.md
   git add docs/requirements/auth.md
@@ -931,8 +964,7 @@ if case_start "shall: a staged heading req-check can't parse is denied, naming t
   case_end
 fi
 
-if case_start "shall: deleting an area file with two-\"shall\" requirements passes"; then
-  adopt
+if case_start "shall: deleting an area file with two-\"shall\" requirements passes" adopted; then
   area docs/requirements/auth.md "$ONE" "$TWO"
   area docs/requirements/parse.md "$ONE"
   commit_areas docs/requirements/auth.md docs/requirements/parse.md
@@ -952,8 +984,7 @@ if case_start "shall: with no docs/requirements/README.md a two-\"shall\" requir
   case_end
 fi
 
-if case_start "shall: rewriting a two-\"shall\" Statement to a different two-\"shall\" one is denied"; then
-  adopt
+if case_start "shall: rewriting a two-\"shall\" Statement to a different two-\"shall\" one is denied" adopted; then
   area docs/requirements/auth.md "$TWO"
   commit_areas docs/requirements/auth.md
   area docs/requirements/auth.md "${TWO/logging/tracing}"
@@ -963,8 +994,7 @@ if case_start "shall: rewriting a two-\"shall\" Statement to a different two-\"s
   case_end
 fi
 
-if case_start "shall: the deny message names every finding, in each file"; then
-  adopt
+if case_start "shall: the deny message names every finding, in each file" adopted; then
   area docs/requirements/auth.md "$TWO" "$TWO_RESTATED"
   area docs/requirements/parse.md "${TWO/req-aut-002/req-aut-003}"
   git add docs/requirements/auth.md docs/requirements/parse.md
@@ -973,8 +1003,7 @@ if case_start "shall: the deny message names every finding, in each file"; then
   case_end
 fi
 
-if case_start "shall: a NUL byte can't cut a rewritten Statement short to match HEAD's"; then
-  adopt
+if case_start "shall: a NUL byte can't cut a rewritten Statement short to match HEAD's" adopted; then
   area docs/requirements/auth.md 'req-aut-002|Parser|The parser shall do X.|approved'
   commit_areas docs/requirements/auth.md
   printf '# Area\n\n## Requirements\n\n### req-aut-002: Parser\n\nThe parser shall do X.\0 It shall also do Y.\n\n- Status: approved\n' > docs/requirements/auth.md
@@ -991,18 +1020,6 @@ deny_trace() {
   echo "Drift check: this commit breaks a trace between docs/requirements/ and the tests ($1). Fix each one in this same commit: point the Verification at the test's current path and name, cite a live Requirement ID, or give an implemented requirement a test. No trailer overrides this."
 }
 
-# Commit a repo whose traces all resolve: an Areas table with aut (auth.md),
-# req-aut-001 implemented and tested by tests/auth.test.sh, req-aut-002
-# retired.
-trace_repo() {
-  mkdir -p docs/requirements tests
-  printf '# Requirements\n\n## Areas\n\n| Code | Area | File | Scope |\n|---|---|---|---|\n| aut | Authentication | auth.md | Sign-in. |\n' > docs/requirements/README.md
-  printf '# Area\n\nScope.\n\n## Requirements\n\n### req-aut-001: Lock\n\nThe system shall lock the account.\n\n- Status: implemented\n- Rationale: Users asked.\n- Verification: test: tests/auth.test.sh "req-aut-001 locks after 5 failures"\n\n### ~~req-aut-002~~: Old (retired)\n\nThe system shall not.\n\n- Status: retired\n- Rationale: Replaced.\n' > docs/requirements/auth.md
-  printf 'test "req-aut-001 locks after 5 failures"\n' > tests/auth.test.sh
-  git add docs/requirements tests
-  git commit -q -m 'Add traced requirement'
-}
-
 # write_and_stage <path> <content>: write a file and stage it.
 write_and_stage() {
   mkdir -p "$(dirname "$1")"
@@ -1010,9 +1027,7 @@ write_and_stage() {
   git add -- "$1"
 }
 
-if case_start "trace: renaming a test named in an untouched area file's Verification is denied, naming the area file and ID"; then
-  adopt
-  trace_repo
+if case_start "trace: renaming a test named in an untouched area file's Verification is denied, naming the area file and ID" traced; then
   git mv tests/auth.test.sh tests/login.test.sh
   git diff --cached --quiet -- docs/requirements || fail "the area file should be untouched"
   run_hook Bash 'git commit -m "Rename auth test"'
@@ -1020,9 +1035,7 @@ if case_start "trace: renaming a test named in an untouched area file's Verifica
   case_end
 fi
 
-if case_start "trace: deleting a test file named in a Verification is denied"; then
-  adopt
-  trace_repo
+if case_start "trace: deleting a test file named in a Verification is denied" traced; then
   git rm -q tests/auth.test.sh
   if ! git diff --cached --name-only | grep -q tests/auth.test.sh; then fail "the delete should be staged"; fi
   run_hook Bash 'git commit -m "Drop auth test"'
@@ -1030,27 +1043,21 @@ if case_start "trace: deleting a test file named in a Verification is denied"; t
   case_end
 fi
 
-if case_start "smoke: trace: a staged test citing a mistyped Requirement ID is denied"; then
-  adopt
-  trace_repo
+if case_start "smoke: trace: a staged test citing a mistyped Requirement ID is denied" traced; then
   write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks after an hour"'
   run_hook Bash 'git commit -m "Add unlock test"'
   assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-010: undefined')"
   case_end
 fi
 
-if case_start "trace: a staged test citing a retired requirement is denied"; then
-  adopt
-  trace_repo
+if case_start "trace: a staged test citing a retired requirement is denied" traced; then
   write_and_stage tests/lock.test.sh 'test "req-aut-002 still holds"'
   run_hook Bash 'git commit -m "Add old test"'
   assert_deny "$(deny_trace 'tests/lock.test.sh: req-aut-002: retired')"
   case_end
 fi
 
-if case_start "trace: marking a requirement implemented with test: TBD is denied"; then
-  adopt
-  trace_repo
+if case_start "trace: marking a requirement implemented with test: TBD is denied" traced; then
   printf '\n### req-aut-003: Unlock\n\nThe system shall unlock the account after an hour.\n\n- Status: implemented\n- Rationale: Users asked.\n- Verification: test: TBD\n' >> docs/requirements/auth.md
   git add docs/requirements/auth.md
   run_hook Bash 'git commit -m "Unlock done"'
@@ -1058,9 +1065,7 @@ if case_start "trace: marking a requirement implemented with test: TBD is denied
   case_end
 fi
 
-if case_start "trace: with a broken trace at HEAD, a commit adding none passes and one adding a second is denied, naming only the new one"; then
-  adopt
-  trace_repo
+if case_start "trace: with a broken trace at HEAD, a commit adding none passes and one adding a second is denied, naming only the new one" traced; then
   write_and_stage tests/old.test.sh 'test "req-aut-008 was never written"'
   git commit -q -m 'Add a test with a broken trace'
   if ! git show HEAD:tests/old.test.sh | grep -q req-aut-008 || git grep -q 'req-aut-008' HEAD -- docs/requirements; then
@@ -1075,9 +1080,7 @@ if case_start "trace: with a broken trace at HEAD, a commit adding none passes a
   case_end
 fi
 
-if case_start "trace: the check reads the staged blobs, not a fix left unstaged"; then
-  adopt
-  trace_repo
+if case_start "trace: the check reads the staged blobs, not a fix left unstaged" traced; then
   write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks"'
   printf 'test "req-aut-001 unlocks"\n' > tests/lock.test.sh
   if git diff --quiet; then fail "the working tree should hold the unstaged fix"; fi
@@ -1086,9 +1089,7 @@ if case_start "trace: the check reads the staged blobs, not a fix left unstaged"
   case_end
 fi
 
-if case_start "trace: a Requirements: unchanged trailer doesn't let a broken trace through"; then
-  adopt
-  trace_repo
+if case_start "trace: a Requirements: unchanged trailer doesn't let a broken trace through" traced; then
   stage src/app.ts
   write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks"'
   run_hook Bash 'git commit -m "Refactor" -m "Requirements: unchanged — pure rename, no behaviour"'
@@ -1096,9 +1097,7 @@ if case_start "trace: a Requirements: unchanged trailer doesn't let a broken tra
   case_end
 fi
 
-if case_start "trace: an amend compares with HEAD's parent, so it can't keep a broken trace HEAD added"; then
-  adopt
-  trace_repo
+if case_start "trace: an amend compares with HEAD's parent, so it can't keep a broken trace HEAD added" traced; then
   write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks"'
   git commit -q -m 'Add unlock test'
   write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks after an hour"'
@@ -1107,9 +1106,7 @@ if case_start "trace: an amend compares with HEAD's parent, so it can't keep a b
   case_end
 fi
 
-if case_start "trace: fixing a broken trace HEAD has passes"; then
-  adopt
-  trace_repo
+if case_start "trace: fixing a broken trace HEAD has passes" traced; then
   write_and_stage tests/lock.test.sh 'test "req-aut-010 unlocks"'
   git commit -q -m 'Add unlock test'
   if ! git show HEAD:tests/lock.test.sh | grep -q req-aut-010 || git grep -q 'req-aut-010' HEAD -- docs/requirements; then
@@ -1121,9 +1118,7 @@ if case_start "trace: fixing a broken trace HEAD has passes"; then
   case_end
 fi
 
-if case_start "trace: a Verification listing several tests: editing its requirement passes, adding a mistyped entry is denied with that entry's finding"; then
-  adopt
-  trace_repo
+if case_start "trace: a Verification listing several tests: editing its requirement passes, adding a mistyped entry is denied with that entry's finding" traced; then
   printf 'test "req-aut-001 unlocks after an hour"\n' >> tests/auth.test.sh
   sed -i 's|^- Verification: .*|- Verification: test: tests/auth.test.sh "req-aut-001 locks after 5 failures"; tests/auth.test.sh "req-aut-001 unlocks after an hour"|' docs/requirements/auth.md
   git add docs/requirements tests
@@ -1142,9 +1137,7 @@ if case_start "trace: a Verification listing several tests: editing its requirem
   case_end
 fi
 
-if case_start "trace: a commit staging only the requirements README is checked: dropping an Areas row is denied"; then
-  adopt
-  trace_repo
+if case_start "trace: a commit staging only the requirements README is checked: dropping an Areas row is denied" traced; then
   grep -v '^| aut ' docs/requirements/README.md > README.tmp && mv README.tmp docs/requirements/README.md
   git add docs/requirements/README.md
   if [ "$(git diff --cached --name-only)" != docs/requirements/README.md ]; then fail "only the README should be staged"; fi
@@ -1153,9 +1146,7 @@ if case_start "trace: a commit staging only the requirements README is checked: 
   case_end
 fi
 
-if case_start "trace: the deny message names every new finding"; then
-  adopt
-  trace_repo
+if case_start "trace: the deny message names every new finding" traced; then
   git mv tests/auth.test.sh tests/login.test.sh
   write_and_stage tests/lock.test.sh 'test "req-aut-010 and req-aut-002"'
   run_hook Bash 'git commit -m "Rework tests"'
@@ -1163,9 +1154,7 @@ if case_start "trace: the deny message names every new finding"; then
   case_end
 fi
 
-if case_start "trace: a trace check error on the staged files is denied with its reason"; then
-  adopt
-  trace_repo
+if case_start "trace: a trace check error on the staged files is denied with its reason" traced; then
   git rm -q --cached docs/requirements/README.md
   write_and_stage tests/lock.test.sh 'test "req-aut-001 unlocks"'
   if [ ! -f docs/requirements/README.md ]; then fail "the README should stay in the working tree"; fi
@@ -1174,32 +1163,28 @@ if case_start "trace: a trace check error on the staged files is denied with its
   case_end
 fi
 
-if case_start "exempt files are left out of the deny message"; then
-  adopt
+if case_start "exempt files are left out of the deny message" adopted; then
   stage src/app.ts tests/app.test.ts README.md
   run_hook Bash 'git commit -m "Add app"'
   assert_deny "$(deny_1 'src/app.ts')"
   case_end
 fi
 
-if case_start "anchored defaults only match at the root: src/docs/ and src/.github/ are checked"; then
-  adopt
+if case_start "anchored defaults only match at the root: src/docs/ and src/.github/ are checked" adopted; then
   stage src/docs/a.ts src/.github/b.ts
   run_hook Bash 'git commit -m "Add app"'
   assert_deny "$(deny_1 'src/.github/b.ts, src/docs/a.ts')"
   case_end
 fi
 
-if case_start "manifests are not exempt: package.json and pyproject.toml are checked"; then
-  adopt
+if case_start "manifests are not exempt: package.json and pyproject.toml are checked" adopted; then
   stage package.json pyproject.toml
   run_hook Bash 'git commit -m "Bump deps"'
   assert_deny "$(deny_1 'package.json, pyproject.toml')"
   case_end
 fi
 
-if case_start ".drift-ignore patterns exempt more files"; then
-  adopt
+if case_start ".drift-ignore patterns exempt more files" adopted; then
   drift_ignore '# Generated' '' 'src/generated/' '*.pb.go' 'vendor/**'
   stage src/generated/api.ts pkg/api.pb.go vendor/lib/a.js
   run_hook Bash 'git commit -m "Regenerate"'
@@ -1207,8 +1192,7 @@ if case_start ".drift-ignore patterns exempt more files"; then
   case_end
 fi
 
-if case_start ".drift-ignore negation re-includes a file its own patterns exempted"; then
-  adopt
+if case_start ".drift-ignore negation re-includes a file its own patterns exempted" adopted; then
   drift_ignore 'vendor/*' '!vendor/patched.js'
   stage vendor/a.js vendor/patched.js
   run_hook Bash 'git commit -m "Patch vendor"'
@@ -1216,8 +1200,7 @@ if case_start ".drift-ignore negation re-includes a file its own patterns exempt
   case_end
 fi
 
-if case_start ".drift-ignore can't replace the defaults: a negated default stays exempt"; then
-  adopt
+if case_start ".drift-ignore can't replace the defaults: a negated default stays exempt" adopted; then
   drift_ignore '!tests/' '!*.md' '!*.lock'
   stage tests/a.py src/notes.md Gemfile.lock
   run_hook Bash 'git commit -m "Tidy"'
@@ -1225,16 +1208,14 @@ if case_start ".drift-ignore can't replace the defaults: a negated default stays
   case_end
 fi
 
-if case_start "a missing .drift-ignore means defaults only"; then
-  adopt
+if case_start "a missing .drift-ignore means defaults only" adopted; then
   stage tests/a.py src/generated/api.ts
   run_hook Bash 'git commit -m "Regenerate"'
   assert_deny "$(deny_1 'src/generated/api.ts')"
   case_end
 fi
 
-if case_start "paths in the conform pending-areas block don't trigger the check"; then
-  adopt
+if case_start "paths in the conform pending-areas block don't trigger the check" adopted; then
   drift_ignore '# Generated' 'src/generated/' '' '# conform: pending areas' 'src/billing/' 'src/reports/'
   stage src/billing/invoice.ts src/reports/monthly.ts
   run_hook Bash 'git commit -m "Fix invoice"'
@@ -1245,16 +1226,14 @@ if case_start "paths in the conform pending-areas block don't trigger the check"
   case_end
 fi
 
-if case_start "the deny message names at most two files, then +N more"; then
-  adopt
+if case_start "the deny message names at most two files, then +N more" adopted; then
   stage src/a.ts src/b.ts src/c.ts src/d.ts src/e.ts tests/a.test.ts
   run_hook Bash 'git commit -m "Add app"'
   assert_deny "$(deny_1 'src/a.ts, src/b.ts, +3 more')"
   case_end
 fi
 
-if case_start "a commit can't exempt its own files: .drift-ignore is read from HEAD"; then
-  adopt
+if case_start "a commit can't exempt its own files: .drift-ignore is read from HEAD" adopted; then
   printf '*\n' > docs/requirements/.drift-ignore
   git add docs/requirements/.drift-ignore
   stage src/app.ts
@@ -1263,8 +1242,7 @@ if case_start "a commit can't exempt its own files: .drift-ignore is read from H
   case_end
 fi
 
-if case_start "exempt patterns match case-sensitively on every OS"; then
-  adopt
+if case_start "exempt patterns match case-sensitively on every OS" adopted; then
   stage Tests/a.py license.ts src/NOTES.MD
   run_hook Bash 'git commit -m "Add handler"'
   assert_deny "$(deny_1 'Tests/a.py, license.ts, +1 more')"
@@ -1287,8 +1265,7 @@ if case_start "hooks.json registers the hook for Bash|PowerShell and blocks on f
   case_end
 fi
 
-if case_start "no git hook is installed: human commits are untouched"; then
-  adopt
+if case_start "no git hook is installed: human commits are untouched" adopted; then
   stage src/app.ts
   run_hook Bash 'git commit -m "Add app"'
   INSTALLED="$(find .git/hooks -type f ! -name '*.sample' 2>/dev/null)"
@@ -1297,11 +1274,26 @@ if case_start "no git hook is installed: human commits are untouched"; then
   case_end
 fi
 
+if case_start "fixture: a copy lacking a tracked file the fixture has still names only the staged source file" adopted; then
+  rm seed.txt
+  stage src/app.ts
+  if ! git diff --name-only | grep -q -x seed.txt; then fail "the copy should show seed.txt as an unstaged delete"; fi
+  run_hook Bash 'git commit -m "Add app"'
+  assert_deny "$(deny_1 'src/app.ts')"
+  if [ ! -f "$FIXTURES/adopted/seed.txt" ]; then fail "the shared fixture lost seed.txt"; fi
+  case_end
+fi
+
 # --- summary -----------------------------------------------------------------
 
+# A worker leaves its counts for the parent, which prints the summary.
+if [ "$MODE" = worker ]; then
+  echo "$SEEN $SKIPPED" > "$WORK/worker-$DRIFT_TEST_WORKER.count"
+  exit 0
+fi
 echo
 echo "$PASSED passed, $FAILED failed, $SKIPPED skipped"
-if [ $((PASSED + FAILED)) -eq 0 ] && [ -z "${DRIFT_TEST_SHARD:-}" ]; then
+if [ $((PASSED + FAILED)) -eq 0 ]; then
   echo "no case name contains any of: ${FILTERS[*]-}"
   exit 1
 fi
