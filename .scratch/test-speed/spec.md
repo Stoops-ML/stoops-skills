@@ -64,7 +64,7 @@ The test runner runs suites side by side by default, and can run only the suites
   3. If no header matches it, it selects every suite.
 - **Stale header**: when any suite's coverage pattern matches no tracked file, the runner exits with an error naming the suite and the pattern, before running anything. This check runs on a selective run. A full run doesn't need the headers.
 - **Output**: the runner prints the suites it selected (and, on a selective run, the changed files that caused a full run, if any). It prints a progress line as each suite ends, then the summary in alphabetical suite order with each suite's result, time and last line, then each failing suite's FAIL lines. The exit code is non-zero when any suite fails. Each parallel suite's output goes to its own file, so suites never interleave.
-- **Budgets**: 120 seconds for a selective run, 300 seconds for a full run. A run over its budget prints a warning line after the summary and doesn't change the exit code. The budgets live in the runner and are restated in the workflow doc.
+- **Budgets**: 120 seconds for a selective run, 300 seconds for a full run. A `--since` run that selects every suite (the runner changed, or an unmapped file) is a full run, held to the full budget. A run over its budget prints a warning line after the summary and doesn't change the exit code. The budgets live in the runner and are restated in the workflow doc.
 - **Rewritten suites**:
   - Cases that start from the same repo state share a fixture built once per run and copied per case. Each case still works in its own directory, so no case sees another's changes.
   - Cases run as background jobs, at most as many at once as the machine has CPUs. Each case's output is buffered and printed in case order.
