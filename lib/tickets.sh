@@ -10,7 +10,8 @@
 #   TK_TITLE[f]              its first `# ` heading, without a number prefix (`02: `, `02 - `)
 #   TK_NUM[f]                its number as written (`08`) when it is a ticket, else empty
 # The functions return results in the tk_* variables they name, never on stdout, so
-# callers need no $(...) subshell. These TK_* and tk_* names belong to this file.
+# callers need no $(...) subshell. These TK_* and tk_* names belong to this file; a name
+# ending in `_` is internal to it.
 # Process starts (and, on Git Bash, subshells) are slow, so nothing here starts one.
 
 declare -gA TK_STATUS=() TK_TYPE=() TK_BLOCKERS=() TK_TITLE=() TK_NUM=() TK_OPEN_NUM=() TK_LOADED=()
@@ -22,14 +23,14 @@ declare -g tk_frontier="" tk_blockers_=""
 # `\r` is dropped first; the title and the blockers drop every other `\r` too. A file that is
 # missing or not a regular file reads as all fields empty.
 ticket_read() {
-  local f="$1" line s v status="" type="" blockers="" title="" got_s="" got_t="" got_b="" got_h=""
+  local f="$1" line s v field status="" type="" blockers="" title="" got_status="" got_type="" got_blockers="" got_title=""
   local -a lines=()
   [ -n "${TK_STATUS[$f]+set}" ] && return 0
   [ -f "$f" ] && mapfile -t lines < "$f"
   for line in "${lines[@]+"${lines[@]}"}"; do
     line="${line%$'\r'}"
-    if [ -z "$got_h" ] && [[ $line == '#'[[:space:]]* ]]; then
-      got_h=1
+    if [ -z "$got_title" ] && [[ $line == '#'[[:space:]]* ]]; then
+      got_title=1
       v="${line#\#}"; v="${v#"${v%%[![:space:]]*}"}"; v="${v//$'\r'/}"
       # A number prefix: digits, spaces, any of `:.)-`, spaces.
       if [[ $v == [0-9]* ]]; then
@@ -40,18 +41,18 @@ ticket_read() {
       continue
     fi
     [[ $line == *:* ]] || continue
-    s="${line#"${line%%[!*]*}"}"
+    s="${line#"${line%%[!*]*}"}"   # the line without its leading bold
     case "$s" in
-      Status:*) [ -z "$got_s" ] || continue; got_s=1; v="${s#Status:}" ;;
-      Type:*) [ -z "$got_t" ] || continue; got_t=1; v="${s#Type:}" ;;
+      Status:*) [ -z "$got_status" ] || continue; got_status=1; field=status; v="${s#Status:}" ;;
+      Type:*) [ -z "$got_type" ] || continue; got_type=1; field=type; v="${s#Type:}" ;;
       'Blocked by:'*)
-        [ -z "$got_b" ] || continue; got_b=1
+        [ -z "$got_blockers" ] || continue; got_blockers=1
         ticket_blockers_ "${s#Blocked by:}"; blockers="$tk_blockers_"
         continue ;;
       *) continue ;;
     esac
     v="${v#"${v%%[!*]*}"}"; v="${v#"${v%%[![:space:]]*}"}"; v="${v%%[[:space:]]*}"
-    if [[ $s == S* ]]; then status="$v"; else type="$v"; fi
+    if [ "$field" = status ]; then status="$v"; else type="$v"; fi
   done
   TK_STATUS[$f]="$status"; TK_TYPE[$f]="$type"; TK_BLOCKERS[$f]="$blockers"; TK_TITLE[$f]="$title"
   # A ticket is a file whose name starts with its number; other files in issues/ are not tickets.
