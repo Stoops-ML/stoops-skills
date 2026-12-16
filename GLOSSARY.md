@@ -48,6 +48,10 @@ _Avoid_: acceptance criteria (those belong to a ticket), fit criterion
 The link between a requirement and the test that checks it: the test named in its Verification, and the Requirement ID cited in the test. A trace is broken when either end doesn't resolve.
 _Avoid_: traceability matrix, coverage
 
+**Citation**:
+A Requirement ID written in a source comment beside the code that satisfies it, so the implementation of a requirement can be found by searching for its ID. A citation is stale when its ID doesn't resolve to a live requirement. Not part of a Trace.
+_Avoid_: tag, annotation, code trace
+
 **Drift**:
 A change to what the code observably does that its Requirements don't reflect.
 _Avoid_: spec drift, docs lag
