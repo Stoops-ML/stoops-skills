@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change — this repo has no `docs/requirements/` area files; the rule is a template text change
 - [x] The CLAUDE.md section template's item 4 states the Citation rule: bare ID, language's comment syntax, on the function or block, retirement removes it, changed statement updates it, `unchanged` trailer exempts, no backfill (`bash tests/templates.test.sh`, extended to check the phrases; the wording is manual)

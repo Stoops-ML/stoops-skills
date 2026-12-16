@@ -52,9 +52,10 @@ v8_readme_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v8.md" | grep -o 
 [ "$v8_readme_v" = v8 ] && [ -f "$ROOT/tests/fixtures/claude-md-section.v8.md" ] && ok "frozen v8 README and CLAUDE.md section fixtures exist" || fail "tests/fixtures must hold frozen v8 copies of the README and the CLAUDE.md section"
 # Rule 4: the Citation rule.
 rule4="$(lines "$section" | grep -E '^4\. ')"
-for w in 'Citation' 'bare Requirement ID' "language's comment syntax" 'function or block' 'removes the Citations' 'updates each cited block' 'Requirements: unchanged' "Don't backfill"; do
+for w in 'Citation' 'bare Requirement ID' "language's comment syntax" 'function or block' 'removes the Citations' 'updates each cited block' 'Requirements: unchanged' 'no backfill' 'a bug fix included' 'Requirement ID alone'; do
   echo "$rule4" | grep -q -F "$w" && ok "Citation rule mentions '$w'" || fail "Citation rule (rule 4) must mention '$w'"
 done
+[ -n "$(find "$T" "$ROOT/skills" -name '*.md' | head -1)" ] && ok "markdown files exist to search for other words for Citation" || fail "no *.md under templates/ or skills/"
 other_word="$(grep -rn -i -E '\b(code trace|annotation)\b|\btag(s|ged)?\b' --include='*.md' "$T" "$ROOT/skills" | grep -v -i -E 'git tag|@tag|<tag' || true)"
 [ -z "$other_word" ] && ok "templates and skills use no other word for a Citation" || fail "another word for Citation: $other_word"
 # The trace check line sits directly under the Verification bullet.
