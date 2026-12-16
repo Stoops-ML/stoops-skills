@@ -12,7 +12,7 @@
 - [x] The requirements README template carries the `v7` marker; the conform skill states v7 wherever it names the current version; `tests/fixtures/` holds a frozen v6 copy of the README and the CLAUDE.md section (`bash tests/templates.test.sh`)
 - [x] Trial: a re-run on `conform-trial-setup.sh <dir> --installed` upgrades the README and CLAUDE.md section to v7 (`conform-rerun-check.sh <repo> <before> upgrade`)
 - [x] `bash tests/templates.test.sh` passes
-- [ ] Plugin version bumped to 0.7.0 in its own commit, touching only `plugin.json`, after the work is reviewed
+- [x] Plugin version bumped to 0.7.0 in its own commit, touching only `plugin.json`, after the work is reviewed
 
 ## Trial notes
 
