@@ -29,6 +29,14 @@
 #    plus every tracked file any `test:` Verification entry names (a retired
 #    requirement's too); .drift-ignore doesn't widen the set. Legacy IDs are
 #    not checked. <file> is the test file.
+# 4. source → requirement. Every `req-xxx-nnn` in a source file (a Citation)
+#    must name a live requirement, with direction 3's findings and ID matching.
+#    Source files are the tracked files that aren't test files (direction 3's
+#    set), aren't under docs/ or .scratch/ (spec and ticket text), aren't
+#    matched by the working tree's docs/requirements/.drift-ignore (gitignore
+#    syntax), and aren't binary (a NUL byte). Legacy IDs are not checked, and
+#    an `implemented` requirement nobody cites is not a finding. <file> is the
+#    source file.
 #
 # Errors: not in a git repo, no docs/requirements/README.md, or a file
 # req-check can't parse (its reason on stderr).
@@ -64,9 +72,23 @@ git -C "$scratch/match" -c core.excludesFile= -c core.ignoreCase=false \
   check-ignore --no-index --stdin -z < "$scratch/tracked" > "$scratch/tests" || status=$?
 [ "$status" -le 1 ] || fail "can't match the test-file patterns"   # 1 just means nothing matched
 
+# The tracked files matching the repo's own .drift-ignore, matched the same way
+# (read from the working tree; CRLF line endings are read as LF).
+git init -q --template= "$scratch/ignore" || fail "can't make a scratch repo"
+mkdir -p "$scratch/ignore/.git/info" || fail "can't make a scratch repo"
+: > "$scratch/ignore/.git/info/exclude"
+if [ -f docs/requirements/.drift-ignore ]; then
+  drift_ignore="$(cat -- docs/requirements/.drift-ignore)" || fail "can't read docs/requirements/.drift-ignore"
+  printf '%s\n' "${drift_ignore//$'\r'/}" > "$scratch/ignore/.git/info/exclude" || fail "can't write the .drift-ignore patterns"
+fi
+status=0
+git -C "$scratch/ignore" -c core.excludesFile= -c core.ignoreCase=false \
+  check-ignore --no-index --stdin -z < "$scratch/tracked" > "$scratch/ignored" || status=$?
+[ "$status" -le 1 ] || fail "can't match the .drift-ignore patterns"
+
 perl -e '
   use strict; use warnings;
-  my ($bash, $req_check, $tracked_list, $tests_list) = @ARGV;
+  my ($bash, $req_check, $tracked_list, $tests_list, $ignored_list) = @ARGV;
   sub fail { print STDERR "trace-check: @_\n"; exit 2 }
   sub slurp { my $f = shift; open(my $fh, "<:raw", $f) or return undef; local $/; my $s = <$fh>; close $fh; $s // "" }
   sub nul_list { my $f = shift; grep { length } split /\0/, (slurp($f) // fail("$f: $!")) }
@@ -157,22 +179,36 @@ perl -e '
   }
 
   # Direction 3: each Requirement ID in a test file, once per file.
-  %seen = ();
-  for my $test (sort grep { $tracked{$_} && -f $_ && !$seen{$_}++ } nul_list($tests_list), @verification_paths) {
-    my $content = slurp($test) // fail("$test: $!");
+  # Each ID cited in a file, once per file; a finding when it is not live.
+  sub check_citations {
+    my ($file, $content) = @_;
     my %cited;
     while ($content =~ /(?<![A-Za-z0-9])(req-([a-z]{3})-[0-9]+)(?![0-9])/g) {
       my ($id, $code) = ($1, $2);
       next if $cited{$id}++;
       my $state = defined $area_file{$code} ? $defined{$area_file{$code}}{$id} : undef;
-      if (!defined $state) { push @findings, "$test: $id: undefined" }
-      elsif ($state eq "retired") { push @findings, "$test: $id: retired" }
+      if (!defined $state) { push @findings, "$file: $id: undefined" }
+      elsif ($state eq "retired") { push @findings, "$file: $id: retired" }
     }
+  }
+  %seen = ();
+  my %is_test;
+  for my $test (sort grep { $tracked{$_} && -f $_ && !$seen{$_}++ } nul_list($tests_list), @verification_paths) {
+    $is_test{$test} = 1;
+    check_citations($test, slurp($test) // fail("$test: $!"));
+  }
+
+  # Direction 4: each Requirement ID in a source file, once per file.
+  my %is_ignored = map { $_ => 1 } nul_list($ignored_list);
+  for my $src (sort grep { !$is_test{$_} && !$is_ignored{$_} && !m{^(?:docs|.scratch)/} && -f $_ } keys %tracked) {
+    my $content = slurp($src) // fail("$src: $!");
+    next if $content =~ /\0/;
+    check_citations($src, $content);
   }
 
   print "$_\n" for @findings;
   exit(@findings ? 1 : 0);
-' -- "$BASH" "$lib/req-check.sh" "$scratch/tracked" "$scratch/tests"
+' -- "$BASH" "$lib/req-check.sh" "$scratch/tracked" "$scratch/tests" "$scratch/ignored"
 code=$?
 # Any other exit (perl dying, or missing) is an error, never "no findings".
 case "$code" in 0|1) exit "$code" ;; *) exit 2 ;; esac

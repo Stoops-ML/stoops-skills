@@ -240,6 +240,55 @@ check "d1deleted: the test file is tracked but gone from the working tree" eval 
 expect "d1: a tracked test file missing from the working tree says so" 1 \
 'docs/requirements/authentication.md: req-aut-001: tests/a.test.sh is missing from the working tree'
 
+# --- Direction 4: source → requirement ---
+
+new_repo d4
+req authentication.md req-aut-001 implemented 'inspection: read it'
+req authentication.md req-aut-003 approved 'test: TBD'   # live and never cited
+retired authentication.md req-aut-002 'test: TBD'
+req authentication.md req-pay-003 approved 'test: TBD'   # in the wrong Area's file
+file src/login.py '# req-aut-001
+def a(): pass  # req-aut-002 old
+# req-aut-009 typo, req-xyz-001 no such area, req-zzz-001 only in the README
+# req-aut-009 again, AUTH-12 is a Legacy ID, prereq-aut-055 is not an ID
+# req-pay-003 wrong file'
+file src/deep/other.go '// req-pay-002 nested'
+file src/ignored/gen.py '# req-aut-097'
+file src/test_login_helper.py '# req-aut-096 named by a test pattern, so direction 3 reads it'
+file tests/a.test.sh 'test "req-aut-001 ok" "req-aut-095 test file, read once by direction 3"'
+file docs/notes.md 'See req-aut-098.'
+file docs/adr/0001-x.md 'Decided for req-aut-098.'
+file .scratch/f/issues/01-x.md 'Ticket for req-aut-098.'
+file docs/requirements/.drift-ignore 'src/ignored/'
+printf '# req-aut-099 untracked\n' > src/untracked.py
+printf 'ELF\0\0 req-aut-999 \0\0' > src/blob.bin; git add src/blob.bin
+check "d4: src/untracked.py is untracked" test -z "$(git ls-files src/untracked.py)"
+check "d4: src/blob.bin is tracked and holds req-aut-999 and a NUL" eval 'git ls-files --error-unmatch src/blob.bin >/dev/null && grep -aq req-aut-999 src/blob.bin && [ "$(tr -cd "\0" < src/blob.bin | wc -c)" -gt 0 ]'
+check "d4: src/ignored/gen.py, which must not be read, cites an ID" grep -q 'req-aut-097' src/ignored/gen.py
+expect "d4: undefined and retired IDs in source files are reported, each once per file; live IDs, untracked, docs/, .drift-ignore'd, binary and test files are not (a test file's line is direction 3's, not repeated)" 1 \
+'src/test_login_helper.py: req-aut-096: undefined
+tests/a.test.sh: req-aut-095: undefined
+src/deep/other.go: req-pay-002: undefined
+src/login.py: req-aut-002: retired
+src/login.py: req-aut-009: undefined
+src/login.py: req-xyz-001: undefined
+src/login.py: req-zzz-001: undefined
+src/login.py: req-pay-003: undefined'
+
+# A source file with CRLF line endings, a .drift-ignore with CRLF, and a
+# Citation on the last line with no newline.
+new_repo d4crlf
+req authentication.md req-aut-001 implemented 'inspection: read it'
+mkdir -p src
+printf '# req-aut-001\r\n# req-aut-404 stale\r\n# req-aut-405' > src/a.py; git add src/a.py
+printf 'src/skip.py\r\n' > docs/requirements/.drift-ignore
+file src/skip.py '# req-aut-406'
+git add -A docs/requirements
+check "d4crlf: src/a.py has CRLF line endings" has_cr src/a.py
+expect "d4: a CRLF source file and a CRLF .drift-ignore give the right result" 1 \
+'src/a.py: req-aut-404: undefined
+src/a.py: req-aut-405: undefined'
+
 # --- Whole repo ---
 
 new_repo clean

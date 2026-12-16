@@ -59,7 +59,7 @@ done
 other_word="$(grep -rn -i -E '\b(code trace|annotation)\b|\btag(s|ged)?\b' --include='*.md' "$T" "$ROOT/skills" | grep -v -i -E 'git tag|@tag|<tag' || true)"
 [ -z "$other_word" ] && ok "templates and skills use no other word for a Citation" || fail "another word for Citation: $other_word"
 # The trace check line sits directly under the Verification bullet.
-trace_line='The trace check (`lib/trace-check.sh`) fails when a `test:` pass criterion or a Requirement ID cited in a test doesn'"'"'t resolve.'
+trace_line='The trace check (`lib/trace-check.sh`) fails when a `test:` pass criterion or a Requirement ID cited in a test or in source code (a Citation) doesn'"'"'t resolve.'
 lines "$readme" | grep -A1 -F -- '- **Verification**' | tail -1 | grep -q -F -- "$trace_line" && ok "README names the trace check under the Verification bullet" || fail "README must say, under the Verification bullet: $trace_line"
 ver_attr="$(lines "$readme" | grep -F -- '- **Verification**')"
 echo "$ver_attr" | grep -q -F '`test: <path> "<name>"[; <path> "<name>"]…`' && echo "$ver_attr" | grep -q -F "a path can't contain \`;\` and a test name can't contain \`\";\`" && ok "README gives the test: list form and says a path can't contain ; nor a name \";\"" || fail 'README Verification must give `test: <path> "<name>"[; <path> "<name>"]…` and say a path can'"'"'t contain `;` and a test name can'"'"'t contain `";`'
