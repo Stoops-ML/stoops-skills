@@ -284,6 +284,7 @@ printf '# req-aut-001\r\n# req-aut-404 stale\r\n# req-aut-405' > src/a.py; git a
 printf 'src/skip.py\r\n' > docs/requirements/.drift-ignore
 file src/skip.py '# req-aut-406'
 git add -A docs/requirements
+check "d4crlf: src/skip.py is tracked and holds a Citation" eval 'git ls-files --error-unmatch src/skip.py >/dev/null && grep -q req-aut-406 src/skip.py'
 check "d4crlf: src/a.py has CRLF line endings" has_cr src/a.py
 expect "d4: a CRLF source file and a CRLF .drift-ignore give the right result" 1 \
 'src/a.py: req-aut-404: undefined

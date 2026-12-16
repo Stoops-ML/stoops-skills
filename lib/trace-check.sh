@@ -178,7 +178,6 @@ perl -e '
     push @findings, "$r->{file}: $r->{id}: $_" for @reasons;
   }
 
-  # Direction 3: each Requirement ID in a test file, once per file.
   # Each ID cited in a file, once per file; a finding when it is not live.
   sub check_citations {
     my ($file, $content) = @_;
@@ -191,6 +190,7 @@ perl -e '
       elsif ($state eq "retired") { push @findings, "$file: $id: retired" }
     }
   }
+  # Direction 3: each Requirement ID in a test file, once per file.
   %seen = ();
   my %is_test;
   for my $test (sort grep { $tracked{$_} && -f $_ && !$seen{$_}++ } nul_list($tests_list), @verification_paths) {
@@ -200,7 +200,7 @@ perl -e '
 
   # Direction 4: each Requirement ID in a source file, once per file.
   my %is_ignored = map { $_ => 1 } nul_list($ignored_list);
-  for my $src (sort grep { !$is_test{$_} && !$is_ignored{$_} && !m{^(?:docs|.scratch)/} && -f $_ } keys %tracked) {
+  for my $src (sort grep { !$is_test{$_} && !$is_ignored{$_} && !m{^(?:docs|\.scratch)/} && -f $_ } keys %tracked) {
     my $content = slurp($src) // fail("$src: $!");
     next if $content =~ /\0/;
     check_citations($src, $content);

@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change — this repo has no `docs/requirements/` area files
 - [x] A source file citing an ID whose area code isn't in the Areas table, or whose number isn't in the area file, is `undefined`; one citing a retired requirement is `retired` (`tests/trace-check.test.sh`)
