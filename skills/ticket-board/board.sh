@@ -20,6 +20,7 @@
 # last and opens it with the platform's opener. Each page written has its own version,
 # which version.js beside it repeats, so that an open tab can tell it has been
 # rewritten and reload. Each file is replaced whole, and neither until both are written.
+# hooks/board-refresh.sh adds to version.js that a rewrite failed; replacing it clears that.
 # The page's modification time is the moment this run began reading, not when it finished:
 # hooks/board-refresh.sh rewrites the page when the tickets changed after it, and a run
 # leaves a page in place whose run began reading later than it did.

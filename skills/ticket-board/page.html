@@ -114,7 +114,9 @@
   #next .cmd { margin-left: auto; }
   .cmd code { font-size: 13px; background: var(--soft); border-radius: 4px; padding: 1px 6px; }
   .cmd .icon { display: inline-grid; place-items: center; flex: none; }
-  #age + button { margin-top: 6px; display: block; height: auto; padding: 4px 9px; text-align: left; overflow-wrap: anywhere; }
+  #failed { color: var(--ink); font-weight: 600; }
+  #failed:not(:empty)::before { content: "⚠ "; color: var(--s4); }
+  #refresh { margin-top: 6px; display: block; height: auto; padding: 4px 9px; text-align: left; overflow-wrap: anywhere; }
 
   a.row { color: inherit; text-decoration: none; }
   /* While a reload puts the reader back, every row has its real height, not an estimate. */
@@ -216,7 +218,7 @@
     <a id="all">All tickets</a>
     <h2>Features</h2>
     <nav id="features" aria-label="Features"></nav>
-    <footer>Generated @@GENERATED@@<br><span id="age"></span><button type="button" class="btn" id="refresh">Copy /ticket-board --html</button></footer>
+    <footer>Generated @@GENERATED@@<br><span id="age"></span><p id="failed" role="status"></p><button type="button" class="btn" id="refresh">Copy /ticket-board --html</button></footer>
   </aside>
   <main>
     <div id="board">
@@ -1207,9 +1209,9 @@
   window.addEventListener("pagehide", savePlace);
 
   // Follows the page as it is rewritten. The version file beside it sets `boardLatest` to the
-  // version last written; a page opened from disk can read no other file, and that one only as a
-  // script. The tab remembers the versions it has reloaded for, so that a page and a version file
-  // that disagree can't make it loop.
+  // version last written, and its `failed` when an update has failed since; a page opened from
+  // disk can read no other file, and that one only as a script. The tab remembers the versions it
+  // has reloaded for, so that a page and a version file that disagree can't make it loop.
   var reloadedFor = stored("tb-reloaded") || [];
   function lookForNewer() {
     var file = el("script");
@@ -1218,11 +1220,18 @@
       var latest = window.boardLatest;
       delete window.boardLatest;
       newer = latest && latest.version && latest.version !== data.version ? latest.version : null;
+      if (latest) showFailure(latest.failed);
       reloadWhenFree();
     };
     file.onerror = function () { file.remove(); };
     file.src = "version.js?" + Math.random();
     document.head.appendChild(file);
+  }
+  // Says beside the page's age that the last update failed. Changed only when it differs, since a
+  // screen reader announces each change.
+  function showFailure(failed) {
+    var words = failed ? "Last update failed" : "";
+    if ($("failed").textContent !== words) $("failed").textContent = words;
   }
   // Reloads for the newer version, if there is one. Not under someone typing in search or
   // choosing from a dropdown: it runs again when the dropdown closes or the typing has stopped.

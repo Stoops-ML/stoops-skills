@@ -213,7 +213,8 @@ c_bad_input() {   # the hook runs in a repo it would act on, if it went by its o
   done
   rewrites "$1"
 }
-c_rewrite_fails() {
+# Without a perl that works, the failure can't be recorded either.
+c_no_perl() {
   local was bin="$PWD.bin"; write_page; was="$(cksum < "$PAGE")"
   ticket .scratch/feat 01 claimed; mkdir "$bin"
   printf '#!/usr/bin/env bash\necho ran > %q; echo noise; echo noise >&2; exit 3\n' "$bin/ran" > "$bin/perl"; chmod +x "$bin/perl"
@@ -277,6 +278,55 @@ echo 'package Waits;
   }
   1;' > "$tmp/lib/Waits.pm"
 
+# A rewrite that fails. What the version file says of it is a script the page runs: that the
+# page understands it is for tests/page-check.sh, which has this hook fail in front of an open tab.
+VERSION_FILE=.scratch/.status/version.js
+marks() { grep -c 'failed = true' "$VERSION_FILE"; }   # how many times the version file says so
+FAILS='echo noise; echo noise >&2; (exit 3)'
+# kept <name> <page's checksum>: a failed rewrite left the page as it was, was recorded once beside
+# the page's own version, and was silent.
+kept() {
+  if [ "$(cksum < "$PAGE")" != "$2" ]; then fail "$1" "the page changed"
+  elif [ "$(marks)" != 1 ]; then fail "$1" "the failure is recorded $(marks) times, 1 expected: $(< "$VERSION_FILE")"
+  elif [ "$(version "$VERSION_FILE")" != "$(version)" ]; then fail "$1" "the version file lost the page's version: $(< "$VERSION_FILE")"
+  elif [ -n "$said" ]; then fail "$1" "$said"
+  else return 0; fi
+  return 1
+}
+c_fails() {   # c_fails <name> <hook|hand>: what makes the good write that follows
+  local was; write_page; was="$(cksum < "$PAGE")"; stand_in "$FAILS"
+  ticket .scratch/feat 01 claimed; fire PostToolUse:Edit
+  if [ "$(starts)" != 1 ]; then fail "$1" "$(starts) rewrites began, 1 expected"; return; fi
+  kept "$1" "$was" || return
+  fire Stop:
+  if [ "$(starts)" != 2 ]; then fail "$1" "the next check didn't try again"; return; fi
+  kept "$1" "$was" || return
+  if [ "$2" = hand ]; then write_page; else stand_in 'bash "$REAL_BOARD" "$@"'; fire Stop:; fi
+  if ! status_is 01 claimed; then fail "$1" "no good write followed"
+  elif [ "$(marks)" != 0 ]; then fail "$1" "the good write didn't clear the failure: $(< "$VERSION_FILE")"
+  else settled "$1"; fi
+}
+# The page has every change by the time the rewrite fails, as when a run by hand overtook it. A
+# failure recorded now would stay until the next change, since nothing is left to rewrite.
+c_fails_overtaken() {
+  write_page; stand_in 'bash "$REAL_BOARD" "$@"; (exit 3)'
+  ticket .scratch/feat 01 claimed; fire PostToolUse:Edit
+  if [ "$(starts)" != 1 ] || ! status_is 01 claimed; then fail "$1" "$(starts) rewrites began, 1 expected, or the change isn't on the page"
+  elif [ "$(marks)" != 0 ]; then fail "$1" "a page that is up to date says its update failed"
+  else settled "$1"; fi
+}
+c_fails_unwritable() {
+  local was dir=.scratch/.status f; write_page; was="$(cat "$dir"/* "$dir/.gitignore" | cksum)"
+  ticket .scratch/feat 01 claimed
+  chmod a-w "$dir"/* "$dir/.gitignore" "$dir"
+  for f in "$dir"/* "$dir/.gitignore"; do
+    if (: >> "$f") 2>/dev/null; then chmod -R u+w "$dir"; fail "$1" "setup: $f can still be written"; return; fi
+  done
+  fire PostToolUse:Edit
+  chmod -R u+w "$dir"
+  if [ "$was" != "$(cat "$dir"/* "$dir/.gitignore" | cksum)" ]; then fail "$1" "something was written"; else rewrites "$1"; fi
+}
+
 # At most 3 rewrites for ten runs: the one that was going, one for what changed during it, and
 # one by a run that looked before a rewrite ended and began its own after.
 c_burst() {
@@ -295,6 +345,7 @@ c_last_lands() {
   if ! soon status_is 01 claimed; then fail "$1" "the first rewrite never came"; return; fi
   ticket .scratch/feat 02 claimed; fire PostToolUse:Edit
   if [ "$(starts)" != 1 ] || ! kill -0 "$first" || status_is 02 claimed; then fail "$1" "the second run didn't leave it to the first: $(< "$LOG")"; return; fi
+  if [ "$(marks)" != 0 ]; then fail "$1" "the second run recorded a failure"; return; fi
   : > "$GATE"; wait "$first"; heard 1
   if ! status_is 02 claimed; then fail "$1" "the change made during the rewrite is missing:"$'\n'"$(shown)"
   elif [ "$(starts)" != 2 ]; then fail "$1" "$(starts) rewrites, 2 expected"
@@ -335,15 +386,18 @@ c_killed() {
 # Hangs, with a child that TERM stops, and itself deaf to TERM.
 HANGS='sleep 300 & echo "$!" >> "$LOG.pids"; echo "$$" >> "$LOG.pids"; trap "" TERM; echo hanging >> "$LOG"; sleep 300'
 c_hangs() {
-  local was pid SECONDS=0; write_page; was="$(version)"; stand_in "$HANGS"
+  local was pid SECONDS=0; write_page; was="$(cksum < "$PAGE")"; stand_in "$HANGS"
   ticket .scratch/feat 01 claimed; BOARD_REFRESH_GIVE_UP=10 fire PostToolUse:Edit
   if [ "$SECONDS" -gt 120 ]; then fail "$1" "it took $SECONDS s to give up"; return; fi
-  if [ "$(starts)" != 1 ] || [ "$was" != "$(version)" ]; then fail "$1" "$(starts) rewrites began, 1 expected, or the page changed"; return; fi
+  if [ "$(starts)" != 1 ]; then fail "$1" "$(starts) rewrites began, 1 expected"; return; fi
+  kept "$1" "$was" || return
   while read -r pid; do
     soon gone "$pid" || { fail "$1" "process $pid is still running"; return; }
   done < "$LOG.pids"
   stand_in 'bash "$REAL_BOARD" "$@"'; fire Stop:
-  if ! status_is 01 claimed; then fail "$1" "the next check didn't rewrite"; else settled "$1"; fi
+  if ! status_is 01 claimed; then fail "$1" "the next check didn't rewrite"
+  elif [ "$(marks)" != 0 ]; then fail "$1" "the next check didn't clear the failure"
+  else settled "$1"; fi
 }
 c_hangs_killed() {
   local name="$1" run pid; write_page; stand_in "$HANGS"
@@ -354,6 +408,7 @@ c_hangs_killed() {
   while read -r pid; do
     soon gone "$pid" || { fail "$1" "process $pid is still running"; return; }
   done < "$LOG.pids"
+  if ! soon grep -q 'failed = true' "$VERSION_FILE"; then fail "$1" "the failure isn't recorded"; return; fi
   stand_in 'bash "$REAL_BOARD" "$@"'
   next_lands() { fire Stop:; status_is 01 claimed; }
   if ! soon next_lands; then fail "$1" "the next check didn't rewrite"; else settled "$1"; fi
@@ -438,7 +493,12 @@ queue "overlap: two worktrees rewrite independently" c_two_worktrees
 queue "off: no page, nothing is written" c_no_page
 queue "off: a deleted page isn't written again" c_page_deleted
 queue "bad input: malformed, empty or no longer there, nothing happens" c_bad_input
-queue "bad input: a rewrite that fails keeps the page, silently" c_rewrite_fails
+
+queue "failure: recorded beside the same page, tried again by the next check, cleared by a good rewrite" c_fails hook
+queue "failure: cleared by a good run by hand" c_fails hand
+queue "failure: not recorded when the page is up to date all the same" c_fails_overtaken
+queue "failure: nothing beside the page can be written, silently" c_fails_unwritable
+queue "failure: no perl that works, silently" c_no_perl
 
 if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi
 if [ "$JOBS" -gt 1 ]; then

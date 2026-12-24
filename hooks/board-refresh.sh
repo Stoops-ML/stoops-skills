@@ -44,9 +44,8 @@ page=.scratch/.status/index.html
 # Directories count too: they change when a file in them is added, renamed or deleted. This
 # compares the time of the last change of any kind (ctime), since a file copied over another
 # can bring an old modification time with it. Three levels reach a feature's issues/*.md.
-changed() {
-  [ -n "$(find -L .scratch -maxdepth 3 -path .scratch/.status -prune -o \( -type d -o -name '*.md' \) -cnewer "$page" -print)" ]
-}
+find_changed=(find -L .scratch -maxdepth 3 -path .scratch/.status -prune -o \( -type d -o -name '*.md' \) -cnewer "$page" -print)
+changed() { [ -n "$("${find_changed[@]}")" ]; }
 
 # A rewrite takes about 3 s. One still going after this many seconds has hung: it is stopped
 # with everything it started. (The variable is for the tests.)
@@ -62,29 +61,50 @@ give_up="${BOARD_REFRESH_GIVE_UP:-60}"
 # The process holding the claim leaves the hook's process group, so that it still times the
 # rewrite when the hook is killed. The board script gets a group of its own, so that all of it
 # can be stopped: first by TERM, so that it removes its unfinished files, then after 2 s by KILL.
+# A rewrite that failed or was given up on is recorded in the version file, for an open tab to
+# show; the next good write replaces that file. The record is a line added to the file as it was
+# opened before looking for changes: one that a good write has replaced since gets no record, and
+# with nothing left to rewrite there is none either, since no later check would clear it.
 rewrite() {
   perl -MFcntl=:flock -MPOSIX=:sys_wait_h -e '
-    my ($file, $give_up, @board) = @ARGV;
+    my ($file, $version_file, $give_up, $words) = splice @ARGV, 0, 4;
+    my @find_changed = splice @ARGV, 0, $words;
+    my @board = @ARGV;
+    sub failed {
+      if (open my $version, "+>>", $version_file) {
+        seek $version, 0, 0;
+        my $recorded = grep /failed = true/, <$version>;
+        my $changed;
+        if (open my $found, "-|", @find_changed) { $changed = <$found> }
+        print $version "(window.boardLatest = window.boardLatest || {}).failed = true;\n" if defined $changed && !$recorded;
+        close $version;
+      }
+      exit 1;
+    }
     setpgrp;
-    open my $claim, ">>", $file or exit 1;   # closed in the board script, which so never holds it
+    open my $claim, ">>", $file or failed();   # closed in the board script, which so never holds it
     flock $claim, LOCK_EX | LOCK_NB or !$!{EWOULDBLOCK} or exit 1;
-    defined(my $group = fork) or exit 1;
+    defined(my $group = fork) or failed();
     if (!$group) { setpgrp; exec @board or exit 1 }
     my $stop = sub {
+      $SIG{$_} = "IGNORE" for qw(ALRM HUP INT TERM);
       kill TERM => -$group;
       for (1 .. 20) {
         waitpid $group, WNOHANG;
-        kill 0 => -$group or exit 1;
+        kill 0 => -$group or failed();
         select undef, undef, undef, 0.1;
       }
       kill KILL => -$group;
-      exit 1;
+      failed();
     };
     $SIG{$_} = $stop for qw(ALRM HUP INT TERM);
     alarm $give_up;
     waitpid $group, 0;
-    exit($? ? 1 : 0);
-  ' .scratch/.status/.gitignore "$give_up" bash --noprofile --norc "$board" --html --no-open </dev/null
+    my $code = $?;
+    alarm 0;
+    failed() if $code;
+  ' .scratch/.status/.gitignore .scratch/.status/version.js "$give_up" "${#find_changed[@]}" "${find_changed[@]}" \
+    bash --noprofile --norc "$board" --html --no-open </dev/null
 }
 
 # It looks again only after letting go: a change whose own run stopped at the claim was made

@@ -14,6 +14,7 @@ Overrides, for trying the check itself:
   PAGE_CHECK_CHROME  the Chrome executable to drive (a missing one)
 """
 
+import json
 import operator
 import os
 import shutil
@@ -1551,6 +1552,7 @@ def group_live(browser) -> None:
     live_gone(browser)
     live_narrow(browser)
     live_waiting(browser)
+    live_failed(browser)
 
 
 def place_repo(repo: Path) -> None:
@@ -1769,6 +1771,87 @@ def live_waiting(browser) -> None:
         got = is_open(page, "status"), reloads(page, lambda: announce(repo, "left open"))
         check("live: a dropdown left open on the board doesn't hold back a ticket page", got == (True, True), got)
         check("live: no script errors when waiting", not errors, errors)
+
+
+def fail_update(repo: Path) -> None:
+    """Have the plugin's hook try to rewrite the page after a change, with a board script that fails."""
+    plugin = repo.parent / "plugin"
+    write(plugin / "hooks/board-refresh.sh", (ROOT / "hooks/board-refresh.sh").read_text(encoding="utf-8"))
+    write(plugin / "skills/ticket-board/board.sh", "exit 1\n")
+    ticket(repo, "login", 2, "Lock after five failures", "ready-for-agent", "01")
+    event = json.dumps({"hook_event_name": "Stop", "cwd": str(repo)})
+    subprocess.run([BASH, (plugin / "hooks/board-refresh.sh").as_posix()], input=event.encode(), check=True)
+
+
+FAILED = "Last update failed"
+
+
+def notice(page) -> str:
+    """The failure notice, where a reader sees it: beside the page's age."""
+    return page.locator("aside footer #failed").inner_text().strip() if page.locator("#failed:visible").count() else ""
+
+
+def notices(page) -> bool:
+    """Whether the notice comes up by itself, about as soon as the page looks."""
+    try:
+        page.wait_for_function("t => document.querySelector('aside footer').innerText.includes(t)", arg=FAILED, timeout=3000)
+        return True
+    except PlaywrightError:
+        return False
+
+
+def live_failed(browser) -> None:
+    with written_url(live_repo) as url, opened(browser, url) as (page, errors, requests):
+        repo = repo_of(url)
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        ticket_tab, feature_tab = page.context.new_page(), page.context.new_page()
+        ticket_tab.goto(url + "#/ticket/login/02")
+        feature_tab.goto(url + "#/feature/login")
+        tabs_open = {"the board": page, "a ticket page": ticket_tab, "a Feature page": feature_tab}
+        page.wait_for_timeout(2500)
+        got = [notice(tab) for tab in tabs_open.values()]
+        check("live: no failure notice while updates succeed", got == ["", "", ""], got)
+        # What a screen reader announces is a change inside a live region that was already there.
+        spoken = page.locator("footer").get_by_role("status")
+        got = spoken.count(), spoken.all_inner_texts()
+        check("live: the notice's live region is there before it is needed", got == (1, [""]), got)
+
+        for tab in tabs_open.values():
+            mark(tab)
+        page.evaluate("""() => { window.spoken = 0;
+            new MutationObserver(() => window.spoken++).observe(document.querySelector('footer [role=status]'), { childList: true, characterData: true, subtree: true }) }""")
+        fail_update(repo)
+        for name, tab in tabs_open.items():
+            got = notices(tab), notice(tab), tab.evaluate("window.before === true")
+            check(f"live: {name} says in words that an update failed, without reloading", got == (True, FAILED, True), got)
+        got = spoken.all_inner_texts()
+        check("live: a screen reader is told", got == [FAILED], got)
+        page.wait_for_timeout(4500)
+        got = page.evaluate("window.spoken")
+        check("live: once, not each time the page looks", got == 1, got)
+        got = page.inner_text("#age"), copied(page, page.locator("#refresh"))
+        check("live: the age and the refresh button are still there", got == ("Less than a minute old", ("/ticket-board --html", "Copied")), got)
+        check("live: the last good page is still there", "Lock after five failures" not in ticket_tab.inner_text("main") and title(ticket_tab) != "", title(ticket_tab))
+
+        late = page.context.new_page()
+        late.goto(url)
+        got = notices(late), notice(late)
+        check("live: a tab opened after the failure says so too", got == (True, FAILED), got)
+
+        for name, address in (("the board", "#/"), ("a ticket page", "#/ticket/login/02"), ("a Feature page", "#/feature/login")):
+            late.set_viewport_size({"width": NARROW, "height": 800})
+            late.goto(url + address)
+            got = notices(late), late.evaluate(SIDEWAYS)
+            check(f"live: with the notice {name} doesn't scroll sideways at {NARROW} px", got == (True, []), got)
+
+        write_page(repo)
+        for name, tab in tabs_open.items():
+            reloaded(tab)
+            tab.wait_for_timeout(2500)  # it has looked at the version file again
+            got = notice(tab), "Lock after five failures" in tab.inner_text("main")
+            check(f"live: after the next good write {name} reloads and the notice is gone", got == ("", True), got)
+        check("live: no script errors around a failure", not errors, errors)
+        check("live: no network requests around a failure", not requests, requests)
 
 
 GROUPS = {
