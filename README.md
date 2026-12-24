@@ -221,9 +221,21 @@ login-hardening
 ```
 
 - By default only open tickets are shown: anything not `resolved` or `wontfix`.
-- `--all` adds the resolved and wontfix tickets.
-- `--html` also writes the board as a self-contained HTML page at `.scratch/.status/index.html` (gitignored), prints its path and opens it in your browser; add `--no-open` to write it without opening it. The page holds every ticket, with or without `--all` or a feature name, and opens with closed tickets hidden. On it you can tick any combination of features, statuses, types and blocked or free, sort, search the full text of tickets, Specs and maps, and see a status bar per feature. From the keyboard, `/` reaches search, `j` and `k` move between tickets and Enter opens one. Click a ticket to read it on its own page, with its links to other tickets and its file's path, ready to copy or open in VS Code. The page is a snapshot, not a live view: it shows when it was generated, and each run with `--html` rewrites it.
-- A feature name, such as `/ticket-board ticket-board`, shows only that feature. An unknown name lists the features there are.
+- `--all` adds the resolved and wontfix tickets to the terminal board. It changes nothing in the page, which always has them.
+- A feature name, such as `/ticket-board ticket-board`, shows only that feature. An unknown name lists the features there are. With `--html` the page still holds every feature, and starts on the named feature's page.
+- `--html` also writes the board as a self-contained HTML page at `.scratch/.status/index.html` (gitignored), prints its path and opens it in your browser.
+- `--no-open`, with `--html`, writes the page without opening it.
+
+### The page
+
+The page works offline and makes no network request. It is a snapshot, not a live view: it says when it was generated and how old that is, copies the command that refreshes it, and each run with `--html` rewrites it. It holds the full text of every ticket, Spec and map, so anyone you send the file to can read all of them.
+
+- **The board** lists tickets grouped by feature, each with its status, its type, whether it is blocked and how many of its criteria are ticked, under a status bar per feature. A sidebar gives every feature's open count and how much of it is closed. Closed tickets are hidden until you tick their statuses.
+- **Up next** gives each feature's frontier ticket and copies the command that starts it.
+- **Flags** mark a ticket with a missing or unrecognised status, one that waits on a ticket that doesn't exist, and a resolved one with unticked criteria.
+- **Filters and search.** Tick any combination of features, statuses, types and blocked or free, sort by number, title, status or progress, and search the full text of tickets, Specs and maps. The page's address keeps them, so reload, Back and bookmarks do too.
+- **Ticket and feature pages.** Click a ticket to read it, with links to its blockers, the tickets it blocks and its neighbours. A feature's page lists all its tickets and shows its Spec and map. Both give the full path, to copy or to open in VS Code.
+- **Keyboard and looks.** `/` reaches search, `j` and `k` move between tickets and Enter opens one. The page follows your system's light or dark setting, with a switch of its own.
 
 ## Matt's other skills
 

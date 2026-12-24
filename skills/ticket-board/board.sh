@@ -45,18 +45,21 @@ done
 # With --html, each feature and ticket is collected raw as one field per line in $records
 # (feature: F, name, note, whether its Spec closed it without tickets, its frontier ticket;
 # ticket: T, feature, path, number, title, status, type, whether it has no status, open,
-# frontier, open blockers, all blockers as written, both space-separated; an empty field is null), and encode_page turns them all into the page's
+# frontier, open blockers, all blockers as written, both space-separated; an empty field is null), and write_page turns them all into the page's
 # two JSON elements in one perl process: the board's data, and the text of each ticket, Spec
-# and map by path, which perl finds and reads there too, so no process is started per file. Titles and other fields drop
+# and map by path, which perl finds and reads there too, so no process is started per file. The same
+# process writes the page, since bash is slow to copy a file of page.html's size. Titles and other fields drop
 # control characters other than tab (newlines already here, so a field can't shift the ones
 # after it); a text keeps every byte. `<`, `>` and `&` are escaped so neither element can be
 # closed from inside.
 records=""
 record() { local r; printf -v r '%s\n' "${@//$'\n'/}"; records+="$r"; }
-encode_page() {   # encode_page <root> <open> <closed> <start feature or empty>, reading $records on stdin
+# The page is page.html with its @@DATA@@ line replaced by the two elements and @@GENERATED@@
+# by the time, with LF line endings. It is left as it was when anything can't be read.
+write_page() {   # write_page <root> <open> <closed> <start feature or empty> <page.html> <page>, reading $records on stdin
   perl -MJSON::PP -e '
     binmode STDIN; binmode STDOUT;
-    my ($root, $open, $closed, $start) = @ARGV;
+    my ($root, $open, $closed, $start, $source, $page) = @ARGV;
     my $js = JSON::PP->new->allow_nonref;
     sub field { my $v = <STDIN>; defined $v or die "board.sh: truncated page data\n"; chomp $v; $v }
     sub json { my $e = $js->encode($_[0]); $e =~ s/</\\u003c/g; $e =~ s/>/\\u003e/g; $e =~ s/&/\\u0026/g; $e }
@@ -119,8 +122,19 @@ encode_page() {   # encode_page <root> <open> <closed> <start feature or empty>,
         push @tickets, "{\"feature\":$feature,\"path\":$key,\"number\":$number,\"title\":$title,\"status\":$status,\"type\":$type,\"open\":$open_t,\"blockedBy\":$open_blockers,\"blockers\":$blockers,\"frontier\":$frontier,\"noStatus\":$no_status,\"criteria\":$criteria}";
       } else { die "board.sh: bad page data record \"$kind\"\n" }
     }
-    print element("board-data", "{\"root\":" . json_or_null($root) . ",\"generated\":" . time . ",\"start\":" . json_or_null($start) . ",\"features\":[" . join(",", @features) . "],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[" . join(",", @tickets) . "]}"),
-      element("board-texts", "{" . join(",", @texts) . "}");
+    my $now = time;
+    my $data = element("board-data", "{\"root\":" . json_or_null($root) . ",\"generated\":" . $now . ",\"start\":" . json_or_null($start) . ",\"features\":[" . join(",", @features) . "],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[" . join(",", @tickets) . "]}")
+      . element("board-texts", "{" . join(",", @texts) . "}");
+    my @at = gmtime $now;
+    my $generated = sprintf "%04d-%02d-%02d %02d:%02d UTC", $at[5] + 1900, $at[4] + 1, @at[3, 2, 1];
+    open my $in, "<:raw", $source or die "board.sh: cannot read $source: $!\n";
+    my $html = do { local $/; <$in> };
+    $html =~ s/\r$//mg;
+    $html =~ s/(?<!\n)\z/\n/;
+    $html =~ s/\@\@GENERATED\@\@/$generated/g;
+    $html =~ s/^\@\@DATA\@\@\n/$data/m;
+    open my $out, ">:raw", $page or die "board.sh: cannot write $page: $!\n";
+    print $out $html and close $out or die "board.sh: cannot write $page: $!\n";
   ' "$@"
 }
 # A feature directory's tickets in number order, ties in glob order (bytewise, under
@@ -234,20 +248,13 @@ for i in "${!features[@]}"; do
   done
 done
 
-# The page: page.html with its @@DATA@@ line replaced by the two JSON elements and
-# @@GENERATED@@ by the time.
 [ "$html" = yes ] || exit 0
 page=.scratch/.status/index.html
-mkdir -p .scratch/.status || exit 1
+[ -d .scratch/.status ] || mkdir -p .scratch/.status || exit 1
 printf '*\n' > .scratch/.status/.gitignore || exit 1
-generated="$(date -u '+%Y-%m-%d %H:%M UTC')"
 # The repo root as the system writes it, but with forward slashes (the page turns them).
 root="$(pwd -W 2>/dev/null || pwd)"
-data="$(printf '%s' "$records" | encode_page "$root" "$page_open" "$page_closed" "$name")" || exit 1
-while IFS= read -r line || [ -n "$line" ]; do
-  line="${line%$'\r'}"
-  if [ "$line" = "@@DATA@@" ]; then printf '%s\n' "$data"; else printf '%s\n' "${line//@@GENERATED@@/$generated}"; fi
-done < "$here/page.html" > "$page" || exit 1
+printf '%s' "$records" | write_page "$root" "$page_open" "$page_closed" "$name" "$here/page.html" "$page" || exit 1
 page_abs="${root%/}/$page"
 echo
 echo "Page: $page_abs"

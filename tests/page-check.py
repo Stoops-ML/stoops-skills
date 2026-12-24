@@ -758,10 +758,17 @@ def group_speed(browser) -> None:
         check("speed: the page lists 500 tickets", listed == 500, listed)
         check("speed: the filter narrows them", 0 < narrowed < 500, narrowed)
         check("speed: a search every text matches keeps them all", matched == narrowed, (matched, narrowed))
-        print(f"       500 tickets: loaded in {statistics.median(loads):.0f} ms (slowest {max(loads):.0f} ms)")
-        print(f"       500 tickets: filter applied in {statistics.median(filters):.0f} ms (slowest {max(filters):.0f} ms)")
-        print(f"       500 tickets: first search in {statistics.median(searches):.0f} ms (slowest {max(searches):.0f} ms)")
-        print(f"       500 tickets: ticket opened in {statistics.median(opens):.0f} ms (slowest {max(opens):.0f} ms)")
+        # The Spec's limits, held to the median of the five runs.
+        for what, times, limit in (
+            ("the board loads within 300 ms", loads, 300),
+            ("a filter applies in under 50 ms", filters, 50),
+            ("the first search, which parses the texts, takes under 50 ms", searches, 50),
+            ("a ticket opens in under 50 ms", opens, 50),
+        ):
+            took = f"median {statistics.median(times):.0f} ms, slowest {max(times):.0f} ms"
+            print(f"       500 tickets: {what}: {took}")
+            within = statistics.median(times) <= limit if limit == 300 else statistics.median(times) < limit
+            check(f"speed: {what}", within, took)
 
 
 # Ticket pages
