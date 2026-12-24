@@ -25,8 +25,9 @@
 set -u
 BUDGET_FULL="${ALL_BUDGET_FULL:-300}"                # seconds, for a full run
 BUDGET_SELECTIVE="${ALL_BUDGET_SELECTIVE:-120}"      # seconds, for a selective run (--since)
-# Changed files that select no suite: tickets, specs and docs.
-IGNORE=(.scratch/ docs/ GLOSSARY.md CODING_STANDARDS.md CLAUDE.md .claude-plugin/plugin.json)
+# Changed files that select no suite: tickets, specs, docs, and the page's
+# browser check, which is run by hand.
+IGNORE=(.scratch/ docs/ GLOSSARY.md CODING_STANDARDS.md CLAUDE.md .claude-plugin/plugin.json 'tests/page-check.*')
 
 usage() { echo "usage: bash tests/all.sh [--serial] [--since <ref>]" >&2; exit 2; }
 serial=0 selective=0 since=""

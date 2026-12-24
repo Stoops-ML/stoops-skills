@@ -148,9 +148,10 @@ ran_only() { [ "$(cd ran && printf '%s ' *)" = "$* " ]; }
 has_line() { printf '%s\n' "$out" | grep -qxF "$1"; }
 
 new_repo sel
-mkdir -p lib skills/c other docs .scratch .claude-plugin
+mkdir -p lib skills/c other docs .scratch .claude-plugin tests
 for f in lib/a.sh lib/b.sh skills/c/run.sh other/x.txt docs/d.md .scratch/t.md \
-         GLOSSARY.md CODING_STANDARDS.md CLAUDE.md .claude-plugin/plugin.json; do echo x > "$f"; done
+         GLOSSARY.md CODING_STANDARDS.md CLAUDE.md .claude-plugin/plugin.json \
+         tests/page-check.sh tests/page-check.py; do echo x > "$f"; done
 COVERS=always stub fast 0 0 "fast passed"
 COVERS=lib/a.sh stub a 0 0 "a passed"
 COVERS='lib/b*.sh' stub b 0 0 "b passed"
@@ -181,7 +182,7 @@ check "since: a change to the runner selects every suite" ran_only a b c fast
 check "since: says the runner changed" has_line "Every suite: the runner (tests/all.sh) changed"
 
 reset
-for f in docs/d.md .scratch/t.md GLOSSARY.md CODING_STANDARDS.md CLAUDE.md .claude-plugin/plugin.json; do echo y >> "$f"; done
+for f in docs/d.md .scratch/t.md GLOSSARY.md CODING_STANDARDS.md CLAUDE.md .claude-plugin/plugin.json tests/page-check.sh tests/page-check.py; do echo y >> "$f"; done
 echo y > docs/new.md; echo y > .scratch/new.md
 run --since "$base"
 check "since: files on the ignore list select nothing (only the always-run suite ran)" ran_only fast
