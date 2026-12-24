@@ -96,6 +96,41 @@
   .st { display: inline-flex; align-items: center; gap: .45em; }
   .st i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
 
+  a.row { color: inherit; text-decoration: none; }
+
+  /* A ticket's page: its text, with its details in a side column. */
+  .page { display: grid; grid-template-columns: minmax(0, 760px) 260px; gap: 48px; max-width: 1070px; margin: 0 auto; padding-top: 22px;
+          overflow-wrap: anywhere; }
+  .crumb { color: var(--dim); }
+  .page h1 { font-size: 25px; line-height: 1.25; margin: 8px 0 12px; }
+  .path { display: flex; align-items: center; gap: 4px; }
+  .path code { margin-right: 4px; }
+  .path .icon { display: inline-grid; place-items: center; flex: none; }
+  .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .page dl { margin: 0; display: grid; gap: 14px; align-content: start; position: sticky; top: 20px; align-self: start; }
+  .page dt { color: var(--dim); font-size: 13px; }
+  .page dd { margin: 3px 0 0; display: grid; gap: 3px; justify-items: start; }
+  .said { position: fixed; z-index: 30; right: 16px; bottom: 16px; background: var(--ink); color: var(--bg); border-radius: 7px; padding: 6px 12px; }
+  .said:empty { display: none; }
+
+  .md { font-size: 15px; line-height: 1.6; margin-top: 22px; }
+  .md > *, .md li > * { margin: 0 0 12px; }
+  .md h2 { font-size: 18px; color: var(--ink); padding: 10px 0 0; }
+  .md h3 { font-size: 16px; }
+  .md h4, .md h5, .md h6 { font-size: 15px; }
+  .md ul, .md ol { padding-left: 24px; }
+  .md li > ul, .md li > ol { margin: 0; }
+  .md li.task { list-style: none; }
+  .md li.task > input { width: 15px; height: 15px; margin: 0 7px 0 -22px; vertical-align: -2px; }
+  .md code { font-size: 13px; background: var(--soft); border-radius: 4px; padding: 1px 4px; }
+  .md pre { background: var(--soft); border-radius: 8px; padding: 10px 12px; white-space: pre-wrap; }
+  .md pre code { padding: 0; }
+  .md blockquote { border-left: 3px solid var(--line); padding-left: 14px; color: var(--dim); }
+  .md hr { border: 0; border-top: 1px solid var(--line); }
+  .md table { border-collapse: collapse; width: 100%; }
+  .md th, .md td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; }
+  [hidden] { display: none !important; }
+
   .empty { padding: 40px 0; display: grid; gap: 14px; justify-items: start; }
   .empty h2 { font-size: 22px; color: var(--ink); padding: 0; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 12px; justify-self: stretch; }
@@ -122,6 +157,8 @@
     aside { position: static; height: auto; max-height: 240px; border-right: 0; border-bottom: 1px solid var(--line); }
     main { padding: 0 16px 48px; }
     .top { position: static; }
+    .page { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+    .page dl { position: static; order: -1; }
     /* A dropdown opens under the whole filter row, so that it can't reach past the page. */
     .dd { position: static; }
     .pop { top: 100%; }
@@ -139,6 +176,7 @@
     <footer>Generated @@GENERATED@@</footer>
   </aside>
   <main>
+    <div id="board">
     <div class="top">
       <div class="filters" id="filters">
         <input id="q" type="search" placeholder="Search titles" aria-label="Search titles">
@@ -147,16 +185,21 @@
       <div class="sort" id="sort" role="group" aria-label="Sort by"><span>Sort by</span></div>
     </div>
     <div id="results"></div>
+    </div>
+    <div id="ticket" class="page" hidden></div>
   </main>
 </div>
+<p class="said" id="said" role="status"></p>
+<template id="icon-copy"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.500 5.500h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1ZM10.500 3.500V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v6.500a1 1 0 0 0 1 1h.5"/></svg></template>
+<template id="icon-code"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.500 4.500 2 8l3.500 3.500M10.500 4.500 14 8l-3.500 3.500"/></svg></template>
 
-<script type="application/json" id="board-data">
 @@DATA@@
-</script>
 <script>
 (function () {
   "use strict";
   var data = JSON.parse(document.getElementById("board-data").textContent);
+  // An empty file, or one with no heading, has no title.
+  data.tickets.forEach(function (t) { t.title = t.title || "(no title)"; });
   var STATUSES = ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "claimed", "resolved", "wontfix"];
   var KEYS = ["feature", "status", "type", "blocked"];
   var LABELS = { feature: "Feature", status: "Status", type: "Type", blocked: "Blocked" };
@@ -287,14 +330,33 @@
     return b;
   }
 
+  // A ticket's address is its feature and number; where two share a number, the file name.
+  function stem(t) { return t.path.slice(t.path.lastIndexOf("/") + 1, -3); }
+  function sameNumber(a, b) { return Number(a) === Number(b); }
+  function ticketHref(t) {
+    var shared = data.tickets.some(function (o) { return o !== t && o.feature === t.feature && sameNumber(o.number, t.number); });
+    return "#/ticket/" + encodeURIComponent(t.feature) + "/" + encodeURIComponent(shared ? stem(t) : t.number);
+  }
+  // The ticket the address names, or null when it names none that exists.
+  function ticketAt(hash) {
+    var parts = hash.split("/"), feature, id;
+    if (parts.length !== 4 || parts[1] !== "ticket") return null;
+    try { feature = decodeURIComponent(parts[2]); id = decodeURIComponent(parts[3]); } catch (e) { return null; }
+    var mine = data.tickets.filter(function (t) { return t.feature === feature; });
+    return mine.find(function (t) { return stem(t) === id; })
+      || mine.find(function (t) { return /^\d+$/.test(id) && sameNumber(t.number, id); }) || null;
+  }
+
   function row(t) {
     var blocked = blockedValue(t) === "blocked" ? "blocked by " + t.blockedBy.join(", ") : blockedValue(t) || "";
     var title = el("span", "title", t.title);
     title.title = t.title;
     var blockedCell = el("span", "cell blocked dim", blocked);
     blockedCell.title = blocked;
-    return add(el("li", "row"), el("span", "num", t.number), statusLabel(t.status), title,
-      el("span", "cell type dim", t.type || ""), blockedCell, el("span", "cell frontier dim", t.frontier ? "frontier" : ""));
+    var link = el("a", "row");
+    link.href = ticketHref(t);
+    return add(el("li"), add(link, el("span", "num", t.number), statusLabel(t.status), title,
+      el("span", "cell type dim", t.type || ""), blockedCell, el("span", "cell frontier dim", t.frontier ? "frontier" : "")));
   }
 
   function group(feature, tickets) {
@@ -336,7 +398,9 @@
     return add(box, tiles);
   }
 
+  var drawn = null;   // the address the rows on the page were drawn for
   function renderResults() {
+    drawn = address();
     var results = $("results");
     results.textContent = "";
     if (!data.tickets.length) {
@@ -382,6 +446,323 @@
   function changed() {
     history.replaceState(null, "", address());
     render();
+    remember();
+  }
+
+  // The full texts stay unparsed until the first page that needs one.
+  var texts = null;
+  function textOf(path) {
+    texts = texts || JSON.parse($("board-texts").textContent);
+    return texts[path] || "";
+  }
+
+  // The text without its title and the header fields the page shows: the first of each,
+  // found as lib/tickets.sh finds them, but never inside fenced code.
+  function body(text) {
+    var seen = {}, fence = null;
+    return text.replace(/^\uFEFF/, "").split(/\r\n?|\n/).filter(function (line) {
+      var mark = /^\s*(`{3,}|~{3,})/.exec(line);
+      if (fence) { if (mark && mark[1].indexOf(fence) === 0) fence = null; return true; }
+      if (mark) { fence = mark[1]; return true; }
+      var field = /^#\s/.test(line) ? "title" : (/^\**(Status|Type|Blocked by):/.exec(line) || [])[1];
+      if (!field || seen[field]) return true;
+      seen[field] = true;
+      return false;
+    });
+  }
+
+  // Paths. The data writes them with forward slashes; a Windows one is shown with backslashes.
+  function fullPath(path) { return data.root.replace(/\/$/, "") + "/" + path; }
+  function nativePath(path) {
+    var full = fullPath(path);
+    return /^([a-z]:|\/\/)/i.test(data.root) ? full.replace(/\//g, "\\") : full;
+  }
+  function codeHref(path) {
+    return "vscode://file/" + encodeURI(fullPath(path).replace(/^\//, "")).replace(/#/g, "%23").replace(/\?/g, "%3F");
+  }
+  // A relative link from the file `from`, as a path from the repo root, or null when it leaves the repo.
+  function inRepo(target, from) {
+    var path = target.replace(/[#?].*$/, "").replace(/\\/g, "/");
+    try { path = decodeURIComponent(path); } catch (e) {}
+    if (!path || /^\//.test(path) || /^[a-z][a-z0-9+.-]*:/i.test(path)) return null;
+    var out = from.split("/").slice(0, -1);
+    var stays = path.split("/").every(function (part) {
+      if (part === "..") return out.pop() !== undefined;
+      if (part !== "." && part !== "") out.push(part);
+      return true;
+    });
+    return stays ? out.join("/") : null;
+  }
+
+  // The markdown the Spec lists, built as elements. Text only ever goes in as text, so nothing
+  // in a file can become markup; anything not listed here stays as it is written.
+  var INLINE = [
+    "\\\\([\\\\`*_\\[\\]()|])",                                    // 1: an escaped character
+    "(`+)([\\s\\S]*?[^`])\\2(?!`)",                                // 2, 3: a code span
+    "\\[((?:[^\\[\\]]|\\[[^\\]]*\\])*)\\]\\(((?:[^()\\s]|\\([^()\\s]*\\))+)(?:\\s+\"[^\"]*\")?\\)", // 4, 5: a link
+    "(https?://[^\\s<>]*[^\\s<>.,;:!?'\")\\]*_])",                 // 6: a bare web address
+    "\\*\\*(?=\\S)([\\s\\S]*?\\S)\\*\\*",                          // 7: bold
+    "(?<!\\w)__(?=\\S)([\\s\\S]*?\\S)__(?!\\w)",                   // 8: bold
+    "(?<![\\w*])\\*(?=[^\\s*])([^*]*[^\\s*])\\*(?![\\w*])",        // 9: italic
+    "(?<!\\w)_(?=[^\\s_])([^_]*[^\\s_])_(?!\\w)"                   // 10: italic
+  ].join("|");
+
+  function webLink(href, label) {
+    var a = el("a");
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    return add(a, label);
+  }
+  function inline(parent, text, from) {
+    var re = new RegExp(INLINE, "g"), at = 0, m;
+    function plain(upTo) { if (upTo > at) parent.appendChild(document.createTextNode(text.slice(at, upTo))); }
+    function within(tag, inner) { var e = el(tag); inline(e, inner, from); return e; }
+    while ((m = re.exec(text))) {
+      var node = null;
+      if (m[1] != null) node = document.createTextNode(m[1]);
+      else if (m[2] != null) node = el("code", null, m[3].replace(/^ (.*) $/, "$1"));
+      else if (m[5] != null) {
+        var label = document.createDocumentFragment(), path = null;
+        inline(label, m[4], from);
+        if (/^https?:[/][/]/i.test(m[5])) node = webLink(m[5], label);
+        else if (m[5].charAt(0) !== "#" && (path = inRepo(m[5], from)) != null) {
+          node = el("a");
+          node.href = codeHref(path);
+          node.appendChild(label);
+        } else node = document.createTextNode(m[0]);
+      }
+      else if (m[6] != null) node = webLink(m[6], document.createTextNode(m[6]));
+      else if (m[7] != null || m[8] != null) node = within("strong", m[7] != null ? m[7] : m[8]);
+      else node = within("em", m[9] != null ? m[9] : m[10]);
+      plain(m.index);
+      parent.appendChild(node);
+      at = m.index + m[0].length;
+    }
+    plain(text.length);
+  }
+
+  var FENCE = /^(\s*)(`{3,}|~{3,})/;
+  var HEADING = /^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
+  var RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
+  var QUOTE = /^ {0,3}>/;
+  var ITEM = /^( *)([-*+]|\d{1,9}[.)])( +|$)(.*)$/;
+  var TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+  function isTable(lines, i) {
+    return lines[i].indexOf("|") >= 0 && i + 1 < lines.length && lines[i + 1].indexOf("|") >= 0 && TABLE_RULE.test(lines[i + 1]);
+  }
+  // Whether line i ends the paragraph before it.
+  function interrupts(lines, i) {
+    var line = lines[i], item = ITEM.exec(line);
+    // A numbered item interrupts only when it is number 1, so a wrapped "2026. " stays text.
+    return FENCE.test(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line) || isTable(lines, i)
+      || !!(item && item[4] && (!/\d/.test(item[2]) || parseInt(item[2], 10) === 1));
+  }
+  function cells(line) {
+    return line.trim().replace(/^\|/, "").replace(/([^\\])\|$/, "$1").split(/(?<!\\)\|/)
+      .map(function (c) { return c.replace(/\\\|/g, "|").trim(); });
+  }
+  function indentOf(line) { return line.length - line.replace(/^ +/, "").length; }
+
+  function blocks(parent, lines, from) {
+    var i = 0;
+    while (i < lines.length) {
+      var line = lines[i], m;
+      if (!line.trim()) i++;
+      else if ((m = FENCE.exec(line))) i = fenced(parent, lines, i, m);
+      else if ((m = HEADING.exec(line))) {
+        // The page's own title is the h1.
+        var head = el("h" + Math.max(2, m[1].length));
+        inline(head, m[2], from);
+        parent.appendChild(head);
+        i++;
+      }
+      else if (RULE.test(line)) { parent.appendChild(el("hr")); i++; }
+      else if (QUOTE.test(line)) {
+        var quoted = [];
+        while (i < lines.length && QUOTE.test(lines[i])) quoted.push(lines[i++].replace(/^ {0,3}> ?/, ""));
+        var quote = el("blockquote");
+        blocks(quote, quoted, from);
+        parent.appendChild(quote);
+      }
+      else if (isTable(lines, i)) i = table(parent, lines, i, from);
+      else if (ITEM.test(line)) i = list(parent, lines, i, from);
+      else {
+        var text = [line.trim()];
+        for (i++; i < lines.length && lines[i].trim() && !interrupts(lines, i); i++) text.push(lines[i].trim());
+        var p = el("p");
+        inline(p, text.join("\n"), from);
+        parent.appendChild(p);
+      }
+    }
+  }
+  function fenced(parent, lines, i, open) {
+    var indent = open[1].length, close = new RegExp("^\\s*" + open[2].charAt(0) + "{" + open[2].length + ",}\\s*$"), code = [];
+    for (i++; i < lines.length && !close.test(lines[i]); i++) code.push(lines[i].slice(Math.min(indent, indentOf(lines[i]))));
+    parent.appendChild(add(el("pre"), el("code", null, code.join("\n"))));
+    return i + 1;
+  }
+  function table(parent, lines, i, from) {
+    var t = el("table");
+    function row(line, tag) {
+      var tr = el("tr");
+      cells(line).forEach(function (text) { var cell = el(tag); inline(cell, text, from); tr.appendChild(cell); });
+      t.appendChild(tr);
+    }
+    row(lines[i], "th");
+    for (i += 2; i < lines.length && lines[i].trim() && lines[i].indexOf("|") >= 0; i++) row(lines[i], "td");
+    parent.appendChild(t);
+    return i;
+  }
+  // A list: the items at one indent. What is indented further belongs to the item above it.
+  function list(parent, lines, i, from) {
+    var first = ITEM.exec(lines[i]), indent = first[1].length, ordered = /\d/.test(first[2]);
+    var box = el(ordered ? "ol" : "ul");
+    if (ordered) box.start = parseInt(first[2], 10);
+    while (i < lines.length) {
+      var m = ITEM.exec(lines[i]);
+      if (!m || m[1].length !== indent || /\d/.test(m[2]) !== ordered || RULE.test(lines[i])) break;
+      var width = indent + m[2].length + (m[3].length || 1), own = [m[4]], loose = false;
+      for (i++; i < lines.length; i++) {
+        var next = lines[i];
+        if (!next.trim()) {
+          var after = i + 1;
+          while (after < lines.length && !lines[after].trim()) after++;
+          if (after === lines.length || indentOf(lines[after]) <= indent) { i = after; break; }
+          loose = true;
+          own.push("");
+        } else if (indentOf(next) > indent) own.push(next.slice(Math.min(width, indentOf(next))));
+        else if (!loose && !interrupts(lines, i) && !ITEM.test(next)) own.push(next);
+        else break;
+      }
+      var item = el("li"), task = /^\[([ xX])\](?: +|$)/.exec(own[0]);
+      if (task) own[0] = own[0].slice(task[0].length);
+      blocks(item, own, from);
+      // A tight item's paragraphs are its own text.
+      if (!loose) item.querySelectorAll(":scope > p").forEach(function (p) { p.replaceWith.apply(p, Array.from(p.childNodes)); });
+      if (task) {
+        var tick = el("input");
+        tick.type = "checkbox";
+        tick.disabled = true;
+        tick.checked = task[1] !== " ";
+        item.className = "task";
+        item.insertBefore(tick, item.firstChild);
+      }
+      box.appendChild(item);
+    }
+    parent.appendChild(box);
+    return i;
+  }
+
+  function icon(name) { return $("icon-" + name).content.cloneNode(true); }
+
+  // Copies from a page opened as a file, the old way where the clipboard API is refused.
+  function copy(text) {
+    var old = function () {
+      var area = el("textarea"), had = document.activeElement, done = false;
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      try { done = document.execCommand("copy"); } catch (e) {}
+      area.remove();
+      if (had) had.focus();
+      say(done ? "Copied" : "Copying failed: select the path and copy it");
+    };
+    if (!navigator.clipboard) return old();
+    navigator.clipboard.writeText(text).then(function () { say("Copied"); }, old);
+  }
+  var saying;
+  function say(words) {
+    $("said").textContent = words;
+    clearTimeout(saying);
+    saying = setTimeout(function () { $("said").textContent = ""; }, 2000);
+  }
+
+  function pathLine(path) {
+    var button = el("button", "icon"), open = el("a", "icon");
+    button.type = "button";
+    button.title = "Copy path";
+    button.setAttribute("aria-label", button.title);
+    button.appendChild(icon("copy"));
+    button.addEventListener("click", function () { copy(nativePath(path)); });
+    open.href = codeHref(path);
+    open.title = "Open in VS Code";
+    open.setAttribute("aria-label", open.title);
+    open.appendChild(icon("code"));
+    return add(el("div", "path"), el("code", null, nativePath(path)), button, open);
+  }
+
+  function ticketLink(t) {
+    var a = el("a", null, t.number + " " + t.title);
+    a.href = ticketHref(t);
+    return a;
+  }
+  function renderTicket(t) {
+    var mine = data.tickets.filter(function (o) { return o.feature === t.feature; }), at = mine.indexOf(t);
+    var crumb = el("a", null, "All tickets");
+    crumb.href = address();
+    var md = el("div", "md");
+    blocks(md, body(textOf(t.path)).map(function (l) { return l.replace(/^[ \t]+/, function (s) { return s.replace(/\t/g, "    "); }); }), t.path);
+    var article = add(el("article"), add(el("p", "crumb"), crumb, document.createTextNode(" / " + t.feature + " / " + t.number)),
+      el("h1", null, t.title), pathLine(t.path), md);
+    var details = el("dl");
+    function detail(term, items) {
+      if (!items.length) return;
+      var dd = el("dd");
+      items.forEach(function (item) { dd.appendChild(item); });
+      add(details, add(el("div"), el("dt", null, term), dd));
+    }
+    var blockers = [];
+    t.blockers.forEach(function (n) {
+      var found = mine.filter(function (o) { return sameNumber(o.number, n); });
+      if (found.length) found.forEach(function (o) { blockers.push(ticketLink(o)); });
+      else blockers.push(el("span", "dim", n + " is missing"));
+    });
+    var blocks_ = mine.filter(function (o) { return o.blockers.some(function (n) { return sameNumber(n, t.number); }); });
+    detail("Status", [statusLabel(t.status)]);
+    detail("Type", t.type ? [el("span", null, t.type)] : []);
+    detail("Blocked by", blockers.length ? blockers : [el("span", "dim", "nothing")]);
+    detail("Blocks", blocks_.length ? blocks_.map(ticketLink) : [el("span", "dim", "nothing")]);
+    detail("Previous", at > 0 ? [ticketLink(mine[at - 1])] : []);
+    detail("Next", at < mine.length - 1 ? [ticketLink(mine[at + 1])] : []);
+    var page = $("ticket");
+    page.textContent = "";
+    add(page, article, details);
+  }
+
+  // Where each board address was scrolled to, so that coming back to it goes there again. It
+  // is kept for the tab too, for a reload on the way.
+  var scrolls = {}, view = null;
+  try { scrolls = JSON.parse(sessionStorage.getItem("tb-scroll:" + location.pathname)) || {}; } catch (e) {}
+  history.scrollRestoration = "manual";
+  function remember() {
+    if (view !== "board" || ticketAt(location.hash)) return;
+    scrolls[address()] = window.scrollY;
+    try { sessionStorage.setItem("tb-scroll:" + location.pathname, JSON.stringify(scrolls)); } catch (e) {}
+  }
+  window.addEventListener("scroll", remember, { passive: true });
+
+  // Shows what the address names: a ticket, or else the board.
+  function route() {
+    var t = ticketAt(location.hash), from = view;
+    view = t ? "ticket" : "board";
+    $("board").hidden = !!t;
+    $("ticket").hidden = !t;
+    if (t) {
+      renderTicket(t);
+      document.title = t.number + " " + t.title;
+      window.scrollTo(0, 0);
+      return;
+    }
+    $("ticket").textContent = "";
+    document.title = "Ticket board";
+    load();
+    syncControls();
+    // Rows already there for this address are kept as they are.
+    if (address() !== drawn) renderResults();
+    if (from !== "board") window.scrollTo(0, scrolls[address()] || 0);
+    else remember();
   }
 
   function dropdown(k) {
@@ -463,10 +844,11 @@
     closeDropdowns(null);
     dd.querySelector("summary").focus();
   });
-  window.addEventListener("hashchange", function () { load(); render(); });
+  window.addEventListener("hashchange", route);
 
   load();
-  render();
+  syncControls();
+  route();
 })();
 </script>
 </body>

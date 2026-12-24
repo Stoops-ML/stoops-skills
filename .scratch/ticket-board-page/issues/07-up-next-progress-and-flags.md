@@ -2,7 +2,7 @@
 
 **What to build:** An Up next strip at the top of the board shows each Feature's frontier ticket with the command that starts it, ready to copy, matching `/whats-next`. Each ticket shows how many of its criteria are ticked, and tickets that look wrong are flagged. The page says how old it is and copies the command that refreshes it. See the spec's decisions on the Up next command, problem flags and criteria progress.
 
-**Blocked by:** 04
+**Blocked by:** none
 
 **Status:** ready-for-agent
 
@@ -22,3 +22,4 @@
 
 - In this repo, two resolved tickets have unticked criteria today: ticket 04 of `spec-driven-workflow` and ticket 11 of `stoops-skills-plugin`. They should be flagged; don't edit them.
 - This ticket and 06 both change the page. Don't work them at the same time.
+- Ticket 04 was taken off `Blocked by:`: this needs only its code, which has landed. What is left on 04 is a check of its two icons by hand.

@@ -22,6 +22,8 @@ import sys
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import quote, urlsplit
+from urllib.request import url2pathname
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
@@ -97,10 +99,10 @@ def big_repo(repo: Path) -> None:
 
 
 @contextmanager
-def written_url(build, *args: str):
+def written_url(build, *args: str, name: str = "repo"):
     """A scratch repo made by `build`, with its page written; gives the page's address."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # under main's scratch directory
-        repo = Path(tmp) / "repo"
+        repo = Path(tmp) / name
         repo.mkdir()
         # board.sh only needs the files; `git init` makes the scratch directory a repo of its own.
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
@@ -507,6 +509,10 @@ def group_narrow(browser) -> None:
         texts = [t.strip() for t in page.locator("#results .row .st").all_inner_texts()]
         check(f"narrow: every row still writes its status at {NARROW} px", len(texts) == 7 and all(texts), texts)
         check(f"narrow: closed tickets add no sideways scroll", not page.evaluate(SIDEWAYS), page.evaluate(SIDEWAYS))
+    with written_url(ticket_repo) as url, opened(browser, url, width=NARROW) as (page, _, _):
+        page.goto(url + "#/ticket/login/02")
+        got = title(page), page.evaluate(SIDEWAYS)
+        check(f"narrow: a ticket's page doesn't scroll sideways at {NARROW} px", bool(got[0]) and not got[1], got)
 
 
 # Milliseconds from the start of the navigation until the page has been painted.
@@ -520,9 +526,18 @@ APPLY = """value => {
 }"""
 
 
+# Milliseconds to open the first ticket listed: the address, the texts' parse, the page and its layout.
+OPEN_TICKET = """() => new Promise(done => {
+  const row = document.querySelector('#results .row'), start = performance.now();
+  if (!row.href) return done(0);  // an older board, tried for comparison, has no ticket pages
+  addEventListener('hashchange', () => { document.body.offsetHeight; done(performance.now() - start) }, { once: true });
+  row.click();
+})"""
+
+
 def group_speed(browser) -> None:
     with written_url(big_repo) as url:
-        loads, filters, listed, narrowed = [], [], 0, 0
+        loads, filters, opens, listed, narrowed = [], [], [], 0, 0
         for _ in range(5):
             context = browser.new_context(viewport={"width": 1280, "height": 800})
             context.add_init_script(SHOWN)
@@ -534,11 +549,271 @@ def group_speed(browser) -> None:
             listed = len(rows(page))
             filters.append(page.evaluate(APPLY, "claimed"))
             narrowed = len(rows(page))
+            opens.append(page.evaluate(OPEN_TICKET))
             context.close()
         check("speed: the page lists 500 tickets", listed == 500, listed)
         check("speed: the filter narrows them", 0 < narrowed < 500, narrowed)
         print(f"       500 tickets: loaded in {statistics.median(loads):.0f} ms (slowest {max(loads):.0f} ms)")
         print(f"       500 tickets: filter applied in {statistics.median(filters):.0f} ms (slowest {max(filters):.0f} ms)")
+        print(f"       500 tickets: ticket opened in {statistics.median(opens):.0f} ms (slowest {max(opens):.0f} ms)")
+
+
+# Ticket pages
+
+# A ticket with all the markdown the Spec lists, and text that must stay text.
+RICH = r"""# 02: Show the *whole* ticket
+
+**Type:** task
+
+**Blocked by:** 01, 09 (not written yet)
+
+**Status:** claimed
+
+## What to build
+
+A paragraph with **bold**, *italic*, _also italic_, `code <b>` and a [web link](https://example.com/a?b=1&c=2).
+It goes on to a second line, where snake_case_name and 2 * 3 * 4 stay as they are.
+
+- [ ] Not done yet
+- [x] Done already
+  - nested item
+    1. deeper, numbered
+- plain item
+
+| Column | Other |
+|--------|-------|
+| a \| b | `c`   |
+
+```sh
+Status: not a header field
+<script>window.ran = "fence"</script>
+```
+
+> A quote with **bold**.
+
+---
+
+<img src=x onerror="window.ran = 'img'">
+<script>window.ran = "script"</script>
+[click me](javascript:window.ran='link')
+[outside](../../../../outside.txt)
+[a file](../../../lib/some%20file.sh)
+"""
+
+
+def ticket_repo(repo: Path) -> None:
+    write(repo / ".scratch/login/issues/01-first.md", "# 01: Count failed sign-ins\n\n**Status:** resolved\n")
+    write(repo / ".scratch/login/issues/02-rich.md", RICH.replace("\n", "\r\n"))
+    write(repo / ".scratch/login/issues/03-last.md", "# 03: Unlock by email\n\n**Blocked by:** 2\n\n**Status:** ready-for-agent\n\nNo final newline")
+    write(repo / ".scratch/twins/issues/01-one.md", "# 01: First twin\n\n**Status:** claimed\n\nBody of the first.\n")
+    write(repo / ".scratch/twins/issues/01-two.md", "# 01: Second twin\n\n**Status:** claimed\n\nBody of the second.\n")
+    write(repo / ".scratch/twins/issues/02-empty.md", "")
+
+
+def title(page) -> str:
+    return page.inner_text("#ticket h1") if page.locator("#ticket h1").is_visible() else ""
+
+
+def open_ticket(page, text: str) -> None:
+    follow(page, page.locator("#results .row", has_text=text))
+
+
+def detail(page, term: str) -> list[str]:
+    """What the ticket's side column says under `term`, one entry per link or note."""
+    return page.evaluate(
+        """term => { const dt = [...document.querySelectorAll('#ticket dt')].find(d => d.textContent === term);
+             return dt ? [...dt.nextElementSibling.children].map(c => c.textContent + (c.tagName === 'A' ? '' : ' (no link)')) : [] }""",
+        term,
+    )
+
+
+def repo_of(url: str) -> Path:
+    return Path(url2pathname(urlsplit(url).path)).parents[2]
+
+
+# Records the start of every string the page parses as JSON.
+PARSED = """window.parsed = []; const parse = JSON.parse;
+JSON.parse = function (text) { window.parsed.push(String(text)); return parse.apply(this, arguments) };"""
+
+
+def group_ticket(browser) -> None:
+    with written_url(ticket_repo) as url, opened(browser, url) as (page, errors, requests):
+        page.add_init_script(PARSED)
+        page.reload()
+        early = page.evaluate("window.parsed.some(t => t.includes('What to build'))")
+        parsed = page.evaluate("window.parsed.length")
+        check("ticket: the texts aren't parsed while only the board is shown", parsed > 0 and not early, (parsed, early))
+        open_ticket(page, "Show the *whole* ticket")
+        late = page.evaluate("window.parsed.some(t => t.includes('What to build'))")
+        check("ticket: they are parsed once a ticket is opened", late)
+        check("ticket: a row opens its ticket", title(page) == "Show the *whole* ticket" and not page.locator("#results").is_visible(), title(page))
+        address = page.url
+        check("ticket: the ticket has its own address", address.endswith("#/ticket/login/02"), address)
+        got = detail(page, "Status"), detail(page, "Type")
+        check("ticket: it shows its status and type", [g[0].split(" (")[0] for g in got if g] == ["claimed", "task"], got)
+        page.reload()
+        check("ticket: the address can be reloaded", title(page) == "Show the *whole* ticket", title(page))
+        with opened(browser, url) as (other, _, _):
+            other.goto(address)
+            other.reload()
+            check("ticket: the address opens in a new tab", title(other) == "Show the *whole* ticket", title(other))
+        href = None
+        follow(page, page.locator("#ticket .crumb a"))
+        href = page.locator("#results .row", has_text="Unlock by email").get_attribute("href")
+        check("ticket: a row is a link to the ticket's address", href == "#/ticket/login/03", href)
+        for gone in ("#/ticket/login/07", "#/ticket/nope/01", "#/ticket/login", "#/ticket/%E0%A4%A/01"):
+            page.goto("about:blank")
+            page.goto(url + gone)
+            got = rows(page)
+            check(f"ticket: the address {gone} shows the board", "login/02" in got and title(page) == "", got)
+
+        page.goto(url + "#/ticket/login/02")
+        got = detail(page, "Blocked by")
+        check("ticket: it links what blocks it, and says which is missing", got == ["01 Count failed sign-ins", "09 is missing (no link)"], got)
+        got = detail(page, "Blocks"), detail(page, "Previous"), detail(page, "Next")
+        check("ticket: it links what it blocks, and the previous and next ticket", got == (["03 Unlock by email"], ["01 Count failed sign-ins"], ["03 Unlock by email"]), got)
+        for term, want in (("Previous", "Count failed sign-ins"), ("Next", "Unlock by email"), ("Blocks", "Unlock by email"), ("Blocked by", "Count failed sign-ins")):
+            page.goto(url + ("#/ticket/login/02"))
+            follow(page, page.locator(f"#ticket dt:text-is('{term}') + dd a").first)
+            check(f"ticket: the {term} link goes to the right ticket", title(page) == want, title(page))
+        got = detail(page, "Previous"), detail(page, "Blocks")
+        check("ticket: the first ticket has no previous one", got[0] == [], got)
+
+        page.goto(url + "#/ticket/login/02")
+        md = page.locator("#ticket .md")
+        said = md.inner_text()
+        counts = {sel: md.locator(sel).count() for sel in ("h2", "strong", "em", "pre code", "blockquote strong", "hr", "table th", "table td", "ul ul ol li")}
+        check("markdown: headings, emphasis, code, quotes, rules, tables and nested lists are formatted", counts == {"h2": 1, "strong": 2, "em": 2, "pre code": 1, "blockquote strong": 1, "hr": 1, "table th": 2, "table td": 2, "ul ul ol li": 1}, counts)
+        boxes = md.locator("input[type=checkbox]").evaluate_all("is => is.map(i => [i.checked, i.disabled, i.parentElement.textContent.trim().split('nested')[0]])")
+        check("markdown: criteria are ticked and unticked boxes", boxes == [[False, True, "Not done yet"], [True, True, "Done already"]], boxes)
+        cells = md.locator("table td").all_inner_texts()
+        check("markdown: an escaped pipe stays in its cell", cells == ["a | b", "c"], cells)
+        check("markdown: underscores in words and spaced asterisks stay", "snake_case_name and 2 * 3 * 4" in said, said)
+        header = [w for w in ("Blocked by", "Type:", "Status: claimed", "Show the") if w in said]
+        check("markdown: the header fields and title aren't repeated", not header and "Status: not a header field" in said, header)
+        link = md.locator("a", has_text="web link")
+        got = link.get_attribute("href"), link.get_attribute("target")
+        check("markdown: a web link opens in a new tab", got == ("https://example.com/a?b=1&c=2", "_blank"), got)
+        hrefs = md.locator("a").evaluate_all("as => as.map(a => a.getAttribute('href'))")
+        check("unsafe: only web links and links within the repo are links", len(hrefs) == 2 and all(h.startswith(("https://", "vscode://file/")) for h in hrefs), hrefs)
+        inside = md.locator("a", has_text="a file").get_attribute("href")
+        check("markdown: a link to a repo file opens in VS Code", inside.startswith("vscode://file/") and inside.endswith("/repo/lib/some%20file.sh"), inside)
+        shown = [w for w in ("<img src=x onerror=", "<script>window.ran = \"script\"</script>", "<script>window.ran = \"fence\"</script>", "[click me](javascript:window.ran='link')", "[outside](../../../../outside.txt)", "code <b>") if w not in said]
+        check("unsafe: HTML, script and javascript links are shown as text", not shown, shown)
+        ran = page.evaluate("window.ran || null"), page.locator("#ticket img, #ticket script, #ticket .md b").count()
+        check("unsafe: none of it runs or becomes an element", ran == (None, 0), ran)
+
+        page.goto(url + "#/ticket/login/03")
+        check("ticket: a text with no final newline is shown", "No final newline" in page.inner_text("#ticket .md"))
+        page.goto(url)
+        seen = {}
+        for text in ("First twin", "Second twin"):
+            open_ticket(page, text)
+            seen[text] = (title(page), urlsplit(page.url).fragment, page.inner_text("#ticket .md").strip())
+            page.go_back()
+            page.wait_for_function("!location.hash.startsWith('#/ticket/')")
+        check("ticket: two tickets with one number each have their own address",
+              [v[0] for v in seen.values()] == list(seen) and seen["First twin"][1] != seen["Second twin"][1]
+              and [v[2] for v in seen.values()] == ["Body of the first.", "Body of the second."], seen)
+        follow(page, page.locator("#results .grp", has_text="twins").locator(".row").last)
+        got = title(page), page.inner_text("#ticket .md").strip(), urlsplit(page.url).fragment
+        check("ticket: an empty ticket file has a page at its own address", got == ("(no title)", "", "/ticket/twins/02"), got)
+        check("ticket: no script errors", not errors, errors)
+        check("ticket: no network requests", not requests, requests)
+
+
+def group_path(browser) -> None:
+    with written_url(ticket_repo, name="my repo") as url, opened(browser, url) as (page, errors, _):
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        page.goto(url + "#/ticket/login/02")
+        page.reload()
+        file = repo_of(url) / ".scratch/login/issues/02-rich.md"
+        shown = page.inner_text("#ticket .path code")
+        native = os.path.isabs(shown) and os.path.samefile(shown, file) and ("/" not in shown if os.sep == "\\" else True)
+        check("path: the path is absolute and in the system's form", native and "my repo" in shown, shown)
+        href = page.get_attribute("#ticket .path a", "href")
+        want = "vscode://file/" + quote(shown.replace("\\", "/").lstrip("/"), safe="/:")
+        check("path: the VS Code link is right for a path with a space", href == want and "my%20repo" in href, (href, want))
+        for how in ("", "refused"):
+            if how:
+                page.add_init_script("navigator.clipboard.writeText = () => Promise.reject(new Error('refused'))")
+                page.reload()
+            page.evaluate("navigator.clipboard.readText().then(() => 0)")
+            page.evaluate("""() => { const a = document.createElement('textarea'); a.value = 'before'; document.body.append(a);
+                                  a.select(); document.execCommand('copy'); a.remove() }""")
+            page.click("#ticket .path button")
+            page.wait_for_function("document.querySelector('#said').textContent !== ''")
+            got = page.evaluate("navigator.clipboard.readText()"), page.inner_text("#said")
+            name = "path: the copy button copies exactly the path shown and says so" + (" when the clipboard API is refused" if how else "")
+            check(name, got == (shown, "Copied"), got)
+        check("path: no script errors", not errors, errors)
+
+
+def long_repo(repo: Path) -> None:
+    for n in range(1, 61):
+        ticket(repo, "long", n, f"Ticket number {n}", "claimed" if n % 2 else "ready-for-agent", body="Text.\n\n" * 80)
+
+
+def group_back(browser) -> None:
+    with written_url(long_repo) as url, opened(browser, url) as (page, errors, _):
+        tick(page, "status", "claimed", on=False)
+        page.keyboard.press("Escape")
+        page.click("button[data-sort=title]")
+        page.evaluate("scrollTo(0, 400)")
+        page.wait_for_timeout(100)
+        state = lambda: (rows(page), summaries(page), page.get_attribute("button[data-sort=title]", "aria-pressed"), page.evaluate("scrollY"))
+        want = state()
+        check("back: the board is scrolled before leaving", want[3] == 400, want[3])
+        visible = page.evaluate("[...document.querySelectorAll('#results .row')].findIndex(r => r.getBoundingClientRect().top > 200)")
+        for name, leave in (("", lambda: None), (" after reading further and reloading the ticket", lambda: (page.evaluate("scrollTo(0, 900)"), page.reload()))):
+            follow(page, page.locator("#results .row").nth(visible))
+            top = page.evaluate("scrollY")
+            check(f"back: a ticket opens at its top{name}", top == 0, top)
+            leave()
+            page.go_back()
+            page.wait_for_function("!location.hash.startsWith('#/ticket/')")
+            page.wait_for_timeout(100)
+            got = state()
+            check(f"back: Back restores the filters, sort and scroll position{name}", got == want, (got[1:], want[1:]))
+        follow(page, page.locator("#results .row").nth(visible))
+        follow(page, page.locator("#ticket .crumb a"))
+        page.wait_for_timeout(100)
+        got = state()
+        check("back: the ticket's link to the board does the same", got == want, (got[1:], want[1:]))
+        tick(page, "status", "claimed")
+        tick(page, "status", "ready-for-agent", on=False)
+        page.keyboard.press("Escape")
+        want = state()
+        visible = page.evaluate("[...document.querySelectorAll('#results .row')].findIndex(r => r.getBoundingClientRect().top > 200)")
+        follow(page, page.locator("#results .row").nth(visible))
+        page.go_back()
+        page.wait_for_function("!location.hash.startsWith('#/ticket/')")
+        page.wait_for_timeout(100)
+        got = state()
+        check("back: a filter changed just before opening a ticket keeps the position", want[3] > 0 and got == want, (got[1:], want[1:]))
+        check("back: no script errors", not errors, errors)
+
+
+def this_repo(repo: Path) -> None:
+    shutil.copytree(ROOT / ".scratch", repo / ".scratch", ignore=shutil.ignore_patterns(".status"))
+
+
+def group_repo(browser) -> None:
+    with written_url(this_repo) as url, opened(browser, url) as (page, errors, requests):
+        press_all(page, "status")
+        press_all(page, "status")  # everything ticked, whatever statuses this repo has
+        addresses = page.locator("#results .row").evaluate_all("rs => rs.map(r => r.getAttribute('href'))")
+        untitled = []
+        for address in addresses:
+            page.evaluate("a => { location.hash = a }", address)
+            page.wait_for_function("a => document.querySelector('#ticket h1') && location.hash === a", arg=address)
+            page.evaluate("new Promise(done => setTimeout(done))")
+            if not title(page):
+                untitled.append(address)
+        files = len(list((ROOT / ".scratch").glob("*/issues/[0-9]*.md")))
+        check("repo: every ticket in this repo has a page", len(addresses) == files > 0 and not untitled, (len(addresses), files, untitled))
+        check("repo: they open without a script error", not errors, errors)
+        check("repo: and without a network request", not requests, requests)
 
 
 GROUPS = {
@@ -550,6 +825,10 @@ GROUPS = {
     "closed": group_closed,
     "theme": group_theme,
     "search": group_search,
+    "ticket": group_ticket,
+    "path": group_path,
+    "back": group_back,
+    "repo": group_repo,
     "clean": group_clean,
     "narrow": group_narrow,
     "speed": group_speed,

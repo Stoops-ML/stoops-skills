@@ -2,7 +2,7 @@
 
 **What to build:** Every Feature opens as its own page: its progress, all its tickets with open ones first, and its Spec and map, as tabs when it has both, with an outline of the sections beside them. The folder, the Spec and the map each show their full path with copy and VS Code icons. `/ticket-board <feature> --html` starts on that Feature's page. Links inside tickets, Specs and maps go to the right place. See the spec's decisions on the start page and links.
 
-**Blocked by:** 04
+**Blocked by:** none
 
 **Status:** ready-for-agent
 
@@ -18,3 +18,7 @@
 - [ ] Every Feature in this repo opens without a script error (same, pointed at this repo)
 - [ ] The folder icon opens the folder in VS Code on Windows (manual)
 - [ ] `bash tests/all.sh --since <base>` passes
+
+## Notes
+
+- Ticket 04 was taken off `Blocked by:`: this needs only its code, which has landed. What is left on 04 is a check of its two icons by hand.

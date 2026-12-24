@@ -14,7 +14,7 @@
 # --html also writes every feature and ticket, open and closed, whatever --all and
 # the feature name say, as JSON into a self-contained page at
 # .scratch/.status/index.html (rewritten each run, ignored by git through its own
-# .gitignore), prints its path last and opens it with the platform's opener;
+# .gitignore), with each ticket's path and text, prints its path last and opens it with the platform's opener;
 # --no-open writes it without opening it, and does nothing without --html. The run
 # neither waits for the opener nor fails when it does, or when there is none.
 # Ticket rules (status, blockers, open, frontier) and the parsing of titles come
@@ -39,25 +39,30 @@ for arg in "$@"; do
 done
 
 # With --html, each feature and ticket is collected raw as one field per line in $records
-# (feature: F, name, note, whether its Spec closed it without tickets; ticket: T, feature, number, title, status, type, open, frontier,
-# blockers space-separated; an empty field is null), and encode_page turns them all into the
-# page's JSON in one perl process. `<`, `>` and `&` are escaped so the data can't close the
-# page's <script> element; control characters other than tab are dropped (newlines already
-# here, so a field can't shift the ones after it).
+# (feature: F, name, note, whether its Spec closed it without tickets; ticket: T, feature,
+# path, number, title, status, type, open, frontier, open blockers, all blockers as written,
+# both space-separated; an empty field is null), and encode_page turns them all into the page's
+# two JSON elements in one perl process: the board's data, and each ticket's text by path,
+# which perl reads there too, so no process is started per file. Titles and other fields drop
+# control characters other than tab (newlines already here, so a field can't shift the ones
+# after it); a text keeps every byte. `<`, `>` and `&` are escaped so neither element can be
+# closed from inside.
 records=""
 record() { local r; printf -v r '%s\n' "${@//$'\n'/}"; records+="$r"; }
-encode_page() {   # encode_page <open> <closed>, reading $records on stdin
+encode_page() {   # encode_page <root> <open> <closed>, reading $records on stdin
   perl -MJSON::PP -e '
     binmode STDIN; binmode STDOUT;
-    my ($open, $closed) = @ARGV;
+    my ($root, $open, $closed) = @ARGV;
     my $js = JSON::PP->new->allow_nonref;
     sub field { my $v = <STDIN>; defined $v or die "board.sh: truncated page data\n"; chomp $v; $v }
+    sub json { my $e = $js->encode($_[0]); $e =~ s/</\\u003c/g; $e =~ s/>/\\u003e/g; $e =~ s/&/\\u0026/g; $e }
     sub json_or_null {
       my $v = shift; return "null" if $v eq "";
-      $v =~ tr/\x00-\x08\x0a-\x1f//d;
-      my $e = $js->encode($v); $e =~ s/</\\u003c/g; $e =~ s/>/\\u003e/g; $e =~ s/&/\\u0026/g; $e;
+      $v =~ tr/\x00-\x08\x0a-\x1f//d; json($v);
     }
-    my (@features, @tickets);
+    sub list { "[" . join(",", map { json_or_null($_) } split / /, $_[0]) . "]" }
+    sub element { qq{<script type="application/json" id="$_[0]">\n$_[1]\n</script>\n} }
+    my (@features, @tickets, @texts);
     while (defined(my $kind = <STDIN>)) {
       chomp $kind;
       if ($kind eq "F") {
@@ -65,13 +70,21 @@ encode_page() {   # encode_page <open> <closed>, reading $records on stdin
         my $spec_closed = field();
         push @features, "{\"name\":$name,\"note\":$note,\"specClosed\":$spec_closed}";
       } elsif ($kind eq "T") {
-        my ($feature, $number, $title, $status, $type) = map { json_or_null(field()) } 1 .. 5;
-        my ($open_t, $frontier, $blockers) = map { field() } 1 .. 3;
-        my $blocked = join ",", map { json_or_null($_) } split / /, $blockers;
-        push @tickets, "{\"feature\":$feature,\"number\":$number,\"title\":$title,\"status\":$status,\"type\":$type,\"open\":$open_t,\"blockedBy\":[$blocked],\"frontier\":$frontier}";
+        my $feature = json_or_null(field());
+        my $path = field();
+        my ($number, $title, $status, $type) = map { json_or_null(field()) } 1 .. 4;
+        my ($open_t, $frontier) = map { field() } 1 .. 2;
+        my ($blocked, $blockers) = map { list(field()) } 1 .. 2;
+        my $key = json_or_null($path);
+        push @tickets, "{\"feature\":$feature,\"path\":$key,\"number\":$number,\"title\":$title,\"status\":$status,\"type\":$type,\"open\":$open_t,\"blockedBy\":$blocked,\"blockers\":$blockers,\"frontier\":$frontier}";
+        open my $file, "<:raw", $path or die "board.sh: cannot read $path: $!\n";
+        local $/;
+        my $text = <$file>;
+        push @texts, "$key:" . json($text // "");
       } else { die "board.sh: bad page data record \"$kind\"\n" }
     }
-    print "{\"features\":[", join(",", @features), "],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[", join(",", @tickets), "]}";
+    print element("board-data", "{\"root\":" . json_or_null($root) . ",\"features\":[" . join(",", @features) . "],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[" . join(",", @tickets) . "]}"),
+      element("board-texts", "{" . join(",", @texts) . "}");
   ' "$@"
 }
 # A feature directory's tickets in number order, ties in glob order (bytewise, under
@@ -166,7 +179,7 @@ for i in "${!features[@]}"; do
     [ -n "$marker" ] && attr="$attr $marker"
     if [ "$f" = "$frontier" ]; then frontier_json=true; attr="$attr [frontier]"; else frontier_json=false; fi
     title="${TK_TITLE[$f]}"; num="${TK_NUM[$f]}"
-    [ "$html" = yes ] && record T "$fname" "$num" "$title" "$status" "$type" "$open_json" "$frontier_json" "$blocked_raw"
+    [ "$html" = yes ] && record T "$fname" "$f" "$num" "$title" "$status" "$type" "$open_json" "$frontier_json" "$blocked_raw" "${TK_BLOCKERS[$f]}"
     [ "$listed" = yes ] || continue
     [ "$open_json" = true ] || [ "$all" = yes ] || continue
     # The title's length in characters: its bytes less the UTF-8 continuation bytes
@@ -183,19 +196,21 @@ for i in "${!features[@]}"; do
   done
 done
 
-# The page: page.html with its @@DATA@@ line replaced by the JSON and
+# The page: page.html with its @@DATA@@ line replaced by the two JSON elements and
 # @@GENERATED@@ by the time.
 [ "$html" = yes ] || exit 0
 page=.scratch/.status/index.html
 mkdir -p .scratch/.status || exit 1
 printf '*\n' > .scratch/.status/.gitignore || exit 1
 generated="$(date -u '+%Y-%m-%d %H:%M UTC')"
-data="$(printf '%s' "$records" | encode_page "$page_open" "$page_closed")" || exit 1
+# The repo root as the system writes it, but with forward slashes (the page turns them).
+root="$(pwd -W 2>/dev/null || pwd)"
+data="$(printf '%s' "$records" | encode_page "$root" "$page_open" "$page_closed")" || exit 1
 while IFS= read -r line || [ -n "$line" ]; do
   line="${line%$'\r'}"
   if [ "$line" = "@@DATA@@" ]; then printf '%s\n' "$data"; else printf '%s\n' "${line//@@GENERATED@@/$generated}"; fi
 done < "$here/page.html" > "$page" || exit 1
-page_abs="$(cd .scratch/.status && { pwd -W 2>/dev/null || pwd; })/index.html"
+page_abs="${root%/}/$page"
 echo
 echo "Page: $page_abs"
 [ "$opening" = yes ] || exit 0

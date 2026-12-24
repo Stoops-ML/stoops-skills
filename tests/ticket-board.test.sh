@@ -334,9 +334,30 @@ raw_page_data() { sed -n '/<script type="application\/json" id="board-data">/,/<
 canonical() { perl -MJSON::PP -0777 -ne 'my $j = JSON::PP->new->utf8->canonical; print $j->encode($j->decode($_))'; }
 data() { queue c_data "$@"; }   # data <name> <expected-json> [board-args...]: runs the board, then compares the page's data
 c_data() {
-  local name="$1" expected got; expected="$(printf '%s' "$2" | canonical)"; shift 2
+  local name="$1" expected got root; root="$(pwd -W 2>/dev/null || pwd)"
+  expected="$(printf '%s' "${2//@ROOT@/$root}" | canonical)"; shift 2
   bash "$BOARD" "$@" >/dev/null 2>&1; got="$(page_data)"
   if [ "$got" = "$expected" ]; then pass "$name"; else fail "$name" "got:"$'\n'"$got"$'\n'"expected:"$'\n'"$expected"; fi
+}
+
+# The text the page holds for each ticket is the ticket file, byte for byte.
+c_html_texts() {   # c_html_texts <name> <number of tickets>
+  bash "$BOARD" --html --no-open >/dev/null 2>&1
+  [ -f "$PAGE" ] || { fail "$1" "no page"; return; }
+  local got
+  got="$(perl -MJSON::PP -0777 -e '
+    open my $h, "<:raw", $ARGV[0] or die; my $page = <$h>;
+    my ($data, $texts) = map {
+      $page =~ m{<script type="application/json" id="$_">\n(.*?)\n</script>}s or die "no $_\n";
+      JSON::PP->new->utf8->decode($1) } "board-data", "board-texts";
+    my @wrong;
+    for my $t (@{ $data->{tickets} }) {
+      open my $f, "<:raw", $t->{path} or die "no file $t->{path}\n"; my $want = <$f> // ""; utf8::decode($want);
+      push @wrong, $t->{path} unless defined $texts->{ $t->{path} } && $texts->{ $t->{path} } eq $want;
+    }
+    print scalar(@{ $data->{tickets} }), " tickets, ", scalar(keys %$texts), " texts, wrong: @wrong";
+  ' "$PAGE" 2>&1)"
+  if [ "$got" = "$2 tickets, $2 texts, wrong: " ]; then pass "$1"; else fail "$1" "$got"; fi
 }
 
 # The html cases that read the page without writing it read the one the repo's
@@ -395,7 +416,7 @@ c_html_spec_note() {
   if [ "$note" = "spec resolved, no tickets; closed" ]; then pass "$1"; else fail "$1" "note '$note'"; fi
 }
 c_html_escaped() {
-  local raw; raw="$(raw_page_data)"
+  local raw; raw="$(raw_page_data; sed -n '/id="board-texts">/,/<\/script>/p' "$PAGE" | sed '1d;$d')"
   if printf '%s' "$raw" | grep -q 'Ends' && ! printf '%s' "$raw" | grep -q '</script>\|[<>&]'; then pass "$1"
   else fail "$1" "data:"$'\n'"$raw"; fi
 }
@@ -406,14 +427,14 @@ t_html() {   # --html writes the data page
   ticket .scratch/b 01 wontfix "" "Dropped"; printf '# 02: Loose\n' > .scratch/b/issues/02-t.md
   mkdir -p .scratch/c; echo '# Spec' > .scratch/c/spec.md
   commit
-  local a2='{"feature":"a","number":"02","title":"Waits","status":"ready-for-agent","type":null,"open":true,"blockedBy":["03"],"frontier":false}'
-  local a3='{"feature":"a","number":"03","title":"Says \"hi\" & </script>","status":"claimed","type":"research","open":true,"blockedBy":[],"frontier":false}'
-  local b2='{"feature":"b","number":"02","title":"Loose","status":"unknown","type":null,"open":true,"blockedBy":[],"frontier":true}'
-  local a1='{"feature":"a","number":"01","title":"Done one","status":"resolved","type":null,"open":false,"blockedBy":[],"frontier":false}'
-  local b1='{"feature":"b","number":"01","title":"Dropped","status":"wontfix","type":null,"open":false,"blockedBy":[],"frontier":false}'
+  local a2='{"feature":"a","path":".scratch/a/issues/02-t.md","number":"02","title":"Waits","status":"ready-for-agent","type":null,"open":true,"blockedBy":["03"],"blockers":["03"],"frontier":false}'
+  local a3='{"feature":"a","path":".scratch/a/issues/03-t.md","number":"03","title":"Says \"hi\" & </script>","status":"claimed","type":"research","open":true,"blockedBy":[],"blockers":[],"frontier":false}'
+  local b2='{"feature":"b","path":".scratch/b/issues/02-t.md","number":"02","title":"Loose","status":"unknown","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":true}'
+  local a1='{"feature":"a","path":".scratch/a/issues/01-t.md","number":"01","title":"Done one","status":"resolved","type":null,"open":false,"blockedBy":[],"blockers":[],"frontier":false}'
+  local b1='{"feature":"b","path":".scratch/b/issues/01-t.md","number":"01","title":"Dropped","status":"wontfix","type":null,"open":false,"blockedBy":[],"blockers":[],"frontier":false}'
   local abc='[{"name":"a","note":null,"specClosed":false},{"name":"b","note":null,"specClosed":false},{"name":"c","note":"spec, no tickets yet","specClosed":false}]'
   queue c_html_path "html: prints the page's path, and the page is there"
-  local every="{\"features\":$abc,\"counts\":{\"open\":3,\"closed\":2},\"tickets\":[$a1,$a2,$a3,$b1,$b2]}"
+  local every="{\"root\":\"@ROOT@\",\"features\":$abc,\"counts\":{\"open\":3,\"closed\":2},\"tickets\":[$a1,$a2,$a3,$b1,$b2]}"
   data "html: the data holds every ticket, closed ones too" "$every" --html
   data "html: --all leaves the data the same" "$every" --html --all
   data "html: a feature argument leaves the data whole" "$every" --html b
@@ -437,12 +458,27 @@ t_html() {   # --html writes the data page
   new_repo html-chars; mkdir -p .scratch/a/issues
   printf '# 01: Back\\slash\ttab caf\xc3\xa9 \xe2\x80\x94 dash\n\n**Status:** claimed\n' > .scratch/a/issues/01-t.md
   printf '# 02: Ends </script> <b> & more\n\n**Status:** claimed\n' > .scratch/a/issues/02-t.md
-  local c1='{"feature":"a","number":"01","title":"Back\\slash\ttab café — dash","status":"claimed","type":null,"open":true,"blockedBy":[],"frontier":false}'
-  local c2='{"feature":"a","number":"02","title":"Ends </script> <b> & more","status":"claimed","type":null,"open":true,"blockedBy":[],"frontier":false}'
+  local c1='{"feature":"a","path":".scratch/a/issues/01-t.md","number":"01","title":"Back\\slash\ttab café — dash","status":"claimed","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":false}'
+  local c2='{"feature":"a","path":".scratch/a/issues/02-t.md","number":"02","title":"Ends </script> <b> & more","status":"claimed","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":false}'
   data "html: a backslash, a tab and non-ASCII round-trip" \
-    "{\"features\":[{\"name\":\"a\",\"note\":null,\"specClosed\":false}],\"counts\":{\"open\":2,\"closed\":0},\"tickets\":[$c1,$c2]}" --html
+    "{\"root\":\"@ROOT@\",\"features\":[{\"name\":\"a\",\"note\":null,\"specClosed\":false}],\"counts\":{\"open\":2,\"closed\":0},\"tickets\":[$c1,$c2]}" --html
   bash "$BOARD" --html >/dev/null   # the page the next case reads
   queue c_html_escaped "html: the data holds no raw <, > or &"
+  queue c_html_texts "html: titles with awkward characters leave each text whole" 2
+  # Texts as they can be on disk: CRLF, quotes, backslashes, tabs, non-ASCII, a closing
+  # script tag, no final newline, nothing at all, and two tickets with one number.
+  new_repo html-texts; mkdir -p .scratch/a/issues
+  printf '# 01: Lines\r\n\r\n**Status:** claimed\r\n\r\n"q" \\n \\ \ttab caf\xc3\xa9 </script> <!-- & @@DATA@@ @@GENERATED@@\r\n' > .scratch/a/issues/01-crlf.md
+  printf '# 01: Twin\n\nStatus: claimed\n\nno final newline' > .scratch/a/issues/01-twin.md
+  : > .scratch/a/issues/02-empty.md
+  printf '# 03: Waits\n\n**Blocked by:** 01, 09\n\n**Status:** claimed\n\n\n' > .scratch/a/issues/03-waits.md
+  queue c_html_texts "html: every text round-trips exactly" 4
+  local t1='{"feature":"a","path":".scratch/a/issues/01-crlf.md","number":"01","title":"Lines","status":"claimed","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":false}'
+  local t2='{"feature":"a","path":".scratch/a/issues/01-twin.md","number":"01","title":"Twin","status":"claimed","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":false}'
+  local t3='{"feature":"a","path":".scratch/a/issues/02-empty.md","number":"02","title":null,"status":"unknown","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":true}'
+  local t4='{"feature":"a","path":".scratch/a/issues/03-waits.md","number":"03","title":"Waits","status":"claimed","type":null,"open":true,"blockedBy":["01"],"blockers":["01","09"],"frontier":false}'
+  data "html: an empty ticket, a shared number and a blocker that doesn't exist" \
+    "{\"root\":\"@ROOT@\",\"features\":[{\"name\":\"a\",\"note\":null,\"specClosed\":false}],\"counts\":{\"open\":4,\"closed\":0},\"tickets\":[$t1,$t2,$t3,$t4]}" --html
 }
 
 c_align() {   # c_align <name> <locale>: per feature, the distinct character offsets of the first `[` on its ticket rows
