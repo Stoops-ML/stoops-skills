@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 (the hook)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] Ten runs started together after ten changes end with all ten on the page, and with far fewer than ten rewrites; the test counts them and states its limit (the hook's suite)
@@ -25,8 +25,8 @@
 - **Limits.** At most 5 rewrites in one run. A rewrite is given up on after 60 s (one takes about 3 s): its process group gets TERM, then KILL 2 s later. The board script now removes its unfinished files on TERM.
 - **After a failed rewrite** the run stops and the next event tries again, so a change made during a failing rewrite waits for that event too.
 - **Ten runs at once** may make at most 3 rewrites in the test: the one going, one for changes made during it, and one by a run that looked before a rewrite ended and claimed after.
-- **A killed run's rewrite lives on** if only the run was killed, and may overlap the next one. That is safe, since the page is replaced in one step.
-- **Not covered:** a run by hand that began reading before a change, and finishes after the hook has rewritten for it, puts the older state back. The page's time is then older than the change, so the next event rewrites it.
+- **After review.** The review showed that a rewrite outliving its killed run could put an older page back, and that nothing timed it any more if it hung. The board script now leaves a page in place whose run began reading later than it did, which also covers a slow run by hand. The process that holds the claim and times the rewrite leaves the hook's process group, so killing the hook doesn't stop it. Once the page is replaced, giving up no longer comes between it and its version file; no test covers that moment. Each of the other changes has a case that fails without it.
+- **Still possible:** if the process holding the claim is itself killed while its rewrite hangs, that rewrite is left running. It doesn't block later ones.
 - **Process starts** for a rewrite went from 3 to 5, still within ticket 04's bound of 5: one for the claim and one for looking again. The others are unchanged (0 with no page, 1 with nothing changed).
 - **The new cases catch the faults they name.** Copies of the hook that never looked again, had no lock, or stopped only the first process each failed the matching cases, as did a board script without its TERM handler. The two-worktrees and by-hand cases passed before the change too: they guard what already held.
-- **Suites.** `bash tests/all.sh --since 5ddbe38`: 5 suites passed, 75 s. `bash tests/all.sh`: all 11 passed, 309 s, 9 s over budget. `drift-check.test.sh`: 198 passed. The browser check wasn't run, since the page and its data are unchanged.
+- **Suites.** `bash tests/all.sh --since 5ddbe38`: 5 suites passed, 75 s. After the review fixes, `bash tests/all.sh`: all 11 passed, 365 s, over the 300 s budget. `drift-check.test.sh`: 198 passed. `bash tests/page-check.sh live clean` passed; its other groups weren't run, since the page and its data are unchanged.

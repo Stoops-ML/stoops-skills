@@ -21,7 +21,8 @@
 # which version.js beside it repeats, so that an open tab can tell it has been
 # rewritten and reload. Each file is replaced whole, and neither until both are written.
 # The page's modification time is the moment this run began reading, not when it finished:
-# hooks/board-refresh.sh rewrites the page when the tickets changed after it.
+# hooks/board-refresh.sh rewrites the page when the tickets changed after it, and a run
+# leaves a page in place whose run began reading later than it did.
 # A feature name is also the feature the page starts on. --no-open writes the page without
 # opening it, and does nothing without --html. The run neither waits for the opener nor
 # fails when it does, or when there is none.
@@ -61,7 +62,7 @@ record() { local r; printf -v r '%s\n' "${@//$'\n'/}"; records+="$r"; }
 # The page is page.html with its @@DATA@@ line replaced by the two elements and @@GENERATED@@
 # by the time, with LF line endings. It is left as it was when anything can't be read.
 write_page() {   # write_page <root> <open> <closed> <start feature or empty> <page.html> <page> <version file> <when reading began>, reading $records on stdin
-  perl -MJSON::PP -MTime::HiRes=gettimeofday,sleep,utime -e '
+  perl -MJSON::PP -MTime::HiRes=gettimeofday,sleep,stat,utime -e '
     binmode STDIN; binmode STDOUT;
     my ($root, $open, $closed, $start, $source, $page, $version_file, $began) = @ARGV;
     my $js = JSON::PP->new->allow_nonref;
@@ -162,7 +163,14 @@ write_page() {   # write_page <root> <open> <closed> <start feature or empty> <p
     utime $began, $began, $whole{$page} or die "board.sh: cannot set the time of $page: $!\n";
     sub finish_version { finish($version_file, "window.boardLatest = {\"version\":" . json($_[0]) . "};\n") }
     finish_version($version);
-    replace($_) for $page, $version_file;
+    # A page whose run began reading after this one did has the newer state, so it stays: runs
+    # can overlap, and the older one can finish last. (A time still to come is a wrong clock.)
+    my $theirs = (stat $page)[9] // 0;
+    unless ($theirs > $began && $theirs <= Time::HiRes::time()) {
+      replace($page);
+      $SIG{TERM} = "IGNORE";   # with the page in place, its version has to follow
+      replace($version_file);
+    }
     # Another run may have replaced the page in between, and this one then put its own version over
     # the other. Whichever run writes the version file last looks after it, so the two end up the same.
     for (my $written = $version;;) {

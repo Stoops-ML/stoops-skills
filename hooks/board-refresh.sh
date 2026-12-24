@@ -55,13 +55,17 @@ give_up="${BOARD_REFRESH_GIVE_UP:-60}"
 # rewrite: runs the board script, unless another run is. Fails when it didn't rewrite the page.
 # The claim is a lock on a file that is always beside the page, so it leaves nothing behind.
 # The system drops it when the process holding it ends, however it ends: a dead run's claim
-# is free at once, and a live run's is never taken, however slow. Where the filesystem has no
-# locks, it rewrites without one, which is safe since the page is replaced in one step.
-# The board script gets a process group of its own, so that all of it can be stopped: first
-# by TERM, so that it removes its unfinished files, then after 2 s by KILL.
+# is free at once, and a live run's is never taken, however slow.
+# Rewrites can still overlap: with a run of the board script by hand, when only the process
+# holding the claim was killed, or on a filesystem with no locks. The board script allows for
+# that: it replaces the page in one step, and never with an older one.
+# The process holding the claim leaves the hook's process group, so that it still times the
+# rewrite when the hook is killed. The board script gets a group of its own, so that all of it
+# can be stopped: first by TERM, so that it removes its unfinished files, then after 2 s by KILL.
 rewrite() {
   perl -MFcntl=:flock -MPOSIX=:sys_wait_h -e '
     my ($file, $give_up, @board) = @ARGV;
+    setpgrp;
     open my $claim, ">>", $file or exit 1;   # closed in the board script, which so never holds it
     flock $claim, LOCK_EX | LOCK_NB or !$!{EWOULDBLOCK} or exit 1;
     defined(my $group = fork) or exit 1;
