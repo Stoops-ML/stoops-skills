@@ -22,7 +22,7 @@ import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 from urllib.request import url2pathname
@@ -109,11 +109,15 @@ def written_url(build, *args: str, name: str = "repo"):
         # board.sh only needs the files; `git init` makes the scratch directory a repo of its own.
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         build(repo)
-        run = subprocess.run([BASH, BOARD.as_posix(), "--html", "--no-open", *args], cwd=repo, capture_output=True, text=True, encoding="utf-8")
-        page = repo / ".scratch/.status/index.html"
-        if run.returncode != 0 or not page.is_file():
-            raise RuntimeError(f"board.sh wrote no page (exit {run.returncode}):\n{run.stderr}")
-        yield page.as_uri()
+        yield write_page(repo, *args).as_uri()
+
+
+def write_page(repo: Path, *args: str) -> Path:
+    run = subprocess.run([BASH, BOARD.as_posix(), "--html", "--no-open", *args], cwd=repo, capture_output=True, text=True, encoding="utf-8")
+    page = repo / ".scratch/.status/index.html"
+    if run.returncode != 0 or not page.is_file():
+        raise RuntimeError(f"board.sh wrote no page (exit {run.returncode}):\n{run.stderr}")
+    return page
 
 
 # Driving the page
@@ -121,14 +125,17 @@ def written_url(build, *args: str, name: str = "repo"):
 
 @contextmanager
 def opened(browser, url: str, width: int = 1280):
-    """The page at `url`, with the script errors and the requests it makes as it is used."""
+    """The page at `url`, with the script errors and the requests it makes as it is used, other
+    than for its own version file on disk."""
+    version_file = url.rsplit("/", 1)[0] + "/version.js"
     context = browser.new_context(viewport={"width": width, "height": 800})
     page = context.new_page()
     errors: list[str] = []
     requests: list[str] = []
-    page.on("pageerror", lambda e: errors.append(str(e)))
-    page.on("console", lambda m: m.type == "error" and errors.append(m.text))
-    context.on("request", lambda r: r.url.split("#")[0] != url and requests.append(r.url))
+    # On the context, so that a second tab's count too.
+    context.on("weberror", lambda e: errors.append(str(e.error)))
+    context.on("console", lambda m: m.type == "error" and errors.append(m.text))
+    context.on("request", lambda r: r.url.split("#")[0] != url and r.url.split("?")[0] != version_file and requests.append(r.url))
     page.on("websocket", lambda ws: requests.append(ws.url))
     try:
         page.goto(url, wait_until="load")
@@ -1437,6 +1444,106 @@ def group_age(browser) -> None:
         check("age: no script errors", not errors, errors)
 
 
+# An open tab that follows the page as it is rewritten
+
+NOTICE = 5000  # ms: the page looks every 2 seconds, with room for a slow machine
+
+
+def live_repo(repo: Path) -> None:
+    small_repo(repo)
+    write(repo / ".scratch/login/spec.md", "# Login\n\nThe Spec as it was.\n")
+
+
+def shows(page, text: str) -> bool:
+    """Whether `text` comes up in the part of the page showing, with nobody touching the tab."""
+    try:
+        page.wait_for_function("t => document.querySelector('main').innerText.includes(t)", arg=text, timeout=NOTICE)
+        return True
+    except PlaywrightError:
+        return False
+
+
+def group_live(browser) -> None:
+    with written_url(live_repo, name="my repo") as url, opened(browser, url) as (page, errors, requests):
+        repo = repo_of(url)
+        ticket_tab, feature_tab = page.context.new_page(), page.context.new_page()
+        board, one, feature = url + "#/?status=ready-for-agent&sort=title", url + "#/ticket/login/02", url + "#/feature/login"
+        page.goto(board)
+        ticket_tab.goto(one)
+        feature_tab.goto(feature)
+        ticket(repo, "login", 2, "Lock after five failures", "ready-for-agent", "01")
+        write(repo / ".scratch/login/spec.md", "# Login\n\nThe Spec as it is now.\n")
+        write_page(repo)
+        for name, tab, address, text in (
+            ("the board", page, board, "Lock after five failures"),
+            ("a ticket page", ticket_tab, one, "Lock after five failures"),
+            ("a Feature page", feature_tab, feature, "The Spec as it is now."),
+        ):
+            got = shows(tab, text), tab.url
+            check(f"live: {name} open in its own tab shows a rewrite, at the same address", got == (True, address), got)
+        got = rows(page), title(ticket_tab), feature_title(feature_tab)
+        check("live: and each tab is where it was", got == (["login/02", "login/03"], "Lock after five failures", "login"), got)
+
+        (repo / ".scratch/login/issues/02-t.md").unlink()
+        write_page(repo)
+        ticket_tab.wait_for_function("!document.querySelector('#board').hidden", timeout=NOTICE)
+        got = title(ticket_tab), rows(ticket_tab)
+        check("live: a tab whose ticket has gone shows the board", got[0] == "" and "login/03" in got[1] and "login/02" not in got[1], got)
+        check("live: no script errors", not errors, errors)
+        check("live: no network requests", not requests, requests)
+
+    with written_url(live_repo) as url, opened(browser, url) as (page, errors, _):
+        repo = repo_of(url)
+        ticket(repo, "login", 2, "Lock after five failures", "ready-for-agent", "01")
+        write_page(repo, "login")
+        got = shows(page, "Lock after five failures"), feature_title(page), page.url
+        check("live: a rewrite that names a start Feature leaves a tab on the board there", got == (True, "", url), got)
+
+        # A page and a version file that disagree, as when a write stopped between the two.
+        loads: list[str] = []
+        page.on("load", lambda p: loads.append(p.url))
+        version_file = repo / ".scratch/.status/version.js"
+        counts = []
+        for version in ("one", "two", "one"):
+            write(version_file, 'window.boardLatest = {"version":"%s"};\n' % version)
+            page.wait_for_timeout(5000)
+            counts.append(len(loads))
+        check("live: a version the page doesn't have reloads it once, and never again", counts == [1, 2, 2], counts)
+        check("live: no script errors when they disagree", not errors, errors)
+
+        for name, content in (("missing", None), ("empty", ""), ("cut short", 'window.boardLatest = {"vers')):
+            loads.clear()
+            errors.clear()
+            version_file.unlink(missing_ok=True)
+            if content is not None:
+                write(version_file, content)
+            page.wait_for_timeout(2500)
+            tick(page, "status", "claimed", on=False)
+            got = rows(page), len(loads)
+            # Chrome itself logs a file it can't find; the page can't stop that.
+            thrown = [e for e in errors if "ERR_FILE_NOT_FOUND" not in e]
+            check(f"live: with the version file {name} the page works and stays", got == ([r for r in OPEN if r != "export/01"], 0) and not thrown, (got, thrown))
+            page.click("#reset")
+        ticket(repo, "login", 2, "Lock after six failures", "ready-for-agent", "01")
+        write_page(repo)
+        check("live: once the version file is back, so are the updates", shows(page, "Lock after six failures"))
+
+    with written_url(live_repo) as url, opened(browser, "about:blank") as (page, errors, _):
+        repo = repo_of(url)
+        # With the page's clock stopped the 2-second look never comes, as in a tab in the background.
+        page.clock.install()
+        page.goto(url)
+        page.clock.pause_at(datetime.now(timezone.utc) + timedelta(hours=1))
+        page.wait_for_timeout(500)
+        ticket(repo, "login", 2, "Lock after five failures", "ready-for-agent", "01")
+        write_page(repo)
+        page.wait_for_timeout(2500)
+        before = "Lock after five failures" in page.inner_text("main")
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        got = before, shows(page, "Lock after five failures")
+        check("live: a tab that becomes visible looks at once", got == (False, True), got)
+
+
 GROUPS = {
     "list": group_list,
     "filter": group_filter,
@@ -1456,6 +1563,7 @@ GROUPS = {
     "progress": group_progress,
     "flags": group_flags,
     "age": group_age,
+    "live": group_live,
     "clean": group_clean,
     "narrow": group_narrow,
     "speed": group_speed,

@@ -17,7 +17,9 @@
 # .gitignore), with the path and text of each ticket, Spec and map, each ticket's
 # criteria (ticked and all checkbox lines outside fenced code), each Feature's Up
 # next command and the time it was written, prints its path
-# last and opens it with the platform's opener. A feature name is also the feature
+# last and opens it with the platform's opener. Each page written has its own version,
+# which version.js beside it repeats, so that an open tab can tell it has been
+# rewritten and reload; both files are replaced whole, or on a failure not at all. A feature name is also the feature
 # the page starts on. --no-open writes the page without opening it, and does
 # nothing without --html. The run
 # neither waits for the opener nor fails when it does, or when there is none.
@@ -56,10 +58,10 @@ records=""
 record() { local r; printf -v r '%s\n' "${@//$'\n'/}"; records+="$r"; }
 # The page is page.html with its @@DATA@@ line replaced by the two elements and @@GENERATED@@
 # by the time, with LF line endings. It is left as it was when anything can't be read.
-write_page() {   # write_page <root> <open> <closed> <start feature or empty> <page.html> <page>, reading $records on stdin
-  perl -MJSON::PP -e '
+write_page() {   # write_page <root> <open> <closed> <start feature or empty> <page.html> <page> <version file>, reading $records on stdin
+  perl -MJSON::PP -MTime::HiRes=gettimeofday,sleep -e '
     binmode STDIN; binmode STDOUT;
-    my ($root, $open, $closed, $start, $source, $page) = @ARGV;
+    my ($root, $open, $closed, $start, $source, $page, $latest) = @ARGV;
     my $js = JSON::PP->new->allow_nonref;
     sub field { my $v = <STDIN>; defined $v or die "board.sh: truncated page data\n"; chomp $v; $v }
     sub json { my $e = $js->encode($_[0]); $e =~ s/</\\u003c/g; $e =~ s/>/\\u003e/g; $e =~ s/&/\\u0026/g; $e }
@@ -123,7 +125,8 @@ write_page() {   # write_page <root> <open> <closed> <start feature or empty> <p
       } else { die "board.sh: bad page data record \"$kind\"\n" }
     }
     my $now = time;
-    my $data = element("board-data", "{\"root\":" . json_or_null($root) . ",\"generated\":" . $now . ",\"start\":" . json_or_null($start) . ",\"features\":[" . join(",", @features) . "],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[" . join(",", @tickets) . "]}")
+    my $version = join "-", gettimeofday(), $$;
+    my $data = element("board-data", "{\"root\":" . json_or_null($root) . ",\"generated\":" . $now . ",\"version\":" . json($version) . ",\"start\":" . json_or_null($start) . ",\"features\":[" . join(",", @features) . "],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[" . join(",", @tickets) . "]}")
       . element("board-texts", "{" . join(",", @texts) . "}");
     my @at = gmtime $now;
     my $generated = sprintf "%04d-%02d-%02d %02d:%02d UTC", $at[5] + 1900, $at[4] + 1, @at[3, 2, 1];
@@ -133,8 +136,28 @@ write_page() {   # write_page <root> <open> <closed> <start feature or empty> <p
     $html =~ s/(?<!\n)\z/\n/;
     $html =~ s/\@\@GENERATED\@\@/$generated/g;
     $html =~ s/^\@\@DATA\@\@\n/$data/m;
-    open my $out, ">:raw", $page or die "board.sh: cannot write $page: $!\n";
-    print $out $html and close $out or die "board.sh: cannot write $page: $!\n";
+    # Both files are whole before either is put in place, the page first: a tab that sees the
+    # new version finds the new page.
+    my %whole;   # the finished file beside each one it will replace
+    END { my $code = $?; unlink values %whole; $? = $code }
+    sub finish {   # finish <file> <text>
+      my ($file, $text) = @_;
+      $whole{$file} = "$file.$version";
+      open my $out, ">:raw", $whole{$file} or die "board.sh: cannot write $file: $!\n";
+      print $out $text and close $out or die "board.sh: cannot write $file: $!\n";
+    }
+    sub replace {   # replace <file>; Windows refuses for a moment while another program has the file open
+      my ($file, $why) = shift;
+      for (1 .. 40) {
+        return delete $whole{$file} if rename $whole{$file}, $file;
+        $why = $!;
+        sleep 0.05;
+      }
+      die "board.sh: cannot replace $file: $why\n";
+    }
+    finish($page, $html);
+    finish($latest, "window.boardLatest = {\"version\":" . json($version) . "};\n");
+    replace($_) for $page, $latest;
   ' "$@"
 }
 # A feature directory's tickets in number order, ties in glob order (bytewise, under
@@ -254,7 +277,7 @@ page=.scratch/.status/index.html
 printf '*\n' > .scratch/.status/.gitignore || exit 1
 # The repo root as the system writes it, but with forward slashes (the page turns them).
 root="$(pwd -W 2>/dev/null || pwd)"
-printf '%s' "$records" | write_page "$root" "$page_open" "$page_closed" "$name" "$here/page.html" "$page" || exit 1
+printf '%s' "$records" | write_page "$root" "$page_open" "$page_closed" "$name" "$here/page.html" "$page" .scratch/.status/version.js || exit 1
 page_abs="${root%/}/$page"
 echo
 echo "Page: $page_abs"

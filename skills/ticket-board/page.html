@@ -1155,8 +1155,40 @@
     if (under > 0) window.scrollBy(0, -under);
   }
 
-  // The named feature's page, when the address names nothing.
-  if (!location.hash && data.start) history.replaceState(null, "", featureHref(data.start));
+  // Follows the page as it is rewritten. The version file beside it sets `boardLatest` to the
+  // version last written; a page opened from disk can read no other file, and that one only as a
+  // script. The tab remembers the versions it has reloaded for, so that a page and a version file
+  // that disagree can't make it loop.
+  var reloadedFor = [];
+  try { reloadedFor = JSON.parse(sessionStorage.getItem("tb-reloaded:" + location.pathname)) || []; } catch (e) {}
+  function lookForNewer() {
+    var file = el("script");
+    file.onload = function () {
+      file.remove();
+      var latest = window.boardLatest;
+      delete window.boardLatest;
+      if (latest && latest.version && latest.version !== data.version) reloadFor(latest.version);
+    };
+    file.onerror = function () { file.remove(); };
+    file.src = "version.js?" + Math.random();
+    document.head.appendChild(file);
+  }
+  function reloadFor(version) {
+    if (reloadedFor.indexOf(version) >= 0) return;
+    reloadedFor.push(version);
+    // A tab that can't remember it doesn't reload.
+    try { sessionStorage.setItem("tb-reloaded:" + location.pathname, JSON.stringify(reloadedFor.slice(-50))); } catch (e) { return; }
+    location.reload();
+  }
+  // A version file that isn't a script is as good as none. It is the only script the page loads
+  // from another file, and from disk the browser gives an error in one no file name.
+  window.addEventListener("error", function (e) { if (!e.filename) e.preventDefault(); });
+  setInterval(lookForNewer, 2000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) lookForNewer(); });
+
+  // The named feature's page, when the address names nothing. A tab that reloaded itself for this
+  // version was on the board, and stays there.
+  if (!location.hash && data.start && reloadedFor.indexOf(data.version) < 0) history.replaceState(null, "", featureHref(data.start));
   load();
   syncControls();
   route();

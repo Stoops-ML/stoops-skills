@@ -331,8 +331,12 @@ page_data() {
 }
 # The data embedded in the written page, as written.
 raw_page_data() { sed -n '/<script type="application\/json" id="board-data">/,/<\/script>/p' "$PAGE" | sed '1d;$d'; }
-# The generation time differs from run to run, so it is left out of what is compared.
-canonical() { perl -MJSON::PP -0777 -ne 'my $j = JSON::PP->new->utf8->canonical; my $d = $j->decode($_); delete $d->{generated}; print $j->encode($d)'; }
+# The generation time and the version differ from run to run, so they are left out of what is compared.
+canonical() { perl -MJSON::PP -0777 -ne 'my $j = JSON::PP->new->utf8->canonical; my $d = $j->decode($_); delete @$d{"generated", "version"}; print $j->encode($d)'; }
+# The version file beside the page, a script that sets `boardLatest` to JSON.
+VERSION_FILE=.scratch/.status/version.js
+page_version() { raw_page_data | perl -MJSON::PP -0777 -ne 'print JSON::PP->new->utf8->decode($_)->{version} // "none"'; }
+latest_version() { perl -MJSON::PP -0777 -ne '/^window\.boardLatest = (\{.*\});\n\z/ and print JSON::PP->new->utf8->decode($1)->{version} // "none"' "$VERSION_FILE"; }
 data() { queue c_data "$@"; }   # data <name> <expected-json> [board-args...]: runs the board, then compares the page's data
 c_data() {
   local name="$1" expected got root; root="$(pwd -W 2>/dev/null || pwd)"
@@ -416,7 +420,7 @@ c_html_external() {
 }
 c_html_clean() {
   rm -rf .scratch/.status; bash "$BOARD" --html --all >/dev/null
-  if [ -f "$PAGE" ] && [ -z "$(git status --porcelain)" ]; then pass "$1"; else fail "$1" "$(git status --porcelain)"; fi
+  if [ -f "$PAGE" ] && [ -f "$VERSION_FILE" ] && [ -z "$(git status --porcelain)" ]; then pass "$1"; else fail "$1" "$(git status --porcelain)"; fi
 }
 c_html_ignored() {
   if git -C "$ROOT" check-ignore -q --no-index .scratch/.status/index.html; then pass "$1"; else fail "$1" "not ignored"; fi
@@ -519,6 +523,76 @@ t_html() {   # --html writes the data page
   local t4='{"feature":"a","path":".scratch/a/issues/03-waits.md","number":"03","title":"Waits","status":"claimed","type":null,"open":true,"blockedBy":["01"],"blockers":["01","09"],"frontier":false,"noStatus":false,"criteria":null}'
   data "html: an empty ticket, a shared number and a blocker that doesn't exist" \
     "{\"root\":\"@ROOT@\",\"start\":null,\"features\":[{\"name\":\"a\",\"path\":\".scratch/a\",\"spec\":null,\"map\":null,\"note\":null,\"specClosed\":false,\"next\":\"/implement .scratch/a/issues/02-empty.md\"}],\"counts\":{\"open\":4,\"closed\":0},\"tickets\":[$t1,$t2,$t3,$t4]}" --html
+}
+
+# Runs the board with the clock's whole second held, so that every write falls in the same one.
+c_versions_differ() {
+  local first second generated
+  mkdir "$PWD.lib"
+  printf 'package OneSecond;\nBEGIN { *CORE::GLOBAL::time = sub () { 1800000000 } }\n1;\n' > "$PWD.lib/OneSecond.pm"
+  PERL5LIB="$PWD.lib" PERL5OPT=-MOneSecond bash "$BOARD" --html --no-open >/dev/null
+  first="$(page_version) $(latest_version)"; generated="$(raw_page_data | grep -o '"generated":[0-9]*')"
+  PERL5LIB="$PWD.lib" PERL5OPT=-MOneSecond bash "$BOARD" --html --no-open >/dev/null
+  second="$(page_version) $(latest_version)"
+  if [ "$generated" != '"generated":1800000000' ] || [ "$(raw_page_data | grep -o '"generated":[0-9]*')" != "$generated" ]; then
+    fail "$1" "the two writes were not in the same second"
+  elif [ "$first" != "$second" ] && [[ "$first $second" != *none* ]] \
+    && [ -n "${first% *}" ] && [ "${first% *}" = "${first#* }" ] && [ "${second% *}" = "${second#* }" ]; then pass "$1"
+  else fail "$1" "page and version file: '$first', then '$second'"; fi
+}
+page_files() { ls -A .scratch/.status | tr '\n' ' '; }   # what is in the page's directory
+PAGE_FILES=".gitignore index.html version.js "
+# The disk fills up as the board finishes its nth file: that close fails. The repo's state holds a page.
+c_write_fails() {   # c_write_fails <name> <n>
+  local before after code
+  mkdir "$PWD.lib"
+  cat > "$PWD.lib/DiskFull.pm" <<'EOF'
+package DiskFull;
+my $left = $ENV{DISK_FULL_AT};
+BEGIN {
+  *CORE::GLOBAL::close = sub (;*) {
+    my $file = ref $_[0] ? $_[0] : caller() . "::$_[0]";
+    no strict "refs";
+    my $ok = CORE::close($file);
+    return $ok if caller() ne "main" || --$left;
+    $! = 28;
+    return 0;
+  };
+}
+1;
+EOF
+  before="$(cksum "$PAGE" "$VERSION_FILE")"
+  ticket .scratch/a 02 claimed
+  DISK_FULL_AT="$2" PERL5LIB="$PWD.lib" PERL5OPT=-MDiskFull bash "$BOARD" --html --no-open >/dev/null 2>"$PWD.said"; code=$?
+  after="$(cksum "$PAGE" "$VERSION_FILE")"
+  if [ "$code" = 0 ] || ! grep -q 'cannot write' "$PWD.said"; then fail "$1" "the write didn't fail (exit $code): $(cat "$PWD.said")"
+  elif [ "$before" != "$after" ]; then fail "$1" "before:"$'\n'"$before"$'\n'"after:"$'\n'"$after"
+  elif [ "$(page_files)" != "$PAGE_FILES" ]; then fail "$1" "left behind: $(page_files)"
+  else pass "$1"; fi
+}
+c_two_at_once() {
+  local i p codes="" want
+  bash "$BOARD" --html --no-open >/dev/null; want="$(page_data)"   # this copy's own path is in it
+  for i in 1 2 3; do
+    rm -f "$PAGE"
+    bash "$BOARD" --html --no-open >/dev/null 2>>"$PWD.said" & p=$!
+    bash "$BOARD" --html --no-open >/dev/null 2>>"$PWD.said"; codes+="$? "
+    wait "$p"; codes+="$? "
+    if [ "$want" = none ] || [ "$(page_data)" != "$want" ] || [ "$(tail -1 "$PAGE")" != "</html>" ] || [ -z "$(latest_version)" ]; then
+      fail "$1" "round $i left a page that isn't whole"; return
+    fi
+  done
+  if [ "$codes" != "0 0 0 0 0 0 " ]; then fail "$1" "exit codes $codes: $(cat "$PWD.said")"
+  elif [ "$(page_files)" != "$PAGE_FILES" ]; then fail "$1" "left behind: $(page_files)"
+  else pass "$1"; fi
+}
+t_version() {   # the page's version, the version file and the one-step replacement
+  new_repo version; ticket .scratch/a 01 ready-for-agent; commit
+  queue c_versions_differ "version: two writes in one second differ, and the version file matches the page"
+  bash "$BOARD" --html >/dev/null   # the page the next cases start from
+  queue c_write_fails "version: a write that fails on the page leaves the old page and version file, and nothing else" 1
+  queue c_write_fails "version: so does one that fails on the version file" 2
+  queue c_two_at_once "version: two runs at once both succeed and leave one whole page"
 }
 
 # The command each Feature's frontier ticket is started with, as `<feature>: <command>; ...`.
@@ -718,7 +792,7 @@ t_readme() {   # the sample board in the README is what the board prints, paddin
   queue c_readme "readme: the sample board matches the board's output"
 }
 
-for s in empty open order blocked frontier notes fields summary all feature kinds align read-only readme html open-page next criteria; do
+for s in empty open order blocked frontier notes fields summary all feature kinds align read-only readme html version open-page next criteria; do
   section "$s" && "t_$s"
 done
 if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi
