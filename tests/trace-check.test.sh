@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: lib/trace-check.sh lib/req-check.sh lib/test-patterns.gitignore
+# Covers: lib/trace-check.sh lib/req-check.sh lib/test-patterns.gitignore templates/claude-md-section.md templates/requirements-readme.md
 # Tests lib/trace-check.sh at its command line: each case builds a throwaway
 # git repo, runs the check from its root, and compares stdout and the exit code
 # (and stderr for errors).
@@ -332,6 +332,25 @@ printf '### req-aut-002 No colon\n\nThe system shall.\n\n- Status: approved\n' >
 check "badhead: the area file has a heading req-check can't parse" grep -q '^### req-aut-002 No colon' docs/requirements/authentication.md
 expect "an area file req-check can't parse exits 2" 2 ""
 check "  with a reason naming the file on stderr" eval 'case "$err" in *authentication.md*"cannot parse requirement heading"*) true ;; *) false ;; esac'
+
+# Markdown is prose, not source: an ID it mentions is not a Citation.
+new_repo d4md
+file CLAUDE.md 'Such as req-aut-003.'
+file skills/x/SKILL.md '<!-- req-aut-004 -->'
+file src/a.py '# req-aut-005'
+expect "d4: IDs in Markdown files are not Citations, wherever the file is" 1 \
+'src/a.py: req-aut-005: undefined'
+
+# The installed templates quote example IDs, and /conform's install commit is
+# trace-checked, so a repo holding just them must pass.
+new_repo installed
+cp "$ROOT/templates/claude-md-section.md" CLAUDE.md
+cp "$ROOT/templates/claude-md-section.md" AGENTS.md
+sed 's/{{AREA_ROWS}}/| cfg | Configuration | configuration.md | Settings |/' \
+  "$ROOT/templates/requirements-readme.md" > docs/requirements/README.md
+git add -A
+check "installed: CLAUDE.md quotes an example ID" grep -Eq 'req-[a-z]{3}-[0-9]+' CLAUDE.md
+expect "installed: the templates as /conform installs them have no broken trace" 0 ''
 
 # --- Line endings ---
 
