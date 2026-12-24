@@ -33,6 +33,8 @@
 #    must name a live requirement, with direction 3's findings and ID matching.
 #    Source files are the tracked files that aren't test files (direction 3's
 #    set), aren't under docs/ or .scratch/ (spec and ticket text), aren't
+#    Markdown (*.md: a Citation is a code comment, and prose such as the
+#    installed CLAUDE.md section quotes example IDs), aren't
 #    matched by the working tree's docs/requirements/.drift-ignore (gitignore
 #    syntax), and aren't binary (a NUL byte). Legacy IDs are not checked, and
 #    an `implemented` requirement nobody cites is not a finding. <file> is the
@@ -200,7 +202,7 @@ perl -e '
 
   # Direction 4: each Requirement ID in a source file, once per file.
   my %is_ignored = map { $_ => 1 } nul_list($ignored_list);
-  for my $src (sort grep { !$is_test{$_} && !$is_ignored{$_} && !m{^(?:docs|\.scratch)/} && -f $_ } keys %tracked) {
+  for my $src (sort grep { !$is_test{$_} && !$is_ignored{$_} && !m{^(?:docs|\.scratch)/|\.md\z} && -f $_ } keys %tracked) {
     my $content = slurp($src) // fail("$src: $!");
     next if $content =~ /\0/;
     check_citations($src, $content);
