@@ -1543,6 +1543,197 @@ def group_live(browser) -> None:
         got = before, shows(page, "Lock after five failures")
         check("live: a tab that becomes visible looks at once", got == (False, True), got)
 
+    live_place(browser)
+    live_gone(browser)
+    live_narrow(browser)
+    live_waiting(browser)
+
+
+def place_repo(repo: Path) -> None:
+    long_repo(repo)
+    write(repo / ".scratch/long/spec.md", SPEC)
+    ticket(repo, "early", 1, "In a Feature before the long one", "claimed")
+    ticket(repo, "late", 1, "In a Feature after it", "claimed")
+
+
+def settled(page) -> None:
+    page.wait_for_timeout(200)
+
+
+def reloads(page, act, timeout: int = NOTICE_TIMEOUT) -> bool:
+    """Whether the tab reloads itself after `act`, with nobody touching it."""
+    page.evaluate("window.before = true")
+    act()
+    try:
+        page.wait_for_function("!window.before && document.readyState === 'complete'", timeout=timeout)
+        settled(page)
+        return True
+    except PlaywrightError:
+        return False
+
+
+def announce(repo: Path, version: str) -> None:
+    """Name a version the page doesn't have, which reloads it once, without the time a rewrite takes."""
+    write(repo / ".scratch/.status/version.js", 'window.boardLatest = {"version":"%s"};\n' % version)
+
+
+def scrolled(page) -> float:
+    return page.evaluate("scrollY")
+
+
+def cursor(page) -> list:
+    return page.evaluate("(q => [q.value, q.selectionStart, q.selectionEnd])(document.getElementById('q'))")
+
+
+def collapsed(page) -> list[str]:
+    return page.locator("#results .grp:not([open]) .name").all_inner_texts()
+
+
+def live_place(browser) -> None:
+    """What a reload keeps, in tabs open on different addresses."""
+    with written_url(place_repo) as url, opened(browser, url + "#/?status=claimed&sort=title&q=t") as (page, errors, _):
+        repo = repo_of(url)
+        one, feature = page.context.new_page(), page.context.new_page()
+        one.goto(url + "#/?status=claimed&sort=title")
+        follow(one, one.locator("#results .row").nth(5))
+        one_url = one.url
+        feature.goto(url + "#/feature/long")
+        page.locator("#results .grp summary", has_text="early").click()
+        page.locator("#results .grp", has_text="long").locator(".row").nth(12).focus()
+        press(feature, "j", 3)
+        for tab, y in ((page, 300), (one, 900), (feature, 2500)):
+            tab.evaluate("y => scrollTo(0, y)", y)
+            settled(tab)
+        state = lambda: (page.url, summaries(page), page.input_value("#q"), page.get_attribute("button[data-sort=title]", "aria-pressed"))
+        want, row, feature_row = state(), focused(page), focused(feature)
+        for tab in (page, one, feature):
+            tab.evaluate("window.before = true")
+        ticket(repo, "new", 1, "In a Feature that wasn't there", "claimed")
+        write_page(repo)
+        for tab in (page, one, feature):
+            tab.wait_for_function("!window.before && document.readyState === 'complete'", timeout=NOTICE_TIMEOUT)
+            settled(tab)
+        got = [scrolled(tab) for tab in (page, one, feature)]
+        check("live: a reload keeps the scroll position on the board, a ticket page and a Feature page", got == [300, 900, 2500], got)
+        got = one.url, title(one) != "", feature.url, feature_title(feature)
+        check("live: and each tab its own address", got == (one_url, True, url + "#/feature/long", "long"), got)
+        check("live: it keeps the filters, search text and sort", state() == want, (state(), want))
+        got = collapsed(page), rows(page)
+        check("live: a collapsed Feature stays so, and a new one shows expanded", got[0] == ["early"] and "new/01" in got[1], got)
+        got = focused(page), focused(feature)
+        check("live: the focused ticket is still focused", got == (row, feature_row) and row.startswith("long/"), (got, row, feature_row))
+        at = rows(page).index(row)
+        got = press(page, "j")
+        check("live: and j moves on from it", got == rows(page)[at + 1], got)
+
+        follow(one, one.locator("#ticket .crumb a").first)
+        got = one.url
+        check("live: a ticket page's link to the board still has the filters and sort", got == url + "#/?status=claimed&sort=title", got)
+        follow(one, one.locator("#results .row").nth(5))
+        got = scrolled(one)
+        check("live: after a reload a link to a ticket starts at the top", got == 0, got)
+        one.evaluate("scrollTo(0, 700)")
+        follow(one, one.locator("#features a", has_text="long"))
+        got = scrolled(one)
+        check("live: and so does a link to a Feature", got == 0, got)
+
+        page.evaluate("scrollTo(0, 350)")
+        settled(page)
+        follow(page, page.locator("#results .row:visible").nth(20))
+        got = [reloads(page, lambda: announce(repo, "while on a ticket"))]
+        page.go_back()
+        page.wait_for_function("!location.hash.startsWith('#/ticket/')")
+        settled(page)
+        got += [scrolled(page), collapsed(page)]
+        check("live: Back to the board after a reload returns to where it was left", got == [True, 350, ["early"]], got)
+
+        page.fill("#q", "ticket")
+        page.evaluate("document.getElementById('q').setSelectionRange(2, 4)")
+        got = reloads(page, lambda: announce(repo, "in the search box")), focused(page), cursor(page)
+        check("live: a focused search box keeps the focus and its cursor", got == (True, "INPUT#q", ["ticket", 2, 4]), got)
+        check("live: no script errors when keeping the place", not errors, errors)
+
+
+def live_gone(browser) -> None:
+    """What was focused or collapsed isn't there after the rewrite."""
+    with written_url(small_repo) as url, opened(browser, url) as (page, errors, _):
+        repo = repo_of(url)
+        page.locator("#results .grp summary", has_text="export").click()
+        press(page, "j", 3)
+        want = focused(page), collapsed(page)
+
+        def remove() -> None:
+            (repo / ".scratch/login/issues/02-t.md").unlink()
+            shutil.rmtree(repo / ".scratch/export")
+            write_page(repo)
+
+        got = reloads(page, remove, 15000), rows(page), collapsed(page), focused(page)
+        check("live: the focused ticket and the collapsed Feature are there to lose", want == ("login/02", ["export"]), want)
+        check("live: with both gone the page still loads", got == (True, [f"{LONG}/01", f"{LONG}/02", "login/03"], [], "BODY#"), got)
+
+        def bring_back() -> None:
+            ticket(repo, "export", 1, "Export the audit log as CSV", "claimed")
+            write_page(repo)
+
+        got = reloads(page, bring_back, 15000), collapsed(page)
+        check("live: a Feature that comes back shows expanded", got == (True, []), got)
+        check("live: no script errors when they have gone", not errors, errors)
+
+
+def wrapping_repo(repo: Path) -> None:
+    for n in range(1, 81):
+        ticket(repo, "long", n, f"Ticket {n} " + "with a title that takes several lines " * (n % 4), "claimed")
+
+
+def live_narrow(browser) -> None:
+    """Rows of different heights, which the browser only measures once they have been in view."""
+    first = """() => { const top = document.elementsFromPoint(200, 300).map(e => e.closest('.row')).find(Boolean);
+                       return top && [top.querySelector('.num').textContent, Math.round(top.getBoundingClientRect().top)] }"""
+    with written_url(wrapping_repo) as url, opened(browser, url, NARROW) as (page, errors, _):
+        for _step in range(12):
+            page.mouse.wheel(0, 300)
+            page.wait_for_timeout(50)
+        settled(page)
+        want = page.evaluate(first), scrolled(page)
+        got = reloads(page, lambda: announce(repo_of(url), "narrow")), (page.evaluate(first), scrolled(page))
+        check("live: a narrow board shows the same tickets at the same place after a reload", want[1] > 1000 and got == (True, want), (got, want))
+        check("live: no script errors on a narrow board", not errors, errors)
+
+
+def live_waiting(browser) -> None:
+    with written_url(small_repo) as url, opened(browser, url) as (page, errors, _):
+        repo = repo_of(url)
+        page.focus("#q")
+        got = reloads(page, lambda: announce(repo, "focused"), 3500)
+        check("live: a focused search box with no typing doesn't hold a reload back", got, got)
+
+        def type_on() -> None:
+            announce(repo, "typing")
+            for _step in range(10):  # 5 seconds, so that the page has looked at least twice
+                page.keyboard.type("e")
+                page.wait_for_timeout(500)
+            page.evaluate("sessionStorage.setItem('last-key', Date.now())")
+            page.keyboard.type("x")
+
+        got = reloads(page, type_on), page.evaluate("performance.timeOrigin - sessionStorage.getItem('last-key')"), cursor(page)
+        check("live: none within 2 seconds of the last key typed in search, and one after that", got[0] and 2000 <= got[1] < 4000, got)
+        check("live: no letter typed is lost", got[2] == ["e" * 10 + "x", 11, 11], got[2])
+        page.click("#reset")
+
+        open_dropdown(page, "status")
+        held = reloads(page, lambda: announce(repo, "dropdown"))
+        got = held, is_open(page, "status"), reloads(page, lambda: page.keyboard.press("Escape"), 1000)
+        check("live: none while a dropdown is open, and one as soon as it is closed", got == (False, True, True), got)
+
+        page.click("#results .row")
+        page.go_back()
+        open_dropdown(page, "status")
+        page.go_forward()
+        page.wait_for_function("location.hash.startsWith('#/ticket/')")
+        got = is_open(page, "status"), reloads(page, lambda: announce(repo, "left open"))
+        check("live: a dropdown left open on the board doesn't hold back a ticket page", got == (True, True), got)
+        check("live: no script errors when waiting", not errors, errors)
+
 
 GROUPS = {
     "list": group_list,

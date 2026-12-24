@@ -89,9 +89,10 @@
   .found { display: flex; flex-wrap: wrap; gap: 4px 20px; padding-top: 12px; color: var(--dim); }
   .found a { color: var(--acc); }
   .rows { list-style: none; }
+  /* The size is a row's height without its padding and border, for the ones not yet drawn. */
   .row { display: grid; grid-template-columns: 28px 140px minmax(0, 1fr) 80px 130px 56px 40px; gap: 4px 12px; align-items: center;
          min-height: 36px; padding: 0 10px; border-bottom: 1px solid var(--line);
-         content-visibility: auto; contain-intrinsic-size: auto 36px; }
+         content-visibility: auto; contain-intrinsic-size: auto 35px; }
   .row:hover { background: var(--soft); }
   .num { color: var(--dim); font-variant-numeric: tabular-nums; }
   .title { font-weight: 500; }
@@ -116,6 +117,8 @@
   #age + button { margin-top: 6px; display: block; height: auto; padding: 4px 9px; text-align: left; overflow-wrap: anywhere; }
 
   a.row { color: inherit; text-decoration: none; }
+  /* While a reload puts the reader back, every row has its real height, not an estimate. */
+  .placing .row { content-visibility: visible; }
 
   /* A ticket's page: its text, with its details in a side column. */
   .page { display: grid; grid-template-columns: minmax(0, 760px) 260px; gap: 48px; max-width: 1070px; margin: 0 auto; padding-top: 22px;
@@ -177,7 +180,7 @@
   /* A narrow board: each ticket takes two lines, the title beside its number. */
   @container (max-width: 760px) {
     .row { grid-template-columns: 28px auto auto auto auto minmax(0, 1fr); gap: 0 12px; padding: 6px 10px;
-           contain-intrinsic-size: auto 56px; }
+           contain-intrinsic-size: auto 42px; }
     .row .num { grid-area: 1 / 1; }
     .row .title { grid-area: 1 / 2 / 2 / -1; white-space: normal; overflow-wrap: anywhere; }
     .row .st { grid-area: 2 / 2; }
@@ -336,9 +339,9 @@
   }
   // Whether the search or a filter other than Feature is off its start.
   function narrowed() { return query !== "" || KEYS.some(function (k) { return k !== "feature" && !isDefault(k); }); }
-  function load() {
-    var at = location.hash.indexOf("?");
-    var params = new URLSearchParams(at < 0 ? "" : location.hash.slice(at + 1));
+  function load(hash) {
+    var at = hash.indexOf("?");
+    var params = new URLSearchParams(at < 0 ? "" : hash.slice(at + 1));
     KEYS.forEach(function (k) {
       var given = params.getAll(k);
       var known = given.filter(function (v) { return OPTIONS[k].indexOf(v) >= 0; });
@@ -1010,7 +1013,7 @@
       return;
     }
     document.title = "Ticket board";
-    load();
+    load(location.hash);
     syncControls();
     // Rows already there for this address are kept as they are.
     if (address() !== drawn) renderResults();
@@ -1062,6 +1065,7 @@
       }).length;
       pop.appendChild(add(el("label"), box, text, el("span", "count", String(count))));
     });
+    dd.addEventListener("toggle", reloadWhenFree);
     return add(dd, summary, pop);
   }
 
@@ -1155,6 +1159,39 @@
     if (under > 0) window.scrollBy(0, -under);
   }
 
+  // The reader's place, kept for this tab as the page goes away and taken up again when that
+  // was a reload: what the address doesn't hold.
+  function keepPlace() {
+    var on = document.activeElement, q = $("q");
+    var place = { view: view, y: window.scrollY, board: address(), collapsed: Array.from(collapsed) };
+    if (on === q) place.cursor = [q.selectionStart, q.selectionEnd, q.selectionDirection];
+    else if (on && on.matches(".row")) place.row = on.getAttribute("href");
+    try { sessionStorage.setItem("tb-place:" + location.pathname, JSON.stringify(place)); } catch (e) {}
+  }
+  function keptPlace() {
+    var how = performance.getEntriesByType("navigation")[0];
+    if (!how || how.type !== "reload") return null;
+    try { return JSON.parse(sessionStorage.getItem("tb-place:" + location.pathname)); } catch (e) { return null; }
+  }
+  // Puts the reader back, unless what they were on has gone and another kind of page shows.
+  function restore(place) {
+    if (place.view !== view) return;
+    var t = place.row && ticketAt(place.row);
+    if (place.cursor) {
+      $("q").focus({ preventScroll: true });
+      $("q").setSelectionRange.apply($("q"), place.cursor);
+    } else if (t) {
+      var row = Array.from($(view).querySelectorAll(".row")).find(function (r) { return r.getAttribute("href") === ticketHref(t); });
+      if (row) row.focus({ preventScroll: true });
+    }
+    var root = document.documentElement;
+    root.classList.add("placing");
+    window.scrollTo(0, place.y);
+    // By the second frame the browser has noted the rows' heights, and keeps to them.
+    requestAnimationFrame(function () { requestAnimationFrame(function () { root.classList.remove("placing"); }); });
+  }
+  window.addEventListener("pagehide", keepPlace);
+
   // Follows the page as it is rewritten. The version file beside it sets `boardLatest` to the
   // version last written; a page opened from disk can read no other file, and that one only as a
   // script. The tab remembers the versions it has reloaded for, so that a page and a version file
@@ -1167,15 +1204,27 @@
       file.remove();
       var latest = window.boardLatest;
       delete window.boardLatest;
-      if (latest && latest.version && latest.version !== data.version) reloadFor(latest.version);
+      newer = latest && latest.version && latest.version !== data.version ? latest.version : null;
+      reloadWhenFree();
     };
     file.onerror = function () { file.remove(); };
     file.src = "version.js?" + Math.random();
     document.head.appendChild(file);
   }
-  function reloadFor(version) {
-    if (reloadedFor.indexOf(version) >= 0) return;
-    reloadedFor.push(version);
+  // Reloads for the newer version, if there is one. Not under someone typing in search or
+  // choosing from a dropdown: it runs again when the dropdown closes or the typing has stopped.
+  var newer = null, typedAt = -Infinity, waiting = 0;
+  var TYPING = 2000;   // ms after the last key
+  function typed() { typedAt = performance.now(); }
+  $("q").addEventListener("keydown", typed);
+  $("q").addEventListener("input", typed);
+  function reloadWhenFree() {
+    clearTimeout(waiting);
+    if (!newer || reloadedFor.indexOf(newer) >= 0) return;
+    if (view === "board" && document.querySelector(".dd[open]")) return;
+    var left = typedAt + TYPING - performance.now();
+    if (left > 0) { waiting = setTimeout(reloadWhenFree, left); return; }
+    reloadedFor.push(newer);
     // A tab that can't remember it doesn't reload.
     try { sessionStorage.setItem("tb-reloaded:" + location.pathname, JSON.stringify(reloadedFor.slice(-50))); } catch (e) { return; }
     location.reload();
@@ -1189,9 +1238,13 @@
   // The named feature's page, when the address names nothing. A tab that has reloaded itself
   // was on the board, and stays there.
   if (!location.hash && data.start && !reloadedFor.length) history.replaceState(null, "", featureHref(data.start));
-  load();
+  var place = keptPlace();
+  if (place) collapsed = new Set(place.collapsed.filter(function (name) { return features.some(function (f) { return f.name === name; }); }));
+  // A ticket's or a Feature's address doesn't hold the board's filters, search and sort.
+  load(place && (ticketAt(location.hash) || featureAt(location.hash)) ? place.board : location.hash);
   syncControls();
   route();
+  if (place) restore(place);
 })();
 </script>
 </body>
