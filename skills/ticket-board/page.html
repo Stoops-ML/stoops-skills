@@ -759,15 +759,18 @@
     blocks(md, lines.map(function (l) { return l.replace(/^[ \t]+/, function (s) { return s.replace(/\t/g, "    "); }); }), from);
     return md;
   }
+  function boardLink() {
+    var a = el("a", null, "All tickets");
+    a.href = address();
+    return a;
+  }
   function renderTicket(t) {
     var mine = inFeature(t.feature), at = mine.indexOf(t);
-    var crumb = el("a", null, "All tickets");
-    crumb.href = address();
     var md = markdown(body(textOf(t.path)), t.path);
     var feature = el("a", null, t.feature);
     feature.href = featureHref(t.feature);
     var article = add(el("article"),
-      add(el("p", "crumb"), crumb, document.createTextNode(" / "), feature, document.createTextNode(" / " + t.number)),
+      add(el("p", "crumb"), boardLink(), document.createTextNode(" / "), feature, document.createTextNode(" / " + t.number)),
       el("h1", null, t.title), pathLine(t.path), md);
     var details = el("dl");
     function detail(term, items) {
@@ -819,10 +822,8 @@
 
   function renderFeature(at) {
     var f = at.feature, page = $("feature");
-    var crumb = el("a", null, "All tickets");
-    crumb.href = address();
     page.textContent = "";
-    add(page, add(el("p", "crumb"), crumb, document.createTextNode(" / " + f.name)), el("h1", null, f.name), pathLine(f.path, true));
+    add(page, add(el("p", "crumb"), boardLink(), document.createTextNode(" / " + f.name)), el("h1", null, f.name), pathLine(f.path, true));
     at.docs.forEach(function (d) { page.appendChild(pathLine(f[d])); });
     if (f.tickets.length) {
       var closed = f.tickets.length - f.open;
@@ -856,7 +857,7 @@
 
   // Where each board address was scrolled to, so that coming back to it goes there again. It
   // is kept for the tab too, for a reload on the way.
-  var scrolls = {}, view = null, shown = null;   // the kind of page showing, and the feature it is of
+  var scrolls = {}, view = null, shownFeature = null;   // the kind of page showing, and the name of its feature
   try { scrolls = JSON.parse(sessionStorage.getItem("tb-scroll:" + location.pathname)) || {}; } catch (e) {}
   history.scrollRestoration = "manual";
   function remember() {
@@ -868,17 +869,17 @@
 
   // Shows what the address names: a ticket, a feature, or else the board.
   function route() {
-    var t = ticketAt(location.hash), at = t ? null : featureAt(location.hash), from = view, was = shown;
+    var t = ticketAt(location.hash), at = t ? null : featureAt(location.hash), from = view, was = shownFeature;
     view = t ? "ticket" : at ? "feature" : "board";
-    shown = t ? t.feature : at ? at.feature.name : null;
+    shownFeature = t ? t.feature : at ? at.feature.name : null;
     $("board").hidden = view !== "board";
     $("ticket").hidden = view !== "ticket";
     $("feature").hidden = view !== "feature";
-    document.querySelectorAll("#features a").forEach(function (link) { current(link, link.dataset.feature === shown); });
+    document.querySelectorAll("#features a").forEach(function (link) { current(link, link.dataset.feature === shownFeature); });
     if (view !== "board") current($("all"), false);
     if (view !== "ticket") $("ticket").textContent = "";
     // The same feature again: another tab, so the page stays where it is, down to the tabs.
-    var again = view === "feature" && from === view && was === shown;
+    var again = view === "feature" && from === view && was === shownFeature;
     var tabbed = again && !!document.activeElement.closest(".tabs");
     if (view !== "feature") $("feature").textContent = "";
     if (t) {
@@ -953,6 +954,10 @@
     var link = el("a");
     link.href = featureHref(f.name);
     link.dataset.feature = f.name;
+    // To the top, also when it is the feature showing, where route() would stay put.
+    link.addEventListener("click", function (e) {
+      if (!e.ctrlKey && !e.metaKey && !e.shiftKey) window.scrollTo(0, 0);
+    });
     link.title = f.name + ": " + words;
     link.setAttribute("aria-label", link.title);
     var ring = el("i", "ring");

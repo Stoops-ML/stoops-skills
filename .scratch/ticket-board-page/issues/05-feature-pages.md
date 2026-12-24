@@ -29,6 +29,8 @@
 - A ticket page's breadcrumb now links its Feature.
 - A Spec or map is shown whole, its title and `Status:` line included, since the Feature page shows neither elsewhere. The outline leaves the title out.
 - **Looks.** Checked by Claude from headless Chrome screenshots of this repo's pages: light and dark at 1280 px, light at 400 px.
+- **After review.** Choosing the showing Feature in the sidebar now goes to the top of its page, not to its tabs. The "no document" case now also checks that the page rendered. After the fixes, `bash tests/page-check.sh` passed (500 tickets: loaded in 247 ms, slowest 398 ms; filter applied in 37 ms; ticket opened in 46 ms, slowest 78 ms) and `bash tests/all.sh --since 6918660` passed.
+- Left as they are, neither asked for here: a link to a section (`#notes`) shows as written, and `spec.md#part` opens the Spec at its top; Back to a Feature page from a ticket starts at the top.
 
 ## To check by hand
 

@@ -165,6 +165,13 @@ def press_all(page, key: str) -> None:
     page.click(f"{dropdown(key)} button[data-all]")
 
 
+def only_feature(page, name: str) -> None:
+    """Leave one Feature ticked on the board."""
+    press_all(page, "feature")
+    tick(page, "feature", name)
+    page.keyboard.press("Escape")
+
+
 def summaries(page) -> list[str]:
     """What each closed dropdown says, in order."""
     return [" ".join(t.split()) for t in page.locator(".dd summary").all_inner_texts()]
@@ -273,9 +280,7 @@ def group_filter(browser) -> None:
         check("filter: tickets with no type can be unticked", got == [f"{LONG}/02"], got)
 
         page.click("#reset")
-        press_all(page, "feature")
-        tick(page, "feature", "login")
-        page.keyboard.press("Escape")
+        only_feature(page, "login")
         follow(page, page.locator("#all"))
         got = rows(page)
         check("filter: All tickets brings every feature back", got == OPEN, got)
@@ -403,17 +408,13 @@ def group_closed(browser) -> None:
         got = rows(page), page.locator("#results .tile").count()
         check("closed: its button shows the closed tickets", got == (["done/01", "done/02", "gone/01"], 0), got)
         page.click("#reset")
-        press_all(page, "feature")
-        tick(page, "feature", "gone")
-        page.keyboard.press("Escape")
+        only_feature(page, "gone")
         got = page.inner_text("#results"), page.locator("#results .tile .name").all_inner_texts()
         check("closed: a finished feature chosen on its own says it is closed", "Everything is closed" in got[0] and got[1] == ["gone"], got)
     with written_url(part_closed_repo) as url, opened(browser, url) as (page, _, _):
         got = page.locator("#results .row .st").get_attribute("title")
         check("closed: a status too long for its column is given in full on hover", got == LONG_STATUS, got)
-        press_all(page, "feature")
-        tick(page, "feature", "done")
-        page.keyboard.press("Escape")
+        only_feature(page, "done")
         said = page.inner_text("#results")
         check("closed: a finished feature among open ones says it is closed", "Everything here is closed" in said, said)
         page.get_by_role("button", name="Show closed tickets").click()
@@ -921,6 +922,14 @@ def group_feature(browser) -> None:
         got = outline(page)
         check("outline: it follows the tab", got == ["Fog"], got)
 
+        page.goto(url + "#/feature/login/map")
+        page.goto(url + "#/feature/login/spec")
+        page.locator("#feature .outline button").nth(2).click()
+        below = page.evaluate("scrollY")
+        follow(page, page.locator("#features a", has_text="login"))
+        got = below, page.evaluate("scrollY"), feature_title(page)
+        check("feature: choosing the showing Feature in the sidebar goes to its top", below > 0 and got[1:] == (0, "login"), got)
+
         # Links
         page.goto(url + "#/feature/login/spec")
         md = page.locator("#feature .md")
@@ -956,8 +965,8 @@ def group_feature(browser) -> None:
         said = page.inner_text("#feature")
         check("feature: a map with no sections is shown without an outline", "No sections here." in said and not page.locator("#feature .outline").count(), said)
         page.goto(url + "#/feature/tickets%20only")
-        count = page.locator("#feature .md").count()
-        check("feature: with no Spec or map there is no document", count == 0, count)
+        got = feature_title(page), page.locator("#feature .md").count()
+        check("feature: with no Spec or map there is no document", got == ("tickets only", 0), got)
         page.goto(url + "#/feature/charted/spec")
         check("feature: a tab the Feature no longer has shows the one it has", "No sections here." in page.inner_text("#feature"))
         for gone in ("#/feature/nope", "#/feature/%E0%A4%A"):
