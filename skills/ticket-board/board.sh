@@ -14,7 +14,9 @@
 # --html also writes every feature and ticket, open and closed, whatever --all and
 # the feature name say, as JSON into a self-contained page at
 # .scratch/.status/index.html (rewritten each run, ignored by git through its own
-# .gitignore), with the path and text of each ticket, Spec and map, prints its path
+# .gitignore), with the path and text of each ticket, Spec and map, each ticket's
+# criteria (ticked and all checkbox lines outside fenced code), each Feature's Up
+# next command and the time it was written, prints its path
 # last and opens it with the platform's opener. A feature name is also the feature
 # the page starts on. --no-open writes the page without opening it, and does
 # nothing without --html. The run
@@ -41,9 +43,9 @@ for arg in "$@"; do
 done
 
 # With --html, each feature and ticket is collected raw as one field per line in $records
-# (feature: F, name, note, whether its Spec closed it without tickets; ticket: T, feature,
-# path, number, title, status, type, open, frontier, open blockers, all blockers as written,
-# both space-separated; an empty field is null), and encode_page turns them all into the page's
+# (feature: F, name, note, whether its Spec closed it without tickets, its frontier ticket;
+# ticket: T, feature, path, number, title, status, type, whether it has no status, open,
+# frontier, open blockers, all blockers as written, both space-separated; an empty field is null), and encode_page turns them all into the page's
 # two JSON elements in one perl process: the board's data, and the text of each ticket, Spec
 # and map by path, which perl finds and reads there too, so no process is started per file. Titles and other fields drop
 # control characters other than tab (newlines already here, so a field can't shift the ones
@@ -72,11 +74,30 @@ encode_page() {   # encode_page <root> <open> <closed> <start feature or empty>,
       local $/;
       my $text = <$file>;
       push @texts, json_or_null($path) . ":" . json($text // "");
+      $text // ""
+    }
+    # The checkbox lines of a ticket, as [ticked, all], or null when it has none. Lines inside
+    # fenced code are not its criteria.
+    sub criteria {
+      (my $text = shift) =~ s/^\xEF\xBB\xBF//;
+      my ($fence, $done, $all) = ("", 0, 0);
+      for (split /\r\n?|\n/, $text) {
+        if ($fence ne "") {
+          my ($mark, $length) = (substr($fence, 0, 1), length $fence);
+          $fence = "" if /^\s*(?:\Q$mark\E){$length,}\s*$/;
+        } elsif (/^\s*(`{3,}|~{3,})/) {
+          $fence = $1;
+        } elsif (/^[ \t]*(?:[-*+]|\d{1,9}[.)]) +\[([ xX])\](?: |$)/) {
+          $all++;
+          $done++ if $1 ne " ";
+        }
+      }
+      $all ? "[$done,$all]" : "null"
     }
     while (defined(my $kind = <STDIN>)) {
       chomp $kind;
       if ($kind eq "F") {
-        my ($name, $note, $spec_closed) = map { field() } 1 .. 3;
+        my ($name, $note, $spec_closed, $first) = map { field() } 1 .. 4;
         my $dir = ".scratch/$name";
         my %doc;
         for ("spec", "map") {
@@ -84,19 +105,21 @@ encode_page() {   # encode_page <root> <open> <closed> <start feature or empty>,
           $doc{$_} = -f $path ? json_or_null($path) : "null";
           text($path) if -f $path;
         }
-        push @features, "{\"name\":" . json_or_null($name) . ",\"path\":" . json_or_null($dir) . ",\"spec\":$doc{spec},\"map\":$doc{map},\"note\":" . json_or_null($note) . ",\"specClosed\":$spec_closed}";
+        # A map with no Spec is still being charted; anything else is implemented.
+        my $next = $first eq "" ? "" : -f "$dir/map.md" && !-f "$dir/spec.md" ? "/wayfinder $dir/map.md" : "/implement $first";
+        push @features, "{\"name\":" . json_or_null($name) . ",\"path\":" . json_or_null($dir) . ",\"spec\":$doc{spec},\"map\":$doc{map},\"note\":" . json_or_null($note) . ",\"specClosed\":$spec_closed,\"next\":" . json_or_null($next) . "}";
       } elsif ($kind eq "T") {
         my $feature = json_or_null(field());
         my $path = field();
         my ($number, $title, $status, $type) = map { json_or_null(field()) } 1 .. 4;
-        my ($open_t, $frontier) = map { field() } 1 .. 2;
+        my ($no_status, $open_t, $frontier) = map { field() } 1 .. 3;
         my ($open_blockers, $blockers) = map { list(field()) } 1 .. 2;
         my $key = json_or_null($path);
-        push @tickets, "{\"feature\":$feature,\"path\":$key,\"number\":$number,\"title\":$title,\"status\":$status,\"type\":$type,\"open\":$open_t,\"blockedBy\":$open_blockers,\"blockers\":$blockers,\"frontier\":$frontier}";
-        text($path);
+        my $criteria = criteria(text($path));
+        push @tickets, "{\"feature\":$feature,\"path\":$key,\"number\":$number,\"title\":$title,\"status\":$status,\"type\":$type,\"open\":$open_t,\"blockedBy\":$open_blockers,\"blockers\":$blockers,\"frontier\":$frontier,\"noStatus\":$no_status,\"criteria\":$criteria}";
       } else { die "board.sh: bad page data record \"$kind\"\n" }
     }
-    print element("board-data", "{\"root\":" . json_or_null($root) . ",\"start\":" . json_or_null($start) . ",\"features\":[" . join(",", @features) . "],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[" . join(",", @tickets) . "]}"),
+    print element("board-data", "{\"root\":" . json_or_null($root) . ",\"generated\":" . time . ",\"start\":" . json_or_null($start) . ",\"features\":[" . join(",", @features) . "],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[" . join(",", @tickets) . "]}"),
       element("board-texts", "{" . join(",", @texts) . "}");
   ' "$@"
 }
@@ -166,9 +189,10 @@ for i in "${!features[@]}"; do
     else note="map, no tickets yet"; fi
     [ "$listed" = no ] || echo "  ($note)"
   fi
-  [ "$html" = yes ] && record F "$fname" "$note" "$spec_closed"
+  frontier=""
+  if [ -z "$note" ]; then tickets_frontier "$feature/issues"; frontier="$tk_frontier"; fi
+  [ "$html" = yes ] && record F "$fname" "$note" "$spec_closed" "$frontier"
   [ -n "$note" ] && continue
-  tickets_frontier "$feature/issues"; frontier="$tk_frontier"
   nums=(); titles=(); lens=(); attrs=(); width=0
   while IFS= read -r f; do
     # The open blockers' numbers, comma-separated for the board and space-separated for the page.
@@ -185,14 +209,15 @@ for i in "${!features[@]}"; do
       open_json=false
       marker=""
     fi
-    status="${TK_STATUS[$f]}"; status="${status:-unknown}"
+    status="${TK_STATUS[$f]}"
+    if [ -n "$status" ]; then no_status=false; else status=unknown; no_status=true; fi
     attr="[$status]"
     type="${TK_TYPE[$f]}"
     [ -n "$type" ] && attr="$attr [type: $type]"
     [ -n "$marker" ] && attr="$attr $marker"
     if [ "$f" = "$frontier" ]; then frontier_json=true; attr="$attr [frontier]"; else frontier_json=false; fi
     title="${TK_TITLE[$f]}"; num="${TK_NUM[$f]}"
-    [ "$html" = yes ] && record T "$fname" "$f" "$num" "$title" "$status" "$type" "$open_json" "$frontier_json" "$blocked_raw" "${TK_BLOCKERS[$f]}"
+    [ "$html" = yes ] && record T "$fname" "$f" "$num" "$title" "$status" "$type" "$no_status" "$open_json" "$frontier_json" "$blocked_raw" "${TK_BLOCKERS[$f]}"
     [ "$listed" = yes ] || continue
     [ "$open_json" = true ] || [ "$all" = yes ] || continue
     # The title's length in characters: its bytes less the UTF-8 continuation bytes

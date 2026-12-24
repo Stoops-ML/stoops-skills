@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 from urllib.request import url2pathname
@@ -674,6 +675,13 @@ SIDEWAYS = """() => {
 
 
 def group_narrow(browser) -> None:
+    with written_url(flags_repo) as url, opened(browser, url, width=NARROW) as (page, _, _):
+        tick(page, "status", "resolved", "wontfix")
+        page.keyboard.press("Escape")
+        for name, address in (("flagged rows", "#/"), ("a flagged ticket's page", "#/ticket/a/01")):
+            page.goto(url + address)
+            got = page.locator(".flag:visible").count(), page.evaluate(SIDEWAYS)
+            check(f"narrow: {name}: the reasons show and nothing scrolls sideways", got[0] > 0 and not got[1], got)
     for name, build in (("open tickets", small_repo), ("everything closed", closed_repo)):
         with written_url(build) as url, opened(browser, url, width=NARROW) as (page, _, _):
             drawn = page.locator("#results .row, #results .tile").count()
@@ -1241,6 +1249,176 @@ def group_repo(browser) -> None:
         check("repo: and without a network request", not requests, requests)
 
 
+# Up next, criteria progress, problem flags and the page's age
+
+
+def next_repo(repo: Path) -> None:
+    ticket(repo, "charted", 1, "Chart it", "ready-for-agent")
+    write(repo / ".scratch/charted/map.md", "# Charted\n")
+    ticket(repo, "login", 1, "First", "resolved")
+    ticket(repo, "login", 2, "Second", "ready-for-agent", "01")
+    ticket(repo, "login", 3, "Third", "ready-for-agent", "02")
+    write(repo / ".scratch/login/spec.md", "# Spec\n")
+    ticket(repo, "stuck", 1, "Waiting", "needs-info")
+
+
+def strip(page) -> list:
+    """Each entry of the Up next strip that is showing: its Feature, ticket and command."""
+    return page.locator("#next li:visible").evaluate_all(
+        "ls => ls.map(l => [l.querySelector('.name').textContent, l.querySelector('a').textContent, l.querySelector('code').textContent])"
+    )
+
+
+def copied(page, button) -> tuple:
+    """What a copy button leaves in the clipboard, and what the page says."""
+    page.evaluate("document.querySelector('#said').textContent = ''")
+    button.click()
+    page.wait_for_function("document.querySelector('#said').textContent !== ''")
+    return page.evaluate("navigator.clipboard.readText()"), page.inner_text("#said")
+
+
+CHART = "/wayfinder .scratch/charted/map.md"
+BUILD = "/implement .scratch/login/issues/02-t.md"
+STRIP = [["charted", "01 Chart it", CHART], ["login", "02 Second", BUILD]]
+
+
+def group_upnext(browser) -> None:
+    with written_url(next_repo) as url, opened(browser, url) as (page, errors, _):
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        got = strip(page)
+        check("upnext: the strip shows every Feature's frontier ticket and its command", got == STRIP, got)
+        for key in ("feature", "status"):
+            press_all(page, key)
+        page.keyboard.press("Escape")
+        page.fill("#q", "no such words")
+        got = rows(page), strip(page)
+        check("upnext: whatever the filters and the search say", got == ([], STRIP), got)
+        page.click("#reset")
+        got = copied(page, page.locator("#next li", has_text="login").locator("button"))
+        check("upnext: its button copies exactly the command shown, and says so", got == (BUILD, "Copied"), got)
+        follow(page, page.locator("#next a", has_text="Second"))
+        got = title(page), page.locator("#ticket .cmd code").all_inner_texts()
+        check("upnext: the frontier ticket's own page has the same command", got == ("Second", [BUILD]), got)
+        got = copied(page, page.locator("#ticket .cmd button"))
+        check("upnext: and copies it", got == (BUILD, "Copied"), got)
+        page.goto(url + "#/ticket/charted/01")
+        got = page.locator("#ticket .cmd code").all_inner_texts()
+        check("upnext: a map's frontier ticket has the /wayfinder command", got == [CHART], got)
+        page.goto(url + "#/ticket/login/03")
+        got = title(page), page.locator("#ticket .cmd").count()
+        check("upnext: another ticket's page has no command", got == ("Third", 0), got)
+        check("upnext: no script errors", not errors, errors)
+    with written_url(closed_repo) as url, opened(browser, url) as (page, errors, _):
+        got = page.locator("#next").is_visible(), "Up next" in page.inner_text("body")
+        check("upnext: with no frontier ticket there is no strip", got == (False, False), got)
+        check("upnext: no script errors with no frontier", not errors, errors)
+
+
+def progress_repo(repo: Path) -> None:
+    for number, name, boxes in (
+        (1, "Half", "- [x] a\n- [ ] b\n"),
+        (2, "Bare", ""),
+        (3, "Full", "- [x] a\n- [X] b\n"),
+        (4, "Odd", "- [x] a\r\n  - [ ] indented\r\n  - [X] indented\r\n- [ ] b\r\n- [ ] c\r\n\r\n```\r\n- [x] fenced\r\n```\r\n"),
+        (5, "Fresh", "- [ ] a\n"),
+    ):
+        write(repo / f".scratch/a/issues/0{number}-t.md", f"# 0{number}: {name}\n\n**Status:** claimed\n\n{boxes}")
+
+
+def progress(page) -> dict:
+    """What each row says of its criteria, by number."""
+    return dict(page.locator("#results .row").evaluate_all("rs => rs.map(r => [r.querySelector('.num').textContent, r.querySelector('.done').textContent])"))
+
+
+def group_progress(browser) -> None:
+    with written_url(progress_repo) as url, opened(browser, url) as (page, errors, _):
+        got = progress(page)
+        check("progress: each row counts ticked and all checkbox lines, outside fenced code", got == {"01": "1/2", "02": "", "03": "2/2", "04": "2/5", "05": "0/1"}, got)
+        got = page.locator("#results .row .done").first.get_attribute("title")
+        check("progress: it says in words what the numbers are", got == "1 of 2 criteria ticked", got)
+        page.click("button[data-sort=progress]")
+        got = rows(page)
+        check("progress: sorting by it puts the least done first and tickets with none last", got == ["a/05", "a/04", "a/01", "a/03", "a/02"], got)
+        page.reload()
+        got = rows(page), page.get_attribute("button[data-sort=progress]", "aria-pressed")
+        check("progress: that sort survives a reload", got == (["a/05", "a/04", "a/01", "a/03", "a/02"], "true"), got)
+        page.goto(url + "#/ticket/a/04")
+        got = detail(page, "Criteria")
+        check("progress: a ticket's page shows it", [g.split(" (")[0] for g in got] == ["2 of 5 ticked"], got)
+        page.goto(url + "#/ticket/a/02")
+        got = title(page), detail(page, "Criteria")
+        check("progress: a ticket with no criteria shows none", got == ("Bare", []), got)
+        check("progress: no script errors", not errors, errors)
+
+
+def flags_repo(repo: Path) -> None:
+    def file(feature, number, head, body=""):
+        write(repo / f".scratch/{feature}/issues/{number:02}-t.md", f"# {number:02}: T{number}\n\n{head}\n\n{body}")
+
+    file("a", 1, "**Status:** waiting-on-somebody-else-entirely")
+    file("a", 2, "No header here.")
+    file("a", 3, "**Blocked by:** 01, 09\n\n**Status:** claimed")
+    file("a", 4, "**Status:** resolved", "- [x] a\n- [ ] b\n- [ ] c\n")
+    file("a", 5, "**Status:** wontfix", "- [ ] a\n")
+    file("a", 6, "**Blocked by:** 1, 02\n\n**Status:** claimed", "- [ ] a\n")
+    file("a", 7, "**Status:** resolved", "- [x] a\n")
+    file("a", 8, "**Status:** resolved", "- [ ] a\n")
+    file("m", 1, "No header here.")
+    write(repo / ".scratch/m/map.md", "# Map\n")
+
+
+FLAGS = {
+    "a/01": ["unrecognised status \u201cwaiting-on-somebody-else-entirely\u201d"],
+    "a/02": ["no status"],
+    "a/03": ["waits on ticket 09, which doesn\u2019t exist"],
+    "a/04": ["resolved with 2 criteria unticked"],
+    "a/08": ["resolved with 1 criterion unticked"],
+}
+
+
+def flagged(page) -> dict:
+    """The reasons on each flagged row, by `<feature>/<number>`."""
+    return page.evaluate(
+        """Object.fromEntries([...document.querySelectorAll('#results .grp')].flatMap(g =>
+             [...g.querySelectorAll('.row')].filter(r => r.querySelector('.flag'))
+               .map(r => [g.querySelector('.name').textContent + '/' + r.querySelector('.num').textContent,
+                          [...r.querySelectorAll('.flag')].map(f => f.textContent)])))"""
+    )
+
+
+def group_flags(browser) -> None:
+    with written_url(flags_repo) as url, opened(browser, url) as (page, errors, _):
+        tick(page, "status", "resolved", "wontfix")
+        page.keyboard.press("Escape")
+        listed, got = len(rows(page)), flagged(page)
+        check("flags: each wrong ticket's row says why, and no other row is flagged", listed == 9 and got == FLAGS, (listed, got))
+        seen = {}
+        for address in [f"a/0{n}" for n in range(1, 9)] + ["m/01"]:
+            page.goto(url + "#/ticket/" + address)
+            said = page.locator("#ticket .flag").all_inner_texts()
+            if said or not title(page):
+                seen[address] = said
+        check("flags: a ticket's page says the same", seen == FLAGS, seen)
+        page.goto(url + "#/feature/a")
+        got = page.locator("#feature .flag").count()
+        check("flags: the rows of a Feature's page have them too", got == len(FLAGS), got)
+        check("flags: no script errors", not errors, errors)
+
+
+def group_age(browser) -> None:
+    with written_url(small_repo) as url, opened(browser, url) as (page, errors, _):
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        made = page.evaluate("JSON.parse(document.getElementById('board-data').textContent).generated")
+        for after, want in ((5, "less than a minute old"), (60, "1 minute old"), (59 * 60, "59 minutes old"), (3 * 3600 + 60, "3 hours old"), (2 * 86400, "2 days old")):
+            page.clock.set_fixed_time(datetime.fromtimestamp(made + after, timezone.utc))
+            page.reload()
+            got = page.inner_text("#age")
+            check(f"age: {after} seconds after it was written the page is {want}", got.lower() == want, got)
+        got = copied(page, page.locator("#refresh"))
+        check("age: its button copies the command that refreshes the page", got == ("/ticket-board --html", "Copied"), got)
+        check("age: no script errors", not errors, errors)
+
+
 GROUPS = {
     "list": group_list,
     "filter": group_filter,
@@ -1256,6 +1434,10 @@ GROUPS = {
     "path": group_path,
     "back": group_back,
     "repo": group_repo,
+    "upnext": group_upnext,
+    "progress": group_progress,
+    "flags": group_flags,
+    "age": group_age,
     "clean": group_clean,
     "narrow": group_narrow,
     "speed": group_speed,

@@ -331,7 +331,8 @@ page_data() {
 }
 # The data embedded in the written page, as written.
 raw_page_data() { sed -n '/<script type="application\/json" id="board-data">/,/<\/script>/p' "$PAGE" | sed '1d;$d'; }
-canonical() { perl -MJSON::PP -0777 -ne 'my $j = JSON::PP->new->utf8->canonical; print $j->encode($j->decode($_))'; }
+# The generation time differs from run to run, so it is left out of what is compared.
+canonical() { perl -MJSON::PP -0777 -ne 'my $j = JSON::PP->new->utf8->canonical; my $d = $j->decode($_); delete $d->{generated}; print $j->encode($d)'; }
 data() { queue c_data "$@"; }   # data <name> <expected-json> [board-args...]: runs the board, then compares the page's data
 c_data() {
   local name="$1" expected got root; root="$(pwd -W 2>/dev/null || pwd)"
@@ -453,14 +454,14 @@ t_html() {   # --html writes the data page
   ticket .scratch/b 01 wontfix "" "Dropped"; printf '# 02: Loose\n' > .scratch/b/issues/02-t.md
   mkdir -p .scratch/c; echo '# Spec' > .scratch/c/spec.md
   commit
-  local a2='{"feature":"a","path":".scratch/a/issues/02-t.md","number":"02","title":"Waits","status":"ready-for-agent","type":null,"open":true,"blockedBy":["03"],"blockers":["03"],"frontier":false}'
-  local a3='{"feature":"a","path":".scratch/a/issues/03-t.md","number":"03","title":"Says \"hi\" & </script>","status":"claimed","type":"research","open":true,"blockedBy":[],"blockers":[],"frontier":false}'
-  local b2='{"feature":"b","path":".scratch/b/issues/02-t.md","number":"02","title":"Loose","status":"unknown","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":true}'
-  local a1='{"feature":"a","path":".scratch/a/issues/01-t.md","number":"01","title":"Done one","status":"resolved","type":null,"open":false,"blockedBy":[],"blockers":[],"frontier":false}'
-  local b1='{"feature":"b","path":".scratch/b/issues/01-t.md","number":"01","title":"Dropped","status":"wontfix","type":null,"open":false,"blockedBy":[],"blockers":[],"frontier":false}'
-  local fa='{"name":"a","path":".scratch/a","spec":null,"map":null,"note":null,"specClosed":false}'
-  local fb='{"name":"b","path":".scratch/b","spec":null,"map":null,"note":null,"specClosed":false}'
-  local fc='{"name":"c","path":".scratch/c","spec":".scratch/c/spec.md","map":null,"note":"spec, no tickets yet","specClosed":false}'
+  local a2='{"feature":"a","path":".scratch/a/issues/02-t.md","number":"02","title":"Waits","status":"ready-for-agent","type":null,"open":true,"blockedBy":["03"],"blockers":["03"],"frontier":false,"noStatus":false,"criteria":null}'
+  local a3='{"feature":"a","path":".scratch/a/issues/03-t.md","number":"03","title":"Says \"hi\" & </script>","status":"claimed","type":"research","open":true,"blockedBy":[],"blockers":[],"frontier":false,"noStatus":false,"criteria":null}'
+  local b2='{"feature":"b","path":".scratch/b/issues/02-t.md","number":"02","title":"Loose","status":"unknown","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":true,"noStatus":true,"criteria":null}'
+  local a1='{"feature":"a","path":".scratch/a/issues/01-t.md","number":"01","title":"Done one","status":"resolved","type":null,"open":false,"blockedBy":[],"blockers":[],"frontier":false,"noStatus":false,"criteria":null}'
+  local b1='{"feature":"b","path":".scratch/b/issues/01-t.md","number":"01","title":"Dropped","status":"wontfix","type":null,"open":false,"blockedBy":[],"blockers":[],"frontier":false,"noStatus":false,"criteria":null}'
+  local fa='{"name":"a","path":".scratch/a","spec":null,"map":null,"note":null,"specClosed":false,"next":null}'
+  local fb='{"name":"b","path":".scratch/b","spec":null,"map":null,"note":null,"specClosed":false,"next":"/implement .scratch/b/issues/02-t.md"}'
+  local fc='{"name":"c","path":".scratch/c","spec":".scratch/c/spec.md","map":null,"note":"spec, no tickets yet","specClosed":false,"next":null}'
   local abc="[$fa,$fb,$fc]"
   queue c_html_path "html: prints the page's path, and the page is there"
   local rest="\"features\":$abc,\"counts\":{\"open\":3,\"closed\":2},\"tickets\":[$a1,$a2,$a3,$b1,$b2]}"
@@ -497,10 +498,10 @@ t_html() {   # --html writes the data page
   new_repo html-chars; mkdir -p .scratch/a/issues
   printf '# 01: Back\\slash\ttab caf\xc3\xa9 \xe2\x80\x94 dash\n\n**Status:** claimed\n' > .scratch/a/issues/01-t.md
   printf '# 02: Ends </script> <b> & more\n\n**Status:** claimed\n' > .scratch/a/issues/02-t.md
-  local c1='{"feature":"a","path":".scratch/a/issues/01-t.md","number":"01","title":"Back\\slash\ttab café — dash","status":"claimed","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":false}'
-  local c2='{"feature":"a","path":".scratch/a/issues/02-t.md","number":"02","title":"Ends </script> <b> & more","status":"claimed","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":false}'
+  local c1='{"feature":"a","path":".scratch/a/issues/01-t.md","number":"01","title":"Back\\slash\ttab café — dash","status":"claimed","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":false,"noStatus":false,"criteria":null}'
+  local c2='{"feature":"a","path":".scratch/a/issues/02-t.md","number":"02","title":"Ends </script> <b> & more","status":"claimed","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":false,"noStatus":false,"criteria":null}'
   data "html: a backslash, a tab and non-ASCII round-trip" \
-    "{\"root\":\"@ROOT@\",\"start\":null,\"features\":[{\"name\":\"a\",\"path\":\".scratch/a\",\"spec\":null,\"map\":null,\"note\":null,\"specClosed\":false}],\"counts\":{\"open\":2,\"closed\":0},\"tickets\":[$c1,$c2]}" --html
+    "{\"root\":\"@ROOT@\",\"start\":null,\"features\":[{\"name\":\"a\",\"path\":\".scratch/a\",\"spec\":null,\"map\":null,\"note\":null,\"specClosed\":false,\"next\":null}],\"counts\":{\"open\":2,\"closed\":0},\"tickets\":[$c1,$c2]}" --html
   bash "$BOARD" --html >/dev/null   # the page the next case reads
   queue c_html_escaped "html: the data holds no raw <, > or &"
   queue c_html_texts "html: titles with awkward characters leave each text whole" 2
@@ -512,12 +513,66 @@ t_html() {   # --html writes the data page
   : > .scratch/a/issues/02-empty.md
   printf '# 03: Waits\n\n**Blocked by:** 01, 09\n\n**Status:** claimed\n\n\n' > .scratch/a/issues/03-waits.md
   queue c_html_texts "html: every text round-trips exactly" 4
-  local t1='{"feature":"a","path":".scratch/a/issues/01-crlf.md","number":"01","title":"Lines","status":"claimed","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":false}'
-  local t2='{"feature":"a","path":".scratch/a/issues/01-twin.md","number":"01","title":"Twin","status":"claimed","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":false}'
-  local t3='{"feature":"a","path":".scratch/a/issues/02-empty.md","number":"02","title":null,"status":"unknown","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":true}'
-  local t4='{"feature":"a","path":".scratch/a/issues/03-waits.md","number":"03","title":"Waits","status":"claimed","type":null,"open":true,"blockedBy":["01"],"blockers":["01","09"],"frontier":false}'
+  local t1='{"feature":"a","path":".scratch/a/issues/01-crlf.md","number":"01","title":"Lines","status":"claimed","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":false,"noStatus":false,"criteria":null}'
+  local t2='{"feature":"a","path":".scratch/a/issues/01-twin.md","number":"01","title":"Twin","status":"claimed","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":false,"noStatus":false,"criteria":null}'
+  local t3='{"feature":"a","path":".scratch/a/issues/02-empty.md","number":"02","title":null,"status":"unknown","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":true,"noStatus":true,"criteria":null}'
+  local t4='{"feature":"a","path":".scratch/a/issues/03-waits.md","number":"03","title":"Waits","status":"claimed","type":null,"open":true,"blockedBy":["01"],"blockers":["01","09"],"frontier":false,"noStatus":false,"criteria":null}'
   data "html: an empty ticket, a shared number and a blocker that doesn't exist" \
-    "{\"root\":\"@ROOT@\",\"start\":null,\"features\":[{\"name\":\"a\",\"path\":\".scratch/a\",\"spec\":null,\"map\":null,\"note\":null,\"specClosed\":false}],\"counts\":{\"open\":4,\"closed\":0},\"tickets\":[$t1,$t2,$t3,$t4]}" --html
+    "{\"root\":\"@ROOT@\",\"start\":null,\"features\":[{\"name\":\"a\",\"path\":\".scratch/a\",\"spec\":null,\"map\":null,\"note\":null,\"specClosed\":false,\"next\":\"/implement .scratch/a/issues/02-empty.md\"}],\"counts\":{\"open\":4,\"closed\":0},\"tickets\":[$t1,$t2,$t3,$t4]}" --html
+}
+
+# The command each Feature's frontier ticket is started with, as `<feature>: <command>; ...`.
+next_commands() {
+  bash "$BOARD" --html --no-open >/dev/null 2>&1
+  raw_page_data | perl -MJSON::PP -0777 -ne 'print join("", map { "$_->{name}: " . ($_->{next} // "none") . "; " } @{ JSON::PP->new->utf8->decode($_)->{features} })'
+}
+c_next() {   # c_next <name> <expected>
+  local got; got="$(next_commands)"
+  if [ "$got" = "$2" ]; then pass "$1"; else fail "$1" "$got"; fi
+}
+# Each command names the map or ticket facts.sh prints for this repo.
+c_next_facts() {
+  local got expected facts
+  facts="$(bash "$FACTS" | tr -d '\r')"
+  expected="$( { printf '%s\n' "$facts" | sed -n 's/^frontier=//p' | tr ' ' '\n' | grep -v '^none$' | sed 's|^|/implement |'
+    printf '%s\n' "$facts" | sed -n 's/^maps_frontier=//p' | tr ' ' '\n' | sed -n 's|^\(.*\):$|/wayfinder .scratch/\1/map.md|p'; } | sort)"
+  got="$(next_commands | tr ';' '\n' | sed -n 's|^ *[^:]*: \(/.*\)$|\1|p' | sort)"
+  if [ -n "$expected" ] && [ "$got" = "$expected" ]; then pass "$1"; else fail "$1" "board '$got', facts '$expected'"; fi
+}
+t_next() {   # the Up next command
+  new_repo next
+  ticket .scratch/both 01 ready-for-agent; printf '# S\n' > .scratch/both/spec.md; printf '# M\n' > .scratch/both/map.md
+  ticket .scratch/charted 01 resolved; ticket .scratch/charted 02 ""; printf '# M\n' > .scratch/charted/map.md
+  ticket .scratch/loose 01 claimed; ticket .scratch/loose 02 ready-for-agent
+  ticket .scratch/specced 01 ready-for-agent 02; ticket .scratch/specced 02 ready-for-agent; printf '# S\n' > .scratch/specced/spec.md
+  ticket .scratch/stuck 01 needs-info; printf '# M\n' > .scratch/stuck/map.md
+  queue c_next "next: a map with no Spec is worked with /wayfinder, everything else with /implement" \
+    "both: /implement .scratch/both/issues/01-t.md; charted: /wayfinder .scratch/charted/map.md; loose: /implement .scratch/loose/issues/02-t.md; specced: /implement .scratch/specced/issues/02-t.md; stuck: none; "
+  queue c_next_facts "next: its ticket or map is the one the facts script prints"
+}
+
+# Each ticket's ticked and all checkbox lines, as `<number>=<ticked>/<all>` (`-` for none).
+c_criteria() {   # c_criteria <name> <expected>
+  local got
+  bash "$BOARD" --html --no-open >/dev/null 2>&1
+  got="$(raw_page_data | perl -MJSON::PP -0777 -ne 'print join(" ", map { "$_->{number}=" . ($_->{criteria} ? join("/", @{ $_->{criteria} }) : "-") } @{ JSON::PP->new->utf8->decode($_)->{tickets} })')"
+  if [ "$got" = "$2" ]; then pass "$1"; else fail "$1" "$got"; fi
+}
+c_generated_time() {
+  local got before after
+  before="$(date -u +%s)"; bash "$BOARD" --html --no-open >/dev/null 2>&1; after="$(date -u +%s)"
+  got="$(raw_page_data | perl -MJSON::PP -0777 -ne 'print JSON::PP->new->utf8->decode($_)->{generated} // "none"')"
+  if [[ "$got" =~ ^[0-9]+$ ]] && [ "$got" -ge "$before" ] && [ "$got" -le "$after" ]; then pass "$1"
+  else fail "$1" "generated '$got', run between $before and $after"; fi
+}
+t_criteria() {   # criteria progress, and the time the page was made
+  new_repo criteria; mkdir -p .scratch/a/issues
+  printf '# 01\n\n- [ ] a\n- [x] b\n  - [ ] nested\n\t- [x] tabbed\n* [X] capital\n+ [ ] plus\n1. [x] numbered\n- [ ]\n' > .scratch/a/issues/01-t.md
+  printf '# 02\r\n\r\n- [x] a\r\n- [ ] b\r\n```\r\n- [ ] fenced\r\n```\r\n  ~~~~md\r\n- [x] fenced\r\n```\r\n- [x] still fenced\r\n  ~~~~\r\n- [x] after\r\n' > .scratch/a/issues/02-t.md
+  printf '# 03\n\n[ ] no marker\n- [] empty\n- [y] other\n- [x]no space\nSay - [ ] mid-line\n```\n- [ ] unclosed fence\n' > .scratch/a/issues/03-t.md
+  printf '\xef\xbb\xbf- [x] first line after a byte order mark' > .scratch/a/issues/04-t.md
+  queue c_criteria "criteria: ticked and all checkbox lines, none inside fenced code" "01=4/8 02=2/3 03=- 04=1/1"
+  queue c_generated_time "criteria: the data says when the page was generated"
 }
 
 c_align() {   # c_align <name> <locale>: per feature, the distinct character offsets of the first `[` on its ticket rows
@@ -660,7 +715,7 @@ t_readme() {   # the sample board in the README is what the board prints, paddin
   queue c_readme "readme: the sample board matches the board's output"
 }
 
-for s in empty open order blocked frontier notes fields summary all feature kinds align read-only readme html open-page; do
+for s in empty open order blocked frontier notes fields summary all feature kinds align read-only readme html open-page next criteria; do
   section "$s" && "t_$s"
 done
 if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi

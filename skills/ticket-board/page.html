@@ -89,7 +89,7 @@
   .found { display: flex; flex-wrap: wrap; gap: 4px 20px; padding-top: 12px; color: var(--dim); }
   .found a { color: var(--acc); }
   .rows { list-style: none; }
-  .row { display: grid; grid-template-columns: 28px 140px minmax(0, 1fr) 80px 130px 56px; gap: 12px; align-items: center;
+  .row { display: grid; grid-template-columns: 28px 140px minmax(0, 1fr) 80px 130px 56px 40px; gap: 4px 12px; align-items: center;
          min-height: 36px; padding: 0 10px; border-bottom: 1px solid var(--line);
          content-visibility: auto; contain-intrinsic-size: auto 36px; }
   .row:hover { background: var(--soft); }
@@ -97,6 +97,23 @@
   .title { font-weight: 500; }
   .st { display: inline-flex; align-items: center; gap: .45em; }
   .st i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+  .done { font-variant-numeric: tabular-nums; }
+  /* What looks wrong about a ticket, in words, under its row's title. */
+  .flags { grid-column: 3 / -1; display: flex; flex-wrap: wrap; gap: 2px 16px; padding-bottom: 6px; font-size: 13px; overflow-wrap: anywhere; }
+  .flag::before { content: "⚠ "; color: var(--s4); }
+
+  /* Up next: each Feature's frontier ticket and the command that starts it. */
+  #next h2 { padding-left: 0; }
+  #next ul { list-style: none; max-height: 190px; overflow: hidden auto; border: 1px solid var(--line); border-radius: 10px; }
+  #next li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; padding: 3px 10px; border-bottom: 1px solid var(--line);
+             overflow-wrap: anywhere; }
+  #next li:last-child { border-bottom: 0; }
+  #next .name { font-weight: 600; max-width: 100%; }
+  .cmd { display: flex; align-items: center; gap: 4px; }
+  #next .cmd { margin-left: auto; }
+  .cmd code { font-size: 13px; background: var(--soft); border-radius: 4px; padding: 1px 6px; }
+  .cmd .icon { display: inline-grid; place-items: center; flex: none; }
+  #age + button { margin-top: 6px; display: block; height: auto; padding: 4px 9px; text-align: left; overflow-wrap: anywhere; }
 
   a.row { color: inherit; text-decoration: none; }
 
@@ -158,15 +175,17 @@
   .tile .bar { width: auto; margin: 0; }
 
   /* A narrow board: each ticket takes two lines, the title beside its number. */
-  @container (max-width: 700px) {
-    .row { grid-template-columns: 28px auto auto auto minmax(0, 1fr); gap: 0 12px; padding: 6px 10px;
+  @container (max-width: 760px) {
+    .row { grid-template-columns: 28px auto auto auto auto minmax(0, 1fr); gap: 0 12px; padding: 6px 10px;
            contain-intrinsic-size: auto 56px; }
     .row .num { grid-area: 1 / 1; }
     .row .title { grid-area: 1 / 2 / 2 / -1; white-space: normal; overflow-wrap: anywhere; }
     .row .st { grid-area: 2 / 2; }
     .row .type { grid-area: 2 / 3; }
     .row .blocked { grid-area: 2 / 4; }
-    .row .frontier { grid-area: 2 / 5; }
+    .row .done { grid-area: 2 / 5; }
+    .row .frontier { grid-area: 2 / 6; }
+    .row .flags { grid-area: 3 / 2 / 4 / -1; padding-bottom: 0; }
     .row .cell, .row .st { font-size: 13px; max-width: 8.5em; }
     .row .st { max-width: none; }
     .grp .bar { width: 70px; }
@@ -194,10 +213,11 @@
     <a id="all">All tickets</a>
     <h2>Features</h2>
     <nav id="features" aria-label="Features"></nav>
-    <footer>Generated @@GENERATED@@</footer>
+    <footer>Generated @@GENERATED@@<br><span id="age"></span><button type="button" class="btn" id="refresh">Copy /ticket-board --html</button></footer>
   </aside>
   <main>
     <div id="board">
+    <section id="next" aria-labelledby="next-title" hidden><h2 id="next-title">Up next</h2><ul></ul></section>
     <div class="top">
       <div class="filters" id="filters">
         <input id="q" type="search" placeholder="Search all text" aria-label="Search all text">
@@ -264,7 +284,22 @@
     var open = tickets.filter(function (t) { return t.open; }).length;
     // Finished: nothing left in it. A feature still waiting for its tickets is not.
     var finished = tickets.length ? !open : f.specClosed;
-    return { name: f.name, path: f.path, spec: f.spec, map: f.map, note: f.note, tickets: tickets, open: open, finished: finished };
+    return { name: f.name, path: f.path, spec: f.spec, map: f.map, note: f.note, next: f.next, tickets: tickets, open: open, finished: finished };
+  });
+
+  // What looks wrong about each ticket, in words. Worked out here, and never recorded.
+  features.forEach(function (f) {
+    f.tickets.forEach(function (t) {
+      var flags = t.flags = [];
+      // A wayfinder ticket has no status until it is claimed.
+      if (t.noStatus) { if (!f.map) flags.push("no status"); }
+      else if (STATUSES.indexOf(t.status) < 0) flags.push("unrecognised status \u201c" + t.status + "\u201d");
+      unique(t.blockers).forEach(function (n) {
+        if (!numbered(f.tickets, n).length) flags.push("waits on ticket " + n + ", which doesn\u2019t exist");
+      });
+      var unticked = t.status === "resolved" && t.criteria ? t.criteria[1] - t.criteria[0] : 0;
+      if (unticked) flags.push("resolved with " + unticked + (unticked === 1 ? " criterion" : " criteria") + " unticked");
+    });
   });
 
   // The values each filter offers, and the ones ticked at the start.
@@ -284,8 +319,11 @@
   var SORTS = {
     n: { label: "Number", compare: function (a, b) { return a.number - b.number; } },
     title: { label: "Title", compare: function (a, b) { return a.title.localeCompare(b.title); } },
-    status: { label: "Status", compare: function (a, b) { return bySlot(a.status, b.status) || a.number - b.number; } }
+    status: { label: "Status", compare: function (a, b) { return bySlot(a.status, b.status) || a.number - b.number; } },
+    // The least done first; a ticket with no criteria comes after them all.
+    progress: { label: "Progress", compare: function (a, b) { return share(a) - share(b) || a.number - b.number; } }
   };
+  function share(t) { return t.criteria ? t.criteria[0] / t.criteria[1] : 2; }
 
   // What is ticked, searched and sorted by. It lives in the address after `#/?`: a filter
   // appears there when it differs from its start, once per ticked value, or once empty.
@@ -436,16 +474,28 @@
     return null;
   }
 
+  function flagsOf(t, tag) {
+    var box = el(tag, "flags");
+    t.flags.forEach(function (words) { box.appendChild(el("span", "flag", words)); });
+    return box;
+  }
   function row(t) {
     var blocked = blockedValue(t) === "blocked" ? "blocked by " + t.blockedBy.join(", ") : blockedValue(t) || "";
     var title = el("span", "title", t.title);
     title.title = t.title;
     var blockedCell = el("span", "cell blocked dim", blocked);
     blockedCell.title = blocked;
+    var done = el("span", "done dim", t.criteria ? t.criteria.join("/") : "");
+    if (t.criteria) {
+      done.title = t.criteria[0] + " of " + t.criteria[1] + " criteria ticked";
+      done.setAttribute("aria-label", done.title);
+    }
     var link = el("a", "row");
     link.href = ticketHref(t);
-    return add(el("li"), add(link, el("span", "num", t.number), statusLabel(t.status), title,
-      el("span", "cell type dim", t.type || ""), blockedCell, el("span", "cell frontier dim", t.frontier ? "frontier" : "")));
+    add(link, el("span", "num", t.number), statusLabel(t.status), title,
+      el("span", "cell type dim", t.type || ""), blockedCell, el("span", "cell frontier dim", t.frontier ? "frontier" : ""), done);
+    if (t.flags.length) link.appendChild(flagsOf(t, "span"));
+    return add(el("li"), link);
   }
 
   function group(feature, tickets) {
@@ -770,7 +820,7 @@
       try { done = document.execCommand("copy"); } catch (e) {}
       area.remove();
       if (had) had.focus();
-      say(done ? "Copied" : "Copying failed: select the path and copy it");
+      say(done ? "Copied" : "Copying failed: select the text and copy it");
     };
     if (!navigator.clipboard) return old();
     navigator.clipboard.writeText(text).then(function () { say("Copied"); }, old);
@@ -782,14 +832,21 @@
     saying = setTimeout(function () { $("said").textContent = ""; }, 2000);
   }
 
+  function copyButton(label, text) {
+    var b = el("button", "icon");
+    b.type = "button";
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    b.appendChild(icon("copy"));
+    b.addEventListener("click", function () { copy(text); });
+    return b;
+  }
+  // A command, shown as it is copied.
+  function commandLine(command) { return add(el("div", "cmd"), el("code", null, command), copyButton("Copy command", command)); }
+
   // A path with its two icons. VS Code takes a folder, written with a closing slash, as a workspace.
   function pathLine(path, folder) {
-    var button = el("button", "icon"), open = el("a", "icon");
-    button.type = "button";
-    button.title = folder ? "Copy folder path" : "Copy path";
-    button.setAttribute("aria-label", button.title);
-    button.appendChild(icon("copy"));
-    button.addEventListener("click", function () { copy(nativePath(path)); });
+    var button = copyButton(folder ? "Copy folder path" : "Copy path", nativePath(path)), open = el("a", "icon");
     open.href = codeHref(path) + (folder ? "/" : "");
     open.title = folder ? "Open folder in VS Code as a workspace" : "Open in VS Code";
     open.setAttribute("aria-label", open.title);
@@ -820,7 +877,11 @@
     feature.href = featureHref(t.feature);
     var article = add(el("article"),
       add(el("p", "crumb"), boardLink(), document.createTextNode(" / "), feature, document.createTextNode(" / " + t.number)),
-      el("h1", null, t.title), pathLine(t.path), md);
+      el("h1", null, t.title), pathLine(t.path));
+    if (t.flags.length) article.appendChild(flagsOf(t, "p"));
+    var next = features.find(function (f) { return f.name === t.feature; }).next;
+    if (t.frontier && next) article.appendChild(commandLine(next));
+    article.appendChild(md);
     var details = el("dl");
     function detail(term, items) {
       if (!items.length) return;
@@ -837,6 +898,7 @@
     var dependents = mine.filter(function (o) { return o.blockers.some(function (n) { return sameNumber(n, t.number); }); });
     detail("Status", [statusLabel(t.status)]);
     detail("Type", t.type ? [el("span", null, t.type)] : []);
+    detail("Criteria", t.criteria ? [el("span", null, t.criteria[0] + " of " + t.criteria[1] + " ticked")] : []);
     detail("Blocked by", blockers.length ? blockers : [el("span", "dim", "nothing")]);
     detail("Blocks", dependents.length ? dependents.map(ticketLink) : [el("span", "dim", "nothing")]);
     detail("Previous", at > 0 ? [ticketLink(mine[at - 1])] : []);
@@ -955,6 +1017,22 @@
     else remember();
   }
 
+  // Every Feature's frontier ticket, whatever the filters say. Nothing when there is none.
+  function upNext() {
+    features.forEach(function (f) {
+      var t = f.tickets.find(function (t) { return t.frontier; });
+      if (!t || !f.next) return;
+      $("next").hidden = false;
+      $("next").querySelector("ul").appendChild(add(el("li"), el("span", "name", f.name), ticketLink(t), commandLine(f.next)));
+    });
+  }
+  // How long ago the page was written, as of now.
+  function showAge() {
+    var minutes = Math.floor((Date.now() / 1000 - data.generated) / 60);
+    var units = minutes < 60 ? [minutes, "minute"] : minutes < 1440 ? [Math.floor(minutes / 60), "hour"] : [Math.floor(minutes / 1440), "day"];
+    $("age").textContent = minutes < 1 ? "Less than a minute old" : units[0] + " " + units[1] + (units[0] === 1 ? "" : "s") + " old";
+  }
+
   function dropdown(k) {
     var dd = el("details", "dd");
     dd.dataset.k = k;
@@ -1014,6 +1092,12 @@
     add(link, ring, el("span", "name", f.name), el("em", null, f.tickets.length ? String(f.open) : "–"));
     $("features").appendChild(link);
   });
+
+  upNext();
+  showAge();
+  setInterval(showAge, 30000);
+  document.addEventListener("visibilitychange", showAge);
+  $("refresh").addEventListener("click", function () { copy("/ticket-board --html"); });
 
   $("q").addEventListener("input", function () { query = $("q").value; changed(); });
   $("reset").addEventListener("click", function () {
