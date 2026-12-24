@@ -86,6 +86,8 @@
   .grp[open] > summary::before { content: "▾"; }
   .bar { display: flex; gap: 2px; height: 8px; width: 110px; flex: none; margin-left: auto; border-radius: 4px; overflow: hidden; }
   .bar i { background: var(--c); min-width: 3px; }
+  .found { display: flex; flex-wrap: wrap; gap: 4px 20px; padding-top: 12px; color: var(--dim); }
+  .found a { color: var(--acc); }
   .rows { list-style: none; }
   .row { display: grid; grid-template-columns: 28px 140px minmax(0, 1fr) 80px 130px 56px; gap: 12px; align-items: center;
          min-height: 36px; padding: 0 10px; border-bottom: 1px solid var(--line);
@@ -198,7 +200,7 @@
     <div id="board">
     <div class="top">
       <div class="filters" id="filters">
-        <input id="q" type="search" placeholder="Search titles" aria-label="Search titles">
+        <input id="q" type="search" placeholder="Search all text" aria-label="Search all text">
         <button type="button" class="btn" id="reset">Reset</button>
       </div>
       <div class="sort" id="sort" role="group" aria-label="Sort by"><span>Sort by</span></div>
@@ -309,11 +311,11 @@
     query = params.get("q") || "";
     sort = Object.prototype.hasOwnProperty.call(SORTS, params.get("sort")) ? params.get("sort") : "n";
   }
-  // The board's address as things stand, or with these features ticked instead.
-  function address(features) {
+  // The board's address as things stand, or with other values ticked in the filter `k`.
+  function address(k_, instead) {
     var params = new URLSearchParams();
     KEYS.forEach(function (k) {
-      var set = k === "feature" && features ? new Set(features) : ticked[k];
+      var set = k === k_ ? new Set(instead) : ticked[k];
       var values = OPTIONS[k].filter(function (v) { return set.has(v); });
       if (isDefault(k, set)) return;
       (values.length ? values : [""]).forEach(function (v) { params.append(k, v); });
@@ -324,11 +326,54 @@
     return "#/" + (text ? "?" + text : "");
   }
 
-  function matches(t) {
-    if (!["feature", "status", "type"].every(function (k) { return ticked[k].has(VALUE_OF[k](t)); })) return false;
+  // What is searched for, as it is compared: empty when there is no search.
+  function needle() { return query.trim().toLowerCase(); }
+  var lowered = {};
+  // Whether a file's text has what is searched for. The first call parses the texts.
+  function textHas(path, word) {
+    if (lowered[path] === undefined) lowered[path] = textOf(path).toLowerCase();
+    return lowered[path].indexOf(word) >= 0;
+  }
+  // Whether the search and every filter but Status let a ticket through.
+  function passes(t) {
+    if (!["feature", "type"].every(function (k) { return ticked[k].has(VALUE_OF[k](t)); })) return false;
     // With both blocked and free ticked, closed tickets follow the status filter.
     if (ticked.blocked.size < OPTIONS.blocked.length && !ticked.blocked.has(blockedValue(t))) return false;
-    return t.title.toLowerCase().indexOf(query.trim().toLowerCase()) >= 0;
+    var word = needle();
+    return !word || t.title.toLowerCase().indexOf(word) >= 0 || textHas(t.path, word);
+  }
+  function matches(t) { return ticked.status.has(t.status) && passes(t); }
+
+  // What a search finds beside the rows: the closed tickets the status filter hides, and the
+  // Specs and maps of the ticked features. Null when it has nothing to say.
+  function found() {
+    var word = needle();
+    if (!word) return null;
+    var hidden = data.tickets.filter(function (t) { return !t.open && !ticked.status.has(t.status) && passes(t); });
+    var docs = [];
+    features.forEach(function (f) {
+      if (!ticked.feature.has(f.name)) return;
+      Object.keys(DOCS).forEach(function (d) {
+        if (!f[d] || !textHas(f[d], word)) return;
+        var link = el("a", null, f.name + " " + DOCS[d]);
+        link.href = featureHref(f.name, d);
+        docs.push(link);
+      });
+    });
+    if (!hidden.length && !docs.length) return null;
+    var note = el("div", "found");
+    if (hidden.length) {
+      var one = hidden.length === 1;
+      var show = el("a", null, one ? "Show it" : "Show them");
+      show.href = address("status", Array.from(ticked.status).concat(hidden.map(VALUE_OF.status)));
+      add(note, add(el("p"), document.createTextNode(hidden.length + (one ? " more match" : " more matches") + " in closed tickets. "), show));
+    }
+    if (docs.length) {
+      var also = add(el("p"), document.createTextNode("Also in: "));
+      docs.forEach(function (link, i) { add(also, document.createTextNode(i ? ", " : ""), link); });
+      note.appendChild(also);
+    }
+    return note;
   }
 
   // A feature's statuses, over all its tickets.
@@ -452,11 +497,13 @@
       results.appendChild(add(el("div", "empty"), el("p", null, "No tickets under .scratch/.")));
       return;
     }
+    var note = found(), any = false;
+    if (note) results.appendChild(note);
     features.forEach(function (f) {
       var tickets = f.tickets.filter(matches).sort(SORTS[sort].compare);
-      if (tickets.length) results.appendChild(group(f, tickets));
+      if (tickets.length) any = !!results.appendChild(group(f, tickets));
     });
-    if (results.firstChild) return;
+    if (any) return;
     var chosen = features.filter(function (f) { return ticked.feature.has(f.name); });
     var closed = !narrowed() && chosen.some(function (f) { return f.tickets.length; }) && chosen.every(function (f) { return !f.open; });
     results.appendChild(closed ? allClosed(chosen)
@@ -476,7 +523,7 @@
     });
     if ($("q").value !== query) $("q").value = query;
     document.querySelectorAll("[data-sort]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.sort === sort)); });
-    $("all").href = address(OPTIONS.feature);
+    $("all").href = address("feature", OPTIONS.feature);
     current($("all"), view === "board" && ticked.feature.size === OPTIONS.feature.length);
   }
   // Marks a sidebar link as the page showing, or not.
@@ -991,6 +1038,35 @@
     dd.querySelector("summary").focus();
   });
   window.addEventListener("hashchange", route);
+
+  // `/` reaches search; `j` and `k` move between the tickets showing. Enter opens one by
+  // itself, since each is a link.
+  document.addEventListener("keydown", function (e) {
+    // The Windows key is `metaKey`.
+    if (e.ctrlKey || e.altKey || e.metaKey || e.target.matches("input:not([type=checkbox]), textarea")) return;
+    if (e.key === "/") {
+      e.preventDefault();
+      if (view !== "board") {
+        history.pushState(null, "", address());
+        route();
+      }
+      $("q").focus();
+    } else if (e.key === "j" || e.key === "k") {
+      var rows = Array.from(document.querySelectorAll(".row")).filter(function (row) { return row.checkVisibility(); });
+      if (!rows.length) return;
+      e.preventDefault();
+      var at = rows.indexOf(document.activeElement);
+      focusRow(rows[at < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, at + (e.key === "j" ? 1 : -1)))]);
+    }
+  });
+  // Focuses a ticket's row and brings it into view, clear of the filter row where that stays on top.
+  function focusRow(row) {
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest" });
+    if (view !== "board") return;
+    var under = document.querySelector(".top").getBoundingClientRect().bottom - row.getBoundingClientRect().top;
+    if (under > 0) window.scrollBy(0, -under);
+  }
 
   // The named feature's page, when the address names nothing.
   if (!location.hash && data.start) history.replaceState(null, "", featureHref(data.start));

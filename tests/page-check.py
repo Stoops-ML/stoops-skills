@@ -465,8 +465,180 @@ def group_search(browser) -> None:
         got = rows(page)
         check("search: a title that matches nothing shows no tickets", got == [], got)
         page.click("#reset")
+        got = rows(page), page.input_value("#q"), urlsplit(page.url).fragment
+        check("search: Reset clears it, from the address too", got == (OPEN, "", "/"), got)
+
+    with written_url(search_repo) as url, opened(browser, url) as (page, errors, requests):
+        page.add_init_script(PARSED)
+        page.reload()
+        parsed = "window.parsed.some(t => t.includes('hidden word'))"
+        check("search: the texts aren't parsed before the first search", not page.evaluate(parsed))
+        check("search: with no search there is no note", found(page) == ["", []], found(page))
+        page.fill("#q", "ZANZIBAR")
+        check("search: the texts are parsed by the first search", page.evaluate(parsed))
+        got = rows(page)
+        check("search: a word only in a ticket's body finds it, whatever its case", got == ["login/02", "login/03"], got)
+        got = found(page)
+        check("search: it gives the number of hidden closed matches", got[0].startswith("2 more matches in closed tickets. Show them"), got[0])
+        check("search: it lists the Specs and maps that have the word", got[1] == ["export Map", "login Spec"], got[1])
+        tick(page, "status", "claimed", on=False)
+        page.keyboard.press("Escape")
+        got = rows(page)
+        check("search: the status filter still applies", got == ["login/03"], got)
+        tick(page, "feature", "export", on=False)
+        page.keyboard.press("Escape")
+        got = found(page)
+        check("search: the Feature filter applies to the count and the documents", got[0].startswith("1 more match in closed tickets. Show it") and got[1] == ["login Spec"], got)
+        tick(page, "blocked", "free", on=False)
+        page.keyboard.press("Escape")
+        got = found(page)
+        check("search: hidden matches the blocked filter would still hide aren't counted", "closed" not in got[0], got)
+        page.click("#reset")
+
+        page.fill("#q", "zanzibar")
+        follow(page, page.locator("#results .found a", has_text="Show them"))
+        got = rows(page), found(page)[0], page.input_value("#q")
+        check("search: the note's link shows the hidden matches, and then says nothing of them", got[0] == ["export/01", "login/01", "login/02", "login/03"] and "closed" not in got[1] and got[2] == "zanzibar", got)
+        page.go_back()
+        page.wait_for_function("!location.hash.includes('status=')")
         got = rows(page), page.input_value("#q")
-        check("search: Reset clears it", got == (OPEN, ""), got)
+        check("search: Back from there restores the search", got == (["login/02", "login/03"], "zanzibar"), got)
+        follow(page, page.locator("#results .row").first)
+        page.go_back()
+        page.wait_for_function("!location.hash.startsWith('#/ticket/')")
+        got = rows(page), page.input_value("#q"), urlsplit(page.url).fragment
+        check("search: survives Back from a ticket, and is in the address", got == (["login/02", "login/03"], "zanzibar", "/?q=zanzibar"), got)
+
+        page.fill("#q", "only in an open ticket")
+        got = rows(page), found(page)
+        check("search: with no hidden matches and no documents it says nothing", got == (["login/02"], ["", []]), got)
+        for name, address, want in (("login Spec", "login/spec", "login"), ("export Map", "export/map", "export")):
+            page.fill("#q", "zanzibar")
+            follow(page, page.locator("#results .found a", has_text=name))
+            got = feature_title(page), urlsplit(page.url).fragment
+            check(f"search: the {name} link opens that document", got == (want, "/feature/" + address), got)
+            follow(page, page.locator("#feature .crumb a"))
+        page.fill("#q", "quixotic")
+        got = rows(page), found(page), page.inner_text("#results")
+        check("search: a word only in a map lists the map and no tickets", got[0] == [] and got[1][1] == ["export Map"] and "No tickets match" in got[2], got)
+
+        for text, number in SPECIAL:
+            page.fill("#q", text)
+            got = rows(page)
+            page.reload()
+            again = rows(page), page.input_value("#q")
+            check(f"search: {text} is found literally, also after a reload", got == [f"odd/{number:02}"] and again == (got, text), (got, again))
+        check("search: none of it becomes an element", page.locator("#results b").count() == 0)
+        check("search: no script errors", not errors, errors)
+        check("search: no network requests", not requests, requests)
+
+
+SPECIAL = [("<b>", 1), (".*", 2), ("\\", 3), ("%", 4), ("&", 5)]
+
+
+def search_repo(repo: Path) -> None:
+    ticket(repo, "login", 1, "Count", "resolved", body="About Zanzibar, a hidden word.\n\n")
+    ticket(repo, "login", 2, "Lock", "claimed", body="About zanzibar. Only in an open ticket.\n\n")
+    ticket(repo, "login", 3, "Zanzibar in the title", "ready-for-agent", "02")
+    ticket(repo, "export", 1, "Dropped", "wontfix", body="About ZanziBar.\n\n")
+    write(repo / ".scratch/login/spec.md", "# Spec\n\nZanzibar.\n")
+    write(repo / ".scratch/export/map.md", "# Map\n\nZanzibar and Quixotic.\n")
+    for text, number in SPECIAL:
+        ticket(repo, "odd", number, f"Odd {number}", "claimed", body=f"Has {text} in it.\n\n")
+
+
+def found(page) -> list:
+    """What the search's note says, and the documents it links."""
+    note = page.locator("#results .found")
+    if not note.count():
+        return ["", []]
+    return [" ".join(note.inner_text().split()), note.locator("a[href^='#/feature/']").all_inner_texts()]
+
+
+# The controls showing that Tab doesn't come to.
+def unreached(page) -> list[str]:
+    total = page.evaluate("""() => { window.controls = [...document.querySelectorAll('a[href], button, input, summary')]
+        .filter(e => e.checkVisibility() && !e.disabled); return window.controls.length }""")
+    page.evaluate("document.activeElement.blur(); scrollTo(0, 0)")
+    seen: set[int] = set()
+    for _ in range(total + 5):
+        page.keyboard.press("Tab")
+        seen.add(page.evaluate("window.controls.indexOf(document.activeElement)"))
+    return page.evaluate("seen => window.controls.filter((e, i) => !seen.includes(i)).map(e => e.outerHTML.slice(0, 80))", list(seen))
+
+
+def focused(page) -> str:
+    """The focused ticket row, as `<feature>/<number>`, or what else has the focus."""
+    return page.evaluate(
+        """(() => { const a = document.activeElement, g = a.closest('.grp');
+             return !a.matches('.row') ? a.tagName + '#' + a.id : (g ? g.querySelector('.name').textContent + '/' : '') + a.querySelector('.num').textContent })()"""
+    )
+
+
+def press(page, key: str, times: int = 1) -> str:
+    for _ in range(times):
+        page.keyboard.press(key)
+    return focused(page)
+
+
+def group_keyboard(browser) -> None:
+    with written_url(feature_repo) as url, opened(browser, url) as (page, errors, _):
+        got = press(page, "j"), press(page, "j"), press(page, "k")
+        check("keyboard: j and k move between the tickets", got == ("login/02", "login/03", "login/02"), got)
+        got = press(page, "k"), press(page, "j", 5)
+        check("keyboard: they stop at the ends", got == ("login/02", "login/03"), got)
+        press(page, "k")
+        page.keyboard.press("Enter")
+        page.wait_for_function("document.querySelector('#ticket h1')")
+        check("keyboard: Enter opens the focused ticket", title(page) == "Second", title(page))
+        got = press(page, "/")
+        check("keyboard: / reaches search from a ticket's page too", got == "INPUT#q" and page.locator("#results").is_visible(), got)
+        page.keyboard.type("jk/")
+        got = page.input_value("#q"), focused(page)
+        check("keyboard: in the search box j, k and / are only typed", got == ("jk/", "INPUT#q"), got)
+        page.click("#reset")
+        got = press(page, "/"), page.input_value("#q")
+        check("keyboard: / focuses search without typing into it", got == ("INPUT#q", ""), got)
+
+        page.evaluate("document.activeElement.blur()")
+        for key in ("Control+j", "Alt+j", "Meta+j", "Control+/", "Alt+/", "Meta+/"):
+            page.keyboard.press(key)
+            got = focused(page)
+            check(f"keyboard: {key} is left alone", got == "BODY#", got)
+        page.evaluate("""() => { window.taken = []; addEventListener('keydown', e => e.defaultPrevented && window.taken.push(e.key)) }""")
+        for key in ("Control+k", "Alt+k", "Meta+k"):
+            page.keyboard.press(key)
+        check("keyboard: and isn't swallowed", page.evaluate("window.taken") == [], page.evaluate("window.taken"))
+
+        page.locator("#results .grp summary").first.click()
+        page.evaluate("document.activeElement.blur()")
+        got = press(page, "j")
+        check("keyboard: a collapsed group's tickets are passed over", got != "login/02", got)
+        page.locator("#results .grp summary").first.click()
+
+        got = unreached(page)
+        check("keyboard: Tab reaches every control on the board", not got, got)
+        open_dropdown(page, "status")
+        got = unreached(page)
+        check("keyboard: Tab reaches every control in an open dropdown", not got, got)
+        page.keyboard.press("Escape")
+        page.goto(url + "#/ticket/login/02")
+        got = unreached(page)
+        check("keyboard: Tab reaches every control on a ticket's page", not got, got)
+        page.goto(url + "#/feature/login")
+        got = unreached(page)
+        check("keyboard: Tab reaches every control on a Feature's page", not got, got)
+        page.evaluate("document.activeElement.blur()")
+        got = press(page, "j"), press(page, "j")
+        check("keyboard: j moves through a Feature's page's tickets", got == ("02", "03"), got)
+        check("keyboard: no script errors", not errors, errors)
+
+    with written_url(long_repo) as url, opened(browser, url) as (page, errors, _):
+        press(page, "j", 40)
+        press(page, "k", 30)
+        got = page.evaluate("[document.activeElement.getBoundingClientRect().top, document.querySelector('.top').getBoundingClientRect().bottom]")
+        check("keyboard: a ticket moved to isn't left under the filter row", got[0] >= got[1] - 1, got)
+        check("keyboard: no script errors on a long board", not errors, errors)
 
 
 def group_clean(browser) -> None:
@@ -535,6 +707,16 @@ APPLY = """value => {
 }"""
 
 
+# Milliseconds to search, the page's handlers and layout included; the first also parses the texts.
+SEARCH = """text => {
+  const box = document.getElementById('q'), start = performance.now();
+  box.value = text;
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+  document.body.offsetHeight;
+  return performance.now() - start;
+}"""
+
+
 # Milliseconds to open the first ticket listed: the address, the texts' parse, the page and its layout.
 OPEN_TICKET = """() => new Promise(done => {
   const row = document.querySelector('#results .row'), start = performance.now();
@@ -546,7 +728,7 @@ OPEN_TICKET = """() => new Promise(done => {
 
 def group_speed(browser) -> None:
     with written_url(big_repo) as url:
-        loads, filters, opens, listed, narrowed = [], [], [], 0, 0
+        loads, filters, searches, opens, listed, narrowed, matched = [], [], [], [], 0, 0, 0
         for _ in range(5):
             context = browser.new_context(viewport={"width": 1280, "height": 800})
             context.add_init_script(SHOWN)
@@ -558,12 +740,16 @@ def group_speed(browser) -> None:
             listed = len(rows(page))
             filters.append(page.evaluate(APPLY, "claimed"))
             narrowed = len(rows(page))
+            searches.append(page.evaluate(SEARCH, "a line of the ticket"))
+            matched = len(rows(page))
             opens.append(page.evaluate(OPEN_TICKET))
             context.close()
         check("speed: the page lists 500 tickets", listed == 500, listed)
         check("speed: the filter narrows them", 0 < narrowed < 500, narrowed)
+        check("speed: a search every text matches keeps them all", matched == narrowed, (matched, narrowed))
         print(f"       500 tickets: loaded in {statistics.median(loads):.0f} ms (slowest {max(loads):.0f} ms)")
         print(f"       500 tickets: filter applied in {statistics.median(filters):.0f} ms (slowest {max(filters):.0f} ms)")
+        print(f"       500 tickets: first search in {statistics.median(searches):.0f} ms (slowest {max(searches):.0f} ms)")
         print(f"       500 tickets: ticket opened in {statistics.median(opens):.0f} ms (slowest {max(opens):.0f} ms)")
 
 
@@ -1061,6 +1247,7 @@ GROUPS = {
     "closed": group_closed,
     "theme": group_theme,
     "search": group_search,
+    "keyboard": group_keyboard,
     "ticket": group_ticket,
     "feature": group_feature,
     "path": group_path,
