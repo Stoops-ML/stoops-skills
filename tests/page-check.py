@@ -425,6 +425,9 @@ def group_closed(browser) -> None:
         check("closed: a repo with no tickets shows a plain message", "No tickets under .scratch/" in said and "closed" not in said, said)
         names = page.locator("#features a .name").all_inner_texts()
         check("closed: features with a Spec or a map and no tickets are in the sidebar", sorted(names) == ["charted", "planned"], names)
+        page.fill("#q", "planned")
+        got = found(page)[1], page.inner_text("#results")
+        check("closed: with no tickets a search still lists the Specs that match", got[0] == ["planned Spec"] and "No tickets under .scratch/" in got[1], got)
         check("closed: no script errors with no tickets", not errors, errors)
 
 

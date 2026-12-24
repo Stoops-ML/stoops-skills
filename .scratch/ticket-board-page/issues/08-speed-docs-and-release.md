@@ -2,7 +2,7 @@
 
 **What to build:** The finished page is held to the spec's speed limits, with anything over them fixed. The README and the workflow doc describe the board as it now is, and the plugin version goes up.
 
-**Blocked by:** 02, 06, 07
+**Blocked by:** 02, 07
 
 **Status:** ready-for-agent
 
@@ -23,3 +23,4 @@
 
 - If a limit can't be met, leave its box open and record the number. Don't loosen the limit in the check.
 - Ticket 05 was taken off `Blocked by:`: this needs only its code, which has landed. What is left on 05 is a check of its folder icon by hand.
+- Ticket 06 was taken off `Blocked by:`: this needs only its code, which has landed. What is left on 06 is a look at its focus rings by hand.

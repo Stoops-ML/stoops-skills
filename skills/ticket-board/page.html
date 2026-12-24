@@ -311,11 +311,11 @@
     query = params.get("q") || "";
     sort = Object.prototype.hasOwnProperty.call(SORTS, params.get("sort")) ? params.get("sort") : "n";
   }
-  // The board's address as things stand, or with other values ticked in the filter `k`.
-  function address(k_, instead) {
+  // The board's address as things stand, or with other values ticked in one filter.
+  function address(filterKey, instead) {
     var params = new URLSearchParams();
     KEYS.forEach(function (k) {
-      var set = k === k_ ? new Set(instead) : ticked[k];
+      var set = k === filterKey ? new Set(instead) : ticked[k];
       var values = OPTIONS[k].filter(function (v) { return set.has(v); });
       if (isDefault(k, set)) return;
       (values.length ? values : [""]).forEach(function (v) { params.append(k, v); });
@@ -346,7 +346,7 @@
 
   // What a search finds beside the rows: the closed tickets the status filter hides, and the
   // Specs and maps of the ticked features. Null when it has nothing to say.
-  function found() {
+  function searchNote() {
     var word = needle();
     if (!word) return null;
     var hidden = data.tickets.filter(function (t) { return !t.open && !ticked.status.has(t.status) && passes(t); });
@@ -493,17 +493,19 @@
     drawn = address();
     var results = $("results");
     results.textContent = "";
+    var note = searchNote(), listed = false;
+    if (note) results.appendChild(note);
     if (!data.tickets.length) {
       results.appendChild(add(el("div", "empty"), el("p", null, "No tickets under .scratch/.")));
       return;
     }
-    var note = found(), any = false;
-    if (note) results.appendChild(note);
     features.forEach(function (f) {
       var tickets = f.tickets.filter(matches).sort(SORTS[sort].compare);
-      if (tickets.length) any = !!results.appendChild(group(f, tickets));
+      if (!tickets.length) return;
+      results.appendChild(group(f, tickets));
+      listed = true;
     });
-    if (any) return;
+    if (listed) return;
     var chosen = features.filter(function (f) { return ticked.feature.has(f.name); });
     var closed = !narrowed() && chosen.some(function (f) { return f.tickets.length; }) && chosen.every(function (f) { return !f.open; });
     results.appendChild(closed ? allClosed(chosen)
