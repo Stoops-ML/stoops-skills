@@ -86,7 +86,7 @@ There is nothing to start or stop. Writing the page once turns this on for the r
 - **Has anything changed?** It compares what the page is made from under `.scratch/` with the moment the last good write *began reading*, not when it finished; otherwise a change made during a write would be missed. A deletion or rename counts as a change. The page's own output directory doesn't.
 - **Only the board script writes the page.** The hook runs it with `--html --no-open`. It restates no ticket rule and knows nothing about the page's data.
 - **One rewrite at a time per repo.** A run that finds a rewrite going leaves it to finish. The run that is writing checks again afterwards and rewrites if something changed meanwhile, so the last change always lands and a burst costs at most a few rewrites.
-- **A crashed rewrite can't block later ones.** Claude Code sets no time limit on a background hook and may kill one when a session ends, so a claim left by a dead run expires, and a rewrite that hangs is given up on.
+- **A crashed rewrite can't block later ones.** Claude Code sets no time limit on a background hook and may kill one when a session ends, so the claim is a lock the system drops when the run holding it ends, however it ends, and a rewrite that hangs is given up on after 60 seconds.
 - **A failed rewrite** leaves the page as it was and records the failure where the page can see it. The next check tries again. A good write, by the hook or by hand, clears it.
 
 ### The board script

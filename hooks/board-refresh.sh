@@ -15,6 +15,9 @@
 # context, and a board that is behind must never disturb the work.
 # It runs often, and process starts are slow on Windows, so it starts none when there
 # is no page and one when nothing has changed.
+#
+# One rewrite at a time per repo: a run that finds one going stops, and the run that is
+# rewriting looks again once it has let go, so a change made meanwhile isn't lost.
 
 exec >/dev/null 2>&1
 trap 'exit 0' EXIT
@@ -41,5 +44,49 @@ page=.scratch/.status/index.html
 # Directories count too: they change when a file in them is added, renamed or deleted. This
 # compares the time of the last change of any kind (ctime), since a file copied over another
 # can bring an old modification time with it. Three levels reach a feature's issues/*.md.
-changed="$(find -L .scratch -maxdepth 3 -path .scratch/.status -prune -o \( -type d -o -name '*.md' \) -cnewer "$page" -print)"
-[ -z "$changed" ] || bash --noprofile --norc "$board" --html --no-open </dev/null
+changed() {
+  [ -n "$(find -L .scratch -maxdepth 3 -path .scratch/.status -prune -o \( -type d -o -name '*.md' \) -cnewer "$page" -print)" ]
+}
+
+# A rewrite takes about 3 s. One still going after this many seconds has hung: it is stopped
+# with everything it started. (The variable is for the tests.)
+give_up="${BOARD_REFRESH_GIVE_UP:-60}"
+
+# rewrite: runs the board script, unless another run is. Fails when it didn't rewrite the page.
+# The claim is a lock on a file that is always beside the page, so it leaves nothing behind.
+# The system drops it when the process holding it ends, however it ends: a dead run's claim
+# is free at once, and a live run's is never taken, however slow. Where the filesystem has no
+# locks, it rewrites without one, which is safe since the page is replaced in one step.
+# The board script gets a process group of its own, so that all of it can be stopped: first
+# by TERM, so that it removes its unfinished files, then after 2 s by KILL.
+rewrite() {
+  perl -MFcntl=:flock -MPOSIX=:sys_wait_h -e '
+    my ($file, $give_up, @board) = @ARGV;
+    open my $claim, ">>", $file or exit 1;   # closed in the board script, which so never holds it
+    flock $claim, LOCK_EX | LOCK_NB or !$!{EWOULDBLOCK} or exit 1;
+    defined(my $group = fork) or exit 1;
+    if (!$group) { setpgrp; exec @board or exit 1 }
+    my $stop = sub {
+      kill TERM => -$group;
+      for (1 .. 20) {
+        waitpid $group, WNOHANG;
+        kill 0 => -$group or exit 1;
+        select undef, undef, undef, 0.1;
+      }
+      kill KILL => -$group;
+      exit 1;
+    };
+    $SIG{$_} = $stop for qw(ALRM HUP INT TERM);
+    alarm $give_up;
+    waitpid $group, 0;
+    exit($? ? 1 : 0);
+  ' .scratch/.status/.gitignore "$give_up" bash --noprofile --norc "$board" --html --no-open </dev/null
+}
+
+# It looks again only after letting go: a change whose own run stopped at the claim was made
+# before that, so this sees it. At most 5 rewrites, so that changes that keep coming can't
+# keep one run going for ever; the next event carries on. After a failure the next event
+# tries again too.
+for ((n = 0; n < 5; n++)); do
+  changed && rewrite || break
+done

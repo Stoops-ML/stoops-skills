@@ -142,6 +142,7 @@ write_page() {   # write_page <root> <open> <closed> <start feature or empty> <p
     # new version finds the new page.
     my %whole;   # the finished file beside each one it will replace
     END { my $code = $?; unlink values %whole; $? = $code }
+    $SIG{TERM} = sub { exit 1 };   # so that END runs when the hook gives up on this run
     sub finish {   # finish <file> <text>
       my ($file, $text) = @_;
       $whole{$file} = "$file.$version";

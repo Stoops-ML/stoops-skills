@@ -78,7 +78,7 @@ said=""
 feed() {
   local out code
   [ -n "${COMMANDS[$1]:-}" ] || { said+="[no background hook registered for $1]"; return; }
-  out="$(cd "${3:-.}" && printf '%s' "$2" | PATH="${hook_path:-$PATH}" CLAUDE_PLUGIN_ROOT="$ROOT" bash -c "${COMMANDS[$1]}" 2>&1; echo "exit ${PIPESTATUS[1]}")"
+  out="$(cd "${3:-.}" && printf '%s' "$2" | PATH="${hook_path:-$PATH}" CLAUDE_PLUGIN_ROOT="${plugin:-$ROOT}" bash -c "${COMMANDS[$1]}" 2>&1; echo "exit ${PIPESTATUS[1]}")"
   code="${out##*exit }"; out="${out%exit *}"
   [ -z "$out" ] || said+="[printed: $out]"
   [ "$code" = 0 ] || said+="[exit $code]"
@@ -223,6 +223,132 @@ c_rewrite_fails() {
   else rewrites "$1"; fi
 }
 
+# Runs that overlap. These cases run the hook from a copy of the plugin ($plugin) whose board
+# script is a stand-in: it logs `start` and `end` to $PWD.log around what the case has it do,
+# which is mostly to run the real one ($BOARD, exported as REAL_BOARD).
+export REAL_BOARD="$BOARD"
+plugin="" copies=0
+stand_in() {   # stand_in <what the board script does, its exit code last>
+  plugin="$PWD.plugin-$((copies += 1))"   # a new copy each time: bash reads a script as it runs it
+  mkdir -p "$plugin/skills/ticket-board"; cp -r "$ROOT/hooks" "$plugin"
+  export LOG="$PWD.log" GATE="$PWD.gate"; : > "$LOG"
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'gate() { local n; for ((n = 0; n < 600; n++)); do [ ! -e "$GATE" ] || return 0; sleep 0.1; done; }' \
+    'echo "start $$" >> "$LOG"' "$1" 'code=$?; echo "end $$" >> "$LOG"; exit "$code"' > "$plugin/skills/ticket-board/board.sh"
+}
+starts() { grep -c '^start' "$LOG"; }
+one_at_a_time() { awk '$1 == "start" { if (open) bad = 1; open = 1 } $1 == "end" { open = 0 } END { exit bad }' "$LOG"; }
+soon() { local n; for ((n = 0; n < 300; n++)); do "$@" && return 0; sleep 0.1; done; return 1; }   # soon <command>: it succeeds within about 30 s
+status_is() { shown | grep -q "ticket .*/$1-t.md $2 "; }   # status_is <nn> <status>: on the page
+# fire_apart <n> <event:tool>: fires in a process of its own, which leaves what the hook said in $PWD.said-<n>.
+fire_apart() { said=""; fire "$2"; printf '%s' "$said" > "$PWD.said-$1"; }
+heard() { said+="$(cat "$PWD".said-* 2>/dev/null)"; }
+# settled <name>: once every run has ended, none has said anything or left a working file behind.
+settled() {
+  local files; files="$(ls -A .scratch/.status | tr '\n' ' ')"
+  if [ -n "$said" ]; then fail "$1" "$said"
+  elif [ "$files" != ".gitignore index.html version.js " ]; then fail "$1" "files beside the page: $files"
+  else pass "$1"; fi
+}
+
+# At most 3 rewrites for ten runs: the one that was going, one for what changed during it, and
+# one by a run that looked before a rewrite ended and began its own after.
+c_burst() {
+  local i n; write_page; stand_in 'bash "$REAL_BOARD" "$@"'
+  for i in 01 02 03 04 05 06 07 08 09 10; do ticket .scratch/feat "$i" claimed "Burst $i"; done
+  for i in 1 2 3 4 5 6 7 8 9 10; do fire_apart "$i" PostToolUse:Write & done; wait; heard
+  n="$(shown | grep -c 'ticket .* claimed Burst')"
+  if [ "$n" != 10 ]; then fail "$1" "$n of the ten changes are on the page"$'\n'"$(shown)"
+  elif [ "$(starts)" -gt 3 ]; then fail "$1" "$(starts) rewrites, at most 3 expected"
+  elif ! one_at_a_time; then fail "$1" "rewrites overlapped: $(< "$LOG")"
+  else settled "$1"; fi
+}
+c_last_lands() {
+  local first; write_page; stand_in 'bash "$REAL_BOARD" "$@" && gate'
+  ticket .scratch/feat 01 claimed; fire_apart 1 PostToolUse:Edit & first=$!
+  if ! soon status_is 01 claimed; then fail "$1" "the first rewrite never came"; return; fi
+  ticket .scratch/feat 02 claimed; fire PostToolUse:Edit
+  if [ "$(starts)" != 1 ] || ! kill -0 "$first" || status_is 02 claimed; then fail "$1" "the second run didn't leave it to the first: $(< "$LOG")"; return; fi
+  : > "$GATE"; wait "$first"; heard
+  if ! status_is 02 claimed; then fail "$1" "the change made during the rewrite is missing:"$'\n'"$(shown)"
+  elif [ "$(starts)" != 2 ]; then fail "$1" "$(starts) rewrites, 2 expected"
+  else settled "$1"; fi
+}
+# Each rewrite here comes with another change. The stated limit is 5 rewrites a run.
+c_limit() {
+  write_page; stand_in 'echo more >> .scratch/feat/spec.md; [ "$(grep -c start "$LOG")" -lt 20 ]'
+  ticket .scratch/feat 01 claimed; fire PostToolUse:Edit
+  if [ "$(starts)" != 5 ]; then fail "$1" "$(starts) rewrites in one run, 5 expected"; return; fi
+  stand_in 'bash "$REAL_BOARD" "$@"'; fire PostToolUse:Edit
+  if ! status_is 01 claimed; then fail "$1" "the next event didn't carry on"; else settled "$1"; fi
+}
+# The whole hook is killed and its rewrite lives on, as when a session ends. Two runs then come at once.
+c_killed() {
+  local run; write_page; stand_in 'gate'
+  ticket .scratch/feat 01 claimed
+  set -m; fire_apart 1 PostToolUse:Edit & run=$!; set +m
+  if ! soon grep -q start "$LOG"; then fail "$1" "no rewrite began"; return; fi
+  fire Stop:
+  if [ "$(starts)" != 1 ]; then fail "$1" "a live run's claim was taken"; return; fi
+  kill -KILL -- "-$run"; wait "$run" 2>/dev/null
+  stand_in 'sleep 1; bash "$REAL_BOARD" "$@"'
+  fire_apart 2 Stop: & fire_apart 3 Stop: & wait; heard
+  : > "$GATE"
+  if ! status_is 01 claimed; then fail "$1" "the dead run still blocks the others: $(< "$LOG")"
+  elif [ "$(starts)" -gt 2 ] || ! one_at_a_time; then fail "$1" "both took the claim: $(< "$LOG")"
+  else settled "$1"; fi
+}
+c_hangs() {
+  local was pid SECONDS=0; write_page; was="$(version)"
+  stand_in 'sleep 300 & echo "$!" >> "$LOG.pids"; echo "$$" >> "$LOG.pids"; sleep 300'
+  ticket .scratch/feat 01 claimed; BOARD_REFRESH_GIVE_UP=10 fire PostToolUse:Edit
+  if [ "$SECONDS" -gt 120 ]; then fail "$1" "it took $SECONDS s to give up"; return; fi
+  if [ "$(starts)" != 1 ] || [ "$was" != "$(version)" ]; then fail "$1" "$(starts) rewrites began, 1 expected, or the page changed"; return; fi
+  while read -r pid; do
+    ! kill -0 "$pid" 2>/dev/null || { fail "$1" "process $pid is still running"; return; }
+  done < "$LOG.pids"
+  stand_in 'bash "$REAL_BOARD" "$@"'; fire Stop:
+  if ! status_is 01 claimed; then fail "$1" "the next check didn't rewrite"; else settled "$1"; fi
+}
+# perl_waits: perl's rename, the board script's last step, says so in $LOG and waits for the gate.
+perl_waits() {
+  mkdir "$PWD.lib"
+  echo 'package Waits; BEGIN { *CORE::GLOBAL::rename = sub {
+    if (open my $log, ">>", $ENV{LOG}) { print $log "renaming\n"; close $log }
+    for (1 .. 600) { last if -e $ENV{GATE}; select undef, undef, undef, 0.1 }
+    CORE::rename($_[0], $_[1]) } } 1;' > "$PWD.lib/Waits.pm"
+}
+c_hangs_midway() {
+  local was; write_page; was="$(version)"; stand_in 'bash "$REAL_BOARD" "$@"'; perl_waits
+  ticket .scratch/feat 01 claimed
+  PERL5LIB="$PWD.lib" PERL5OPT=-MWaits BOARD_REFRESH_GIVE_UP=30 fire PostToolUse:Edit
+  if ! grep -q renaming "$LOG" || [ "$was" != "$(version)" ]; then fail "$1" "the rewrite didn't hang with its files written: $(< "$LOG")"
+  else settled "$1"; fi
+}
+c_by_hand() {
+  local run out; write_page; stand_in 'bash "$REAL_BOARD" "$@"'; perl_waits
+  ticket .scratch/feat 01 claimed
+  PERL5LIB="$PWD.lib" PERL5OPT=-MWaits fire_apart 1 PostToolUse:Edit & run=$!
+  if ! soon grep -q renaming "$LOG"; then fail "$1" "no rewrite began"; return; fi
+  ticket .scratch/feat 02 claimed
+  out="$(bash "$BOARD" --html --no-open 2>&1)" || { fail "$1" "the run by hand failed: $out"; return; }
+  if ! kill -0 "$run" || ! status_is 02 claimed; then fail "$1" "the run by hand waited, or its page isn't there"; return; fi
+  : > "$GATE"; wait "$run"; heard
+  if ! status_is 02 claimed; then fail "$1" "the page went back to an older state:"$'\n'"$(shown)"; else settled "$1"; fi
+}
+c_two_worktrees() {
+  local main="$PWD" run; write_page
+  git worktree add -q -b w "$PWD.w" && cd "$PWD.w" && write_page && cd "$main" || return
+  stand_in '[[ $PWD == *.w ]] || gate; bash "$REAL_BOARD" "$@"'
+  ticket .scratch/feat 01 claimed; ticket "$PWD.w/.scratch/feat" 02 claimed
+  fire_apart 1 PostToolUse:Edit & run=$!
+  if ! soon grep -q start "$LOG"; then fail "$1" "no rewrite began"; return; fi
+  cd "$main.w" && fire PostToolUse:Edit
+  if ! kill -0 "$run" || ! status_is 02 claimed; then fail "$1" "the worktree waited for the main checkout: $said"; return; fi
+  : > "$GATE"; wait "$run"; cd "$main"; heard
+  if ! status_is 01 claimed; then fail "$1" "the main checkout wasn't rewritten"; else settled "$1"; fi
+}
+
 reaches "change: a ticket's status" PostToolUse:Edit . 'ticket .*/01-t.md claimed First' ticket .scratch/feat 01 claimed First
 reaches "change: a ticket added" PostToolUse:Write . 'ticket .*/03-t.md ready-for-agent Third' ticket .scratch/feat 03 ready-for-agent Third
 reaches "change: a ticket renamed, its new name" PostToolUse:Bash . 'ticket .*/02-new.md .*' mv .scratch/feat/issues/02-t.md .scratch/feat/issues/02-new.md
@@ -246,6 +372,15 @@ queue "event: a worktree with no page is left alone, and so is the main checkout
 queue "unchanged: the page isn't rewritten" c_unchanged
 queue "unchanged: a file outside .scratch/ or beside the page doesn't count" c_unchanged_elsewhere
 queue "during: a change made while a write was reading is picked up by the next check" c_during
+
+queue "overlap: ten runs after ten changes share a few rewrites" c_burst
+queue "overlap: a change made during a rewrite lands with no further event" c_last_lands
+queue "overlap: changes that keep coming don't keep a run going" c_limit
+queue "overlap: a killed run's claim is free, for one of two runs" c_killed
+queue "overlap: a rewrite that hangs is given up on, with all it started" c_hangs
+queue "overlap: a rewrite given up on midway leaves no files behind" c_hangs_midway
+queue "overlap: a run by hand neither waits nor is undone" c_by_hand
+queue "overlap: two worktrees rewrite independently" c_two_worktrees
 
 queue "off: no page, nothing is written" c_no_page
 queue "off: a deleted page isn't written again" c_page_deleted
