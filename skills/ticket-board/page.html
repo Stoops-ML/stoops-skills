@@ -158,13 +158,21 @@
   "use strict";
   var data = JSON.parse(document.getElementById("board-data").textContent);
   var STATUSES = ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "claimed", "resolved", "wontfix"];
-  var CLOSED = ["resolved", "wontfix"];
   var KEYS = ["feature", "status", "type", "blocked"];
   var LABELS = { feature: "Feature", status: "Status", type: "Type", blocked: "Blocked" };
 
   function slot(status) { var i = STATUSES.indexOf(status); return i < 0 ? STATUSES.length + 1 : i + 1; }
   function bySlot(a, b) { return slot(a) - slot(b) || a.localeCompare(b); }
   function typeValue(t) { return t.type == null ? "none" : "type:" + t.type; }
+  // A closed ticket is neither blocked nor free.
+  function blockedValue(t) { return !t.open ? null : t.blockedBy.length ? "blocked" : "free"; }
+  // The value of a ticket that each filter ticks.
+  var VALUE_OF = {
+    feature: function (t) { return t.feature; },
+    status: function (t) { return t.status; },
+    type: typeValue,
+    blocked: blockedValue
+  };
   function unique(list) { return Array.from(new Set(list)); }
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) {
@@ -179,6 +187,7 @@
   }
   function statusLabel(status) {
     var label = el("span", "st"), dot = el("i");
+    label.title = status;
     label.style.setProperty("--c", "var(--s" + slot(status) + ")");
     dot.setAttribute("aria-hidden", "true");
     return add(label, dot, el("span", "cell", status));
@@ -189,7 +198,7 @@
     var tickets = data.tickets.filter(function (t) { return t.feature === f.name; });
     var open = tickets.filter(function (t) { return t.open; }).length;
     // Finished: nothing left in it. A feature still waiting for its tickets is not.
-    var finished = tickets.length ? !open : /^spec (resolved|wontfix),/.test(f.note || "");
+    var finished = tickets.length ? !open : f.specClosed;
     return { name: f.name, note: f.note, tickets: tickets, open: open, finished: finished };
   });
 
@@ -202,7 +211,8 @@
   };
   var DEFAULTS = {
     feature: OPTIONS.feature,
-    status: OPTIONS.status.filter(function (s) { return CLOSED.indexOf(s) < 0; }),
+    // The statuses open tickets have: every one but the closed ones.
+    status: unique(data.tickets.filter(function (t) { return t.open; }).map(VALUE_OF.status)),
     type: OPTIONS.type,
     blocked: OPTIONS.blocked
   };
@@ -217,10 +227,12 @@
   var ticked = {}, query = "", sort = "n";
   var collapsed = new Set();
 
-  function isDefault(k) {
-    return ticked[k].size === DEFAULTS[k].length && DEFAULTS[k].every(function (v) { return ticked[k].has(v); });
+  function isDefault(k, values) {
+    var set = values || ticked[k];
+    return set.size === DEFAULTS[k].length && DEFAULTS[k].every(function (v) { return set.has(v); });
   }
-  function narrowed() { return query !== "" || !KEYS.every(isDefault); }
+  // Whether the search or a filter other than Feature is off its start.
+  function narrowed() { return query !== "" || KEYS.some(function (k) { return k !== "feature" && !isDefault(k); }); }
   function load() {
     var at = location.hash.indexOf("?");
     var params = new URLSearchParams(at < 0 ? "" : location.hash.slice(at + 1));
@@ -234,17 +246,13 @@
     query = params.get("q") || "";
     sort = Object.prototype.hasOwnProperty.call(SORTS, params.get("sort")) ? params.get("sort") : "n";
   }
-  // The board's address as things stand, or with one feature ticked (null: every feature).
-  function address(feature) {
+  // The board's address as things stand, or with these features ticked instead.
+  function address(features) {
     var params = new URLSearchParams();
     KEYS.forEach(function (k) {
-      var values = OPTIONS[k].filter(function (v) { return ticked[k].has(v); });
-      var same = isDefault(k);
-      if (k === "feature" && feature !== undefined) {
-        values = [feature];
-        same = feature === null;
-      }
-      if (same) return;
+      var set = k === "feature" && features ? new Set(features) : ticked[k];
+      var values = OPTIONS[k].filter(function (v) { return set.has(v); });
+      if (isDefault(k, set)) return;
       (values.length ? values : [""]).forEach(function (v) { params.append(k, v); });
     });
     if (query) params.set("q", query);
@@ -254,10 +262,9 @@
   }
 
   function matches(t) {
-    if (!ticked.feature.has(t.feature) || !ticked.status.has(t.status) || !ticked.type.has(typeValue(t))) return false;
-    // A closed ticket is neither blocked nor free, so it shows only while both are ticked.
-    if (ticked.blocked.size === 0) return false;
-    if (ticked.blocked.size === 1 && !(t.open && ticked.blocked.has(t.blockedBy.length ? "blocked" : "free"))) return false;
+    if (!["feature", "status", "type"].every(function (k) { return ticked[k].has(VALUE_OF[k](t)); })) return false;
+    // With both blocked and free ticked, closed tickets follow the status filter.
+    if (ticked.blocked.size < OPTIONS.blocked.length && !ticked.blocked.has(blockedValue(t))) return false;
     return t.title.toLowerCase().indexOf(query.trim().toLowerCase()) >= 0;
   }
 
@@ -281,7 +288,7 @@
   }
 
   function row(t) {
-    var blocked = !t.open ? "" : t.blockedBy.length ? "blocked by " + t.blockedBy.join(", ") : "free";
+    var blocked = blockedValue(t) === "blocked" ? "blocked by " + t.blockedBy.join(", ") : blockedValue(t) || "";
     var title = el("span", "title", t.title);
     title.title = t.title;
     var blockedCell = el("span", "cell blocked dim", blocked);
@@ -310,15 +317,17 @@
     return b;
   }
 
-  function everythingClosed() {
-    var box = add(el("div", "empty"), el("h2", null, "Everything is closed"),
-      el("p", "dim", data.counts.closed + (data.counts.closed === 1 ? " ticket is" : " tickets are") + " resolved or wontfix."),
+  // The view for chosen features that have nothing left open.
+  function allClosed(chosen) {
+    var count = chosen.reduce(function (sum, f) { return sum + f.tickets.length; }, 0);
+    var box = add(el("div", "empty"), el("h2", null, data.counts.open ? "Everything here is closed" : "Everything is closed"),
+      el("p", "dim", count + (count === 1 ? " ticket is" : " tickets are") + " resolved or wontfix."),
       button("Show closed tickets", function () {
         OPTIONS.status.forEach(function (s) { ticked.status.add(s); });
         changed();
       }));
     var tiles = el("div", "tiles");
-    features.filter(function (f) { return f.finished; }).forEach(function (f) {
+    chosen.filter(function (f) { return f.finished; }).forEach(function (f) {
       var tile = add(el("div", "tile"), el("span", "name", f.name),
         el("span", "dim", f.tickets.length ? f.tickets.length + (f.tickets.length === 1 ? " ticket" : " tickets") + ", all closed" : f.note));
       if (f.tickets.length) tile.appendChild(bar(f.tickets));
@@ -339,7 +348,9 @@
       if (tickets.length) results.appendChild(group(f, tickets));
     });
     if (results.firstChild) return;
-    results.appendChild(!data.counts.open && !narrowed() ? everythingClosed()
+    var chosen = features.filter(function (f) { return ticked.feature.has(f.name); });
+    var closed = !narrowed() && chosen.some(function (f) { return f.tickets.length; }) && chosen.every(function (f) { return !f.open; });
+    results.appendChild(closed ? allClosed(chosen)
       : add(el("div", "empty"), el("p", null, "No tickets match these filters.")));
   }
 
@@ -357,11 +368,11 @@
     if ($("q").value !== query) $("q").value = query;
     document.querySelectorAll("[data-sort]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.sort === sort)); });
     var only = ticked.feature.size === 1 ? Array.from(ticked.feature)[0] : null;
-    $("all").href = address(null);
+    $("all").href = address(OPTIONS.feature);
     if (ticked.feature.size === OPTIONS.feature.length) $("all").setAttribute("aria-current", "page");
     else $("all").removeAttribute("aria-current");
     document.querySelectorAll("#features a").forEach(function (link) {
-      link.href = address(link.dataset.feature);
+      link.href = address([link.dataset.feature]);
       if (link.dataset.feature === only && OPTIONS.feature.length > 1) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     });
@@ -397,8 +408,7 @@
       var text = k === "status" ? statusLabel(value)
         : el("span", "cell", k !== "type" ? value : value === "none" ? "(none)" : value.slice(5));
       var count = data.tickets.filter(function (t) {
-        if (k === "blocked") return t.open && (t.blockedBy.length ? "blocked" : "free") === value;
-        return (k === "type" ? typeValue(t) : t[k]) === value;
+        return VALUE_OF[k](t) === value;
       }).length;
       pop.appendChild(add(el("label"), box, text, el("span", "count", String(count))));
     });

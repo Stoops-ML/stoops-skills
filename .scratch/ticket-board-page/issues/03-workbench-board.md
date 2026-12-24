@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] The page's data holds every ticket and Feature with and without `--all`, and with a Feature argument; the terminal output is unchanged in all of those cases (`tests/ticket-board.test.sh`; the cases asserting the old rules change, and the notes list them)
@@ -27,9 +27,9 @@
 
 - Until ticket 05, a Feature argument with `--html` writes the whole board and starts on the board.
 - Ticket 01 found that today's ticket table scrolls sideways inside its card at 400 px (669 px in 334), which the browser check's `narrow` group doesn't see, as it measures only the page. When replacing the table, make that group also fail on any part of the board that scrolls sideways.
-- **Results (2026-12-24).** `bash tests/page-check.sh`: all passed (500 tickets: loaded in 243 ms, slowest 295 ms; filter applied in 22 ms, slowest 28 ms). `bash tests/all.sh`, the full run, which includes everything `--since d762491` would select: all passed in 396 s, over the 300 s budget. `ticket-perf.test.sh` passed with its bounds unchanged.
-- **Cases that changed in `tests/ticket-board.test.sh`.** "the data holds the open tickets", "--all adds the closed tickets" and "a feature argument limits the data" asserted the old rules. They are replaced by cases saying the data holds every ticket and Feature with `--all`, with a Feature argument and with both; new cases say the terminal output is the same with and without `--html`. The data lost its `all` field.
+- **Results (2026-12-24).** `bash tests/page-check.sh`: all passed (500 tickets: loaded in 243 ms, slowest 295 ms; filter applied in 22 ms, slowest 28 ms). `bash tests/all.sh`, the full run, which includes everything `--since d762491` would select: all passed in 396 s, over the 300 s budget. `ticket-perf.test.sh` passed with its bounds unchanged; `drift-check.test.sh` 198 passed.
+- **Cases that changed in `tests/ticket-board.test.sh`.** "the data holds the open tickets", "--all adds the closed tickets" and "a feature argument limits the data" asserted the old rules. They are replaced by cases saying the data holds every ticket and Feature with `--all`, with a Feature argument and with both; new cases say the terminal output is the same with and without `--html`. The data lost its `all` field and each Feature gained `specClosed`.
 - **Looks (manual).** Checked by Claude from headless Chrome screenshots of this repo's board: light and dark at 1280 and 400 px, dark at 950 px, and the everything-is-closed view in light.
 - Until ticket 05, a sidebar entry ticks only its Feature in the Feature filter, and the finished-Feature tiles aren't links.
 - The title search stays until ticket 06 replaces it; it is kept in the address and Reset clears it.
-
+- **After review.** A finished Feature chosen in the sidebar now says it is closed, with its tile and the button. After the fixes, `bash tests/page-check.sh` passed (500 tickets: loaded in 275 ms, slowest 282 ms, close to ticket 08's 300 ms limit; filter in 27 ms) and `bash tests/all.sh --since d762491` passed.

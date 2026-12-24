@@ -391,8 +391,8 @@ c_html_unknown() {
 }
 c_html_spec_note() {
   bash "$BOARD" --html >/dev/null 2>&1
-  note="$(raw_page_data | perl -MJSON::PP -0777 -ne 'print JSON::PP->new->utf8->decode($_)->{features}[0]{note}')"
-  if [ "$note" = "spec resolved, no tickets" ]; then pass "$1"; else fail "$1" "note '$note'"; fi
+  note="$(raw_page_data | perl -MJSON::PP -0777 -ne 'my $f = JSON::PP->new->utf8->decode($_)->{features}[0]; print "$f->{note}; ", ($f->{specClosed} ? "closed" : "open")')"
+  if [ "$note" = "spec resolved, no tickets; closed" ]; then pass "$1"; else fail "$1" "note '$note'"; fi
 }
 c_html_escaped() {
   local raw; raw="$(raw_page_data)"
@@ -411,7 +411,7 @@ t_html() {   # --html writes the data page
   local b2='{"feature":"b","number":"02","title":"Loose","status":"unknown","type":null,"open":true,"blockedBy":[],"frontier":true}'
   local a1='{"feature":"a","number":"01","title":"Done one","status":"resolved","type":null,"open":false,"blockedBy":[],"frontier":false}'
   local b1='{"feature":"b","number":"01","title":"Dropped","status":"wontfix","type":null,"open":false,"blockedBy":[],"frontier":false}'
-  local abc='[{"name":"a","note":null},{"name":"b","note":null},{"name":"c","note":"spec, no tickets yet"}]'
+  local abc='[{"name":"a","note":null,"specClosed":false},{"name":"b","note":null,"specClosed":false},{"name":"c","note":"spec, no tickets yet","specClosed":false}]'
   queue c_html_path "html: prints the page's path, and the page is there"
   local every="{\"features\":$abc,\"counts\":{\"open\":3,\"closed\":2},\"tickets\":[$a1,$a2,$a3,$b1,$b2]}"
   data "html: the data holds every ticket, closed ones too" "$every" --html
@@ -440,7 +440,7 @@ t_html() {   # --html writes the data page
   local c1='{"feature":"a","number":"01","title":"Back\\slash\ttab café — dash","status":"claimed","type":null,"open":true,"blockedBy":[],"frontier":false}'
   local c2='{"feature":"a","number":"02","title":"Ends </script> <b> & more","status":"claimed","type":null,"open":true,"blockedBy":[],"frontier":false}'
   data "html: a backslash, a tab and non-ASCII round-trip" \
-    "{\"features\":[{\"name\":\"a\",\"note\":null}],\"counts\":{\"open\":2,\"closed\":0},\"tickets\":[$c1,$c2]}" --html
+    "{\"features\":[{\"name\":\"a\",\"note\":null,\"specClosed\":false}],\"counts\":{\"open\":2,\"closed\":0},\"tickets\":[$c1,$c2]}" --html
   bash "$BOARD" --html >/dev/null   # the page the next case reads
   queue c_html_escaped "html: the data holds no raw <, > or &"
 }

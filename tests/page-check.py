@@ -226,6 +226,20 @@ def group_filter(browser) -> None:
         page.click("#reset")
         got = rows(page), summaries(page)[0]
         check("filter: Reset restores the starting state", got == (OPEN, "Feature all"), got)
+        tick(page, "status", "claimed", on=False)
+        tick(page, "type", "none", on=False)
+        tick(page, "blocked", "free", on=False)
+        page.keyboard.press("Escape")
+        page.click("button[data-sort=title]")
+        got = summaries(page)
+        check("filter: every closed dropdown says how much is ticked", got == ["Feature all", "Status 3 of 6", "Type 1 of 2", "Blocked 1 of 2"], got)
+        page.click("#reset")
+        got = summaries(page), page.get_attribute("button[data-sort=n]", "aria-pressed")
+        check("filter: Reset restores every filter and the sort", got == (["Feature all", "Status 4 of 6", "Type all", "Blocked all"], "true"), got)
+        open_dropdown(page, "status")
+        got = [" ".join(t.split()) for t in page.locator(f"{dropdown('status')} label .st").all_inner_texts()]
+        check("filter: the Status dropdown writes each status", got == ["needs-triage", "ready-for-agent", "claimed", "resolved", "wontfix", "open"], got)
+        page.keyboard.press("Escape")
 
         for key in ("feature", "status", "type", "blocked"):
             open_dropdown(page, key)
@@ -309,7 +323,8 @@ def group_address(browser) -> None:
         page.go_back()
         page.wait_for_function("!location.hash.includes('feature=')")
         got = rows(page), summaries(page)
-        check("address: Back restores the filters", got == want, got)
+        pressed = page.get_attribute("button[data-sort=title]", "aria-pressed")
+        check("address: Back restores the filters and the sort", got == want and pressed == "true", (got, pressed))
         press_all(page, "type")
         page.reload()
         got = rows(page)
@@ -363,6 +378,14 @@ def closed_repo(repo: Path) -> None:
     write(repo / ".scratch/planned/spec.md", "# Planned\n\n**Status:** ready-for-agent\n")
 
 
+LONG_STATUS = "waiting-on-somebody-else-entirely"
+
+
+def part_closed_repo(repo: Path) -> None:
+    ticket(repo, "done", 1, "First", "resolved")
+    ticket(repo, "live", 1, "Second", LONG_STATUS)
+
+
 def bare_repo(repo: Path) -> None:
     write(repo / ".scratch/planned/spec.md", "# Planned\n\n**Status:** ready-for-agent\n")
     write(repo / ".scratch/charted/map.md", "# Charted\n")
@@ -377,6 +400,19 @@ def group_closed(browser) -> None:
         page.get_by_role("button", name="Show closed tickets").click()
         got = rows(page), page.locator("#results .tile").count()
         check("closed: its button shows the closed tickets", got == (["done/01", "done/02", "gone/01"], 0), got)
+        page.click("#reset")
+        follow(page, page.locator("#features a", has_text="gone"))
+        got = page.inner_text("#results"), page.locator("#results .tile .name").all_inner_texts()
+        check("closed: a finished feature chosen in the sidebar says it is closed", "Everything is closed" in got[0] and got[1] == ["gone"], got)
+    with written_url(part_closed_repo) as url, opened(browser, url) as (page, _, _):
+        got = page.locator("#results .row .st").get_attribute("title")
+        check("closed: a status too long for its column is given in full on hover", got == LONG_STATUS, got)
+        follow(page, page.locator("#features a", has_text="done"))
+        said = page.inner_text("#results")
+        check("closed: a finished feature among open ones says it is closed", "Everything here is closed" in said, said)
+        page.get_by_role("button", name="Show closed tickets").click()
+        got = rows(page)
+        check("closed: and its button shows that feature's tickets", got == ["done/01"], got)
     with written_url(bare_repo) as url, opened(browser, url) as (page, errors, _):
         said = page.inner_text("#results")
         check("closed: a repo with no tickets shows a plain message", "No tickets under .scratch/" in said and "closed" not in said, said)

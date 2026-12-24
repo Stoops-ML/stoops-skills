@@ -39,7 +39,7 @@ for arg in "$@"; do
 done
 
 # With --html, each feature and ticket is collected raw as one field per line in $records
-# (feature: F, name, note; ticket: T, feature, number, title, status, type, open, frontier,
+# (feature: F, name, note, whether its Spec closed it without tickets; ticket: T, feature, number, title, status, type, open, frontier,
 # blockers space-separated; an empty field is null), and encode_page turns them all into the
 # page's JSON in one perl process. `<`, `>` and `&` are escaped so the data can't close the
 # page's <script> element; control characters other than tab are dropped (newlines already
@@ -62,7 +62,8 @@ encode_page() {   # encode_page <open> <closed>, reading $records on stdin
       chomp $kind;
       if ($kind eq "F") {
         my ($name, $note) = map { json_or_null(field()) } 1 .. 2;
-        push @features, "{\"name\":$name,\"note\":$note}";
+        my $spec_closed = field();
+        push @features, "{\"name\":$name,\"note\":$note,\"specClosed\":$spec_closed}";
       } elsif ($kind eq "T") {
         my ($feature, $number, $title, $status, $type) = map { json_or_null(field()) } 1 .. 5;
         my ($open_t, $frontier, $blockers) = map { field() } 1 .. 3;
@@ -111,13 +112,14 @@ if [ "$named" = yes ]; then
 fi
 
 # The terminal board counts the features it lists; the page counts them all.
+is_listed() { [ -z "$found" ] || [ "$1" = "$found" ]; }   # is_listed <feature index>
 open=0; closed=0; page_open=0; page_closed=0
 for i in "${!features[@]}"; do
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    if ticket_is_open "$f"; then o=1; c=0; else o=0; c=1; fi
-    page_open=$((page_open + o)); page_closed=$((page_closed + c))
-    if [ -z "$found" ] || [ "$i" = "$found" ]; then open=$((open + o)); closed=$((closed + c)); fi
+    if ticket_is_open "$f"; then is_open=1; else is_open=0; fi
+    page_open=$((page_open + is_open)); page_closed=$((page_closed + 1 - is_open))
+    if is_listed "$i"; then open=$((open + is_open)); closed=$((closed + 1 - is_open)); fi
   done <<< "${feature_tickets[$i]}"
 done
 if [ "$((open + closed))" != 0 ]; then echo "Tickets: $open open, $closed closed"
@@ -126,19 +128,19 @@ else echo "No tickets under .scratch/${name:+$name/}."; fi
 for i in "${!features[@]}"; do
   feature="${features[$i]}"; fname="${feature##*/}"
   # A feature the terminal board leaves out is still in the page.
-  listed=yes; [ -z "$found" ] || [ "$i" = "$found" ] || listed=no
+  if is_listed "$i"; then listed=yes; else listed=no; fi
   [ "$listed" = yes ] || [ "$html" = yes ] || continue
   if [ "$listed" = yes ]; then echo; echo "$fname"; fi
-  note=""
+  note=""; spec_closed=false
   if [ -z "${feature_tickets[$i]}" ]; then
     if [ -f "$feature/spec.md" ]; then
       # A Spec worked without tickets is closed on its own Status line.
       if ticket_is_open "$feature/spec.md"; then note="spec, no tickets yet"
-      else note="spec ${TK_STATUS[$feature/spec.md]}, no tickets"; fi
+      else note="spec ${TK_STATUS[$feature/spec.md]}, no tickets"; spec_closed=true; fi
     else note="map, no tickets yet"; fi
     [ "$listed" = no ] || echo "  ($note)"
   fi
-  [ "$html" = yes ] && record F "$fname" "$note"
+  [ "$html" = yes ] && record F "$fname" "$note" "$spec_closed"
   [ -n "$note" ] && continue
   tickets_frontier "$feature/issues"; frontier="$tk_frontier"
   nums=(); titles=(); lens=(); attrs=(); width=0
