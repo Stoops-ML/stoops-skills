@@ -21,7 +21,7 @@
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BOARD="$ROOT/skills/ticket-board/board.sh"
-USAGE="Usage: board.sh [--all] [--html] [feature]"
+USAGE="Usage: board.sh [--all] [--html] [--no-open] [feature]"
 FACTS="$ROOT/skills/whats-next/facts.sh"
 tmp="$(mktemp -d)"; trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$tmp"' EXIT
 FIXTURE="$tmp/fixture"
@@ -39,6 +39,21 @@ NAMES=()
 
 mkdir -p "$FIXTURE"; git -C "$FIXTURE" init -q -b main; git -C "$FIXTURE" config core.autocrlf false
 rm -f "$FIXTURE"/.git/hooks/*.sample   # fewer files to copy per case; no case runs one
+
+# Stubs for every platform's opener, first on PATH, so no case opens a window.
+# Each appends the file it was asked to open to $OPEN_LOG, when a case sets it.
+OPENER_NAMES=(explorer.exe open xdg-open)
+openers() {   # openers <dir> <script-body>: a stub of each opener in <dir>
+  local o
+  mkdir -p "$1"
+  for o in "${OPENER_NAMES[@]}"; do printf '#!/usr/bin/env bash\n%s\n' "$2" > "$1/$o"; done
+  chmod +x "$1"/*
+}
+openers "$tmp/openers" '[ -z "${OPEN_LOG:-}" ] || printf "%s\\n" "$1" >> "$OPEN_LOG"'
+PATH="$tmp/openers:$PATH"
+for o in "${OPENER_NAMES[@]}"; do
+  [ "$(type -P "$o")" = "$tmp/openers/$o" ] || { echo "FAIL - setup: the $o stub is not first on PATH"; exit 1; }
+done
 
 new_repo() {   # new_repo <name>: a copy of the fixture, as $r and the current directory
   r="$tmp/$1"; cp -r "$FIXTURE" "$r"; cd "$r" || exit 1
@@ -437,6 +452,91 @@ t_align() {   # markers line up whatever bytes a title holds, under any locale
   for loc in C C.UTF-8; do queue c_align "align: markers start in one column per feature (LC_ALL=$loc)" "$loc"; done
 }
 
+# `open` cases. The board is run with fd 3 on the captured pipe: an opener left in
+# the background inherits it, so the substitution returns only once the stub has
+# finished and its log is complete.
+opened() {   # opened [board-args...]: the board's output and exit code; the opened files, one per line, in $log
+  log="$PWD.opened"; : > "$log"
+  out="$(OPEN_LOG="$log" bash "$BOARD" "$@" 3>&1 2>&1; echo "exit $?")"; out="${out//$'\r'/}"
+  mapfile -t opened_files < "$log"
+}
+# True when the run exited 0 and its last line is the page's path, with the page there.
+page_last() {
+  local -a l=(); mapfile -t l <<< "$out"
+  [ "${l[-1]}" = "exit 0" ] && [[ "${l[-2]}" == "Page: "*/.scratch/.status/index.html ]] && [ -f "$PAGE" ]
+}
+c_open_once() {
+  opened --html
+  local f="${opened_files[0]-}"
+  if ! page_last; then fail "$1" "got:"$'\n'"$out"
+  elif [ "${#opened_files[@]}" != 1 ]; then fail "$1" "opener runs: ${#opened_files[@]}"
+  elif ! [ "$f" -ef "$PAGE" ]; then fail "$1" "opened '$f', not the page"
+  elif [[ "$OSTYPE" == @(msys|cygwin)* && "$f" == */* ]]; then fail "$1" "'$f' is not a Windows path"
+  else pass "$1"; fi
+}
+c_no_open() {
+  opened --html --no-open
+  if ! page_last; then fail "$1" "got:"$'\n'"$out"
+  elif [ "${#opened_files[@]}" != 0 ]; then fail "$1" "opened ${opened_files[*]}"
+  else pass "$1"; fi
+}
+c_no_open_alone() {
+  local plain
+  opened; plain="$out"
+  opened --no-open
+  if [ "$out" != "$plain" ]; then fail "$1" "got:"$'\n'"$out"
+  elif [ "${#opened_files[@]}" != 0 ] || [ -e "$PAGE" ]; then fail "$1" "a page was written or opened"
+  else pass "$1"; fi
+}
+c_open_fails() {
+  openers "$PWD.failing" 'echo "opener noise"; echo "opener noise" >&2; exit 1'
+  PATH="$PWD.failing:$PATH" opened --html
+  if page_last && [[ "$out" != *noise* ]]; then pass "$1"; else fail "$1" "got:"$'\n'"$out"; fi
+}
+c_open_missing() {   # PATH holds only what the board itself starts
+  local bin="$PWD.bare" c real
+  mkdir "$bin"
+  for c in date mkdir perl; do
+    real="$(type -P "$c")"
+    printf '#!%s\nexec %q "$@"\n' "$BASH" "$real" > "$bin/$c"
+  done
+  chmod +x "$bin"/*
+  out="$(PATH="$bin" "$BASH" "$BOARD" --html 3>&1 2>&1; echo "exit $?")"; out="${out//$'\r'/}"
+  if page_last && [[ "$out" != *"not found"* ]]; then pass "$1"; else fail "$1" "got:"$'\n'"$out"; fi
+}
+c_open_unknown() {
+  opened --html nope
+  if [[ "$out" != *"No feature named 'nope'"* ]]; then fail "$1" "no unknown-feature message in:"$'\n'"$out"
+  elif [ "${#opened_files[@]}" != 0 ] || [ -e "$PAGE" ]; then fail "$1" "a page was written or opened"
+  else pass "$1"; fi
+}
+# The stub stays up until the case says so, or for about 20 s: a board that waited
+# for it would return only after the stub had ended.
+c_open_no_wait() {
+  local release="$PWD.release" ended="$PWD.ended" i
+  openers "$PWD.slow" "cd /; for ((i = 0; i < 100; i++)); do [ -e '$release' ] && break; sleep 0.2; done; : > '$ended'"
+  out="$(PATH="$PWD.slow:$PATH" bash "$BOARD" --html 2>&1; echo "exit $?")"; out="${out//$'\r'/}"
+  local waited=no; [ ! -e "$ended" ] || waited=yes
+  : > "$release"
+  for ((i = 0; i < 100; i++)); do [ -e "$ended" ] && break; sleep 0.1; done
+  if [ "$waited" = yes ]; then fail "$1" "the board waited for the opener to end"
+  elif ! page_last; then fail "$1" "got:"$'\n'"$out"
+  elif [ ! -e "$ended" ]; then fail "$1" "the opener never ran"
+  else pass "$1"; fi
+}
+t_open-page() {   # --html opens the page it wrote
+  new_repo open-page; ticket .scratch/a 01 ready-for-agent; commit
+  queue c_open_once "open-page: --html runs the opener once, with the page"
+  queue c_no_open "open-page: --no-open writes the page and runs no opener"
+  queue c_no_open_alone "open-page: --no-open without --html changes nothing"
+  queue c_open_fails "open-page: a failing opener is not a failure, and prints nothing"
+  queue c_open_missing "open-page: no opener at all is not a failure"
+  queue c_open_unknown "open-page: an unknown feature writes and opens nothing"
+  queue c_open_no_wait "open-page: the run doesn't wait for the opener"
+  new_repo "open page spaced"; ticket .scratch/a 01 ready-for-agent; commit
+  queue c_open_once "open-page: a repo path with a space gives the opener the page"
+}
+
 c_read_only() {
   local before after
   before="$(git rev-parse HEAD) $(git status --porcelain --ignored | tr '\n' ' ')"
@@ -467,7 +567,7 @@ t_readme() {   # the sample board in the README is what the board prints, paddin
   queue c_readme "readme: the sample board matches the board's output"
 }
 
-for s in empty open order blocked frontier notes fields summary all feature kinds align read-only readme html; do
+for s in empty open order blocked frontier notes fields summary all feature kinds align read-only readme html open-page; do
   section "$s" && "t_$s"
 done
 if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi

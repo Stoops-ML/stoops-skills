@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prints the Ticket board for the terminal and changes no ticket file. Run from
 # the repo root.
-#   board.sh [--all] [--html] [feature]
+#   board.sh [--all] [--html] [--no-open] [feature]
 # Every directory under .scratch/ with tickets in issues/, a spec.md or a map.md
 # is a feature, listed in name order with its Open tickets in number order (or a
 # note when it has no tickets yet). --all adds the closed tickets, and a feature
@@ -13,7 +13,9 @@
 # brackets.
 # --html also writes the same tickets as JSON into a self-contained page at
 # .scratch/.status/index.html (rewritten each run, ignored by git through its own
-# .gitignore) and prints its path last.
+# .gitignore), prints its path last and opens it with the platform's opener;
+# --no-open writes it without opening it, and does nothing without --html. The run
+# neither waits for the opener nor fails when it does, or when there is none.
 # Ticket rules (status, blockers, open, frontier) and the parsing of titles come
 # from lib/tickets.sh, which reads each ticket once. Process starts are slow on
 # Windows, so nothing here starts one (or a subshell) per feature or ticket.
@@ -23,12 +25,13 @@ here="${BASH_SOURCE[0]%/*}"; [ "$here" != "${BASH_SOURCE[0]}" ] || here=.
 . "$here/../../lib/tickets.sh" || exit 1
 export LC_ALL=C
 
-usage() { echo "Usage: board.sh [--all] [--html] [feature]" >&2; exit 2; }
-all=no; html=no; named=no; name=""
+usage() { echo "Usage: board.sh [--all] [--html] [--no-open] [feature]" >&2; exit 2; }
+all=no; html=no; opening=yes; named=no; name=""
 for arg in "$@"; do
   case "$arg" in
     --all) all=yes ;;
     --html) html=yes ;;
+    --no-open) opening=no ;;
     -*) usage ;;
     *) [ "$named" = no ] || usage; named=yes; name="${arg%/}" ;;
   esac
@@ -182,5 +185,17 @@ while IFS= read -r line || [ -n "$line" ]; do
   line="${line%$'\r'}"
   if [ "$line" = "@@DATA@@" ]; then printf '%s\n' "$data"; else printf '%s\n' "${line//@@GENERATED@@/$generated}"; fi
 done < "$here/page.html" > "$page" || exit 1
+abs="$(cd .scratch/.status && { pwd -W 2>/dev/null || pwd; })/index.html"
 echo
-echo "Page: $(cd .scratch/.status && { pwd -W 2>/dev/null || pwd; })/index.html"
+echo "Page: $abs"
+[ "$opening" = yes ] || exit 0
+# Git for Windows' bash calls itself msys or cygwin, by version; explorer.exe there
+# needs backslashes, and exits 1 even when it opens the file.
+case "$OSTYPE" in
+  msys*|cygwin*) opener=explorer.exe; abs="${abs//\//\\}" ;;
+  darwin*) opener=open ;;
+  *) opener=xdg-open ;;
+esac
+# In the background with nothing attached, so the run neither waits for the browser
+# nor passes on what the opener prints or returns.
+"$opener" "$abs" </dev/null >/dev/null 2>&1 &

@@ -222,7 +222,7 @@ login-hardening
 
 - By default only open tickets are shown: anything not `resolved` or `wontfix`.
 - `--all` adds the resolved and wontfix tickets.
-- `--html` also writes the board as a self-contained HTML page at `.scratch/.status/index.html` (gitignored) and prints its path. On the page you can filter by feature, status, type and blocked or free, search titles, and see a chart of statuses per feature. The page is a snapshot, not a live view: it shows when it was generated, and each run with `--html` rewrites it.
+- `--html` also writes the board as a self-contained HTML page at `.scratch/.status/index.html` (gitignored), prints its path and opens it in your browser; add `--no-open` to write it without opening it. On the page you can filter by feature, status, type and blocked or free, search titles, and see a chart of statuses per feature. The page is a snapshot, not a live view: it shows when it was generated, and each run with `--html` rewrites it.
 - A feature name, such as `/ticket-board ticket-board`, shows only that feature. An unknown name lists the features there are.
 
 ## Matt's other skills

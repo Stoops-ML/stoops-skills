@@ -11,7 +11,8 @@
 # exec'ing the real one. The count of logged starts must stay within the same
 # fixed bound at both sizes. Subshells don't show up here; check for them in review.
 # A command the scripts use that the shim lacks fails the run, which the
-# same-output check catches: add it to CMDS.
+# same-output check catches: add it to CMDS. The platform's opener (--html) is
+# shimmed apart: its shim logs and runs nothing, so no window opens.
 
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,7 +31,12 @@ for c in "${CMDS[@]}"; do
   real="$(type -P "$c")" || { echo "FAIL - setup: $c not found on PATH"; exit 1; }
   printf '#!%s\nprintf %%s\\\\n %q >> "$TICKET_PERF_LOG"\nexec %q "$@"\n' "$BASH_BIN" "$c" "$real" > "$shim/$c"
 done
-chmod +x "$shim"/* || exit 1
+openers="$tmp/openers"; mkdir "$openers"
+for c in explorer.exe open xdg-open; do
+  printf '#!%s\nprintf %%s\\\\n %q >> "${TICKET_PERF_LOG:-/dev/null}"\n' "$BASH_BIN" "$c" > "$shim/$c"
+  cp "$shim/$c" "$openers/$c"
+done
+chmod +x "$shim"/* "$openers"/* || exit 1
 
 build() {   # build <n>: a repo in $tmp/repo-<n> with n tickets, half under a spec and half under a map
   r="$tmp/repo-$1"; mkdir -p "$r" && cd "$r" || exit 1
@@ -57,9 +63,11 @@ build() {   # build <n>: a repo in $tmp/repo-<n> with n tickets, half under a sp
 starts() {
   local name="$1" bound="$2" want got n log="$tmp/log"; shift 2
   ran=$((ran + 1))
-  want="$("$BASH_BIN" "$@" 2>&1)"
+  want="$(PATH="$openers:$PATH" "$BASH_BIN" "$@" 2>&1)"
   : > "$log"
-  got="$(PATH="$shim" TICKET_PERF_LOG="$log" "$BASH_BIN" "$@" 2>&1)"
+  # The opener is left in the background: it inherits fd 3, the captured pipe, so the
+  # substitution returns only once it has logged its start.
+  got="$(PATH="$shim" TICKET_PERF_LOG="$log" "$BASH_BIN" "$@" 3>&1 2>&1)"
   local -a lines=(); mapfile -t lines < "$log"; n="${#lines[@]}"
   if [ "$got" != "$want" ]; then
     echo "FAIL - $name: output under the shim differs (a command missing from CMDS?):"; printf '%s\n' "$got"; failed=1

@@ -105,7 +105,7 @@ def written_url(build, *args: str):
         # board.sh only needs the files; `git init` makes the scratch directory a repo of its own.
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         build(repo)
-        run = subprocess.run([BASH, BOARD.as_posix(), "--html", *args], cwd=repo, capture_output=True, text=True, encoding="utf-8")
+        run = subprocess.run([BASH, BOARD.as_posix(), "--html", "--no-open", *args], cwd=repo, capture_output=True, text=True, encoding="utf-8")
         page = repo / ".scratch/.status/index.html"
         if run.returncode != 0 or not page.is_file():
             raise RuntimeError(f"board.sh wrote no page (exit {run.returncode}):\n{run.stderr}")
