@@ -81,5 +81,9 @@ A ticket whose status is neither resolved nor wontfix.
 _Avoid_: unresolved ticket, active ticket
 
 **Ticket board**:
-The view of every feature's tickets and their statuses, showing open tickets unless asked for all.
+The view of every feature's tickets and their statuses, with closed tickets hidden until asked for.
 _Avoid_: dashboard, backlog
+
+**Feature**:
+One effort whose tickets, Spec and map are kept together, and which the Ticket board groups by.
+_Avoid_: epic, project, effort
