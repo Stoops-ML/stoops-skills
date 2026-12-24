@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 07
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] On the 500-ticket repo, the board loads within 300 ms, and applying a filter, searching and opening a ticket each take under 50 ms, counting the first search, which parses the texts (the browser check, which fails over a limit; the notes give the median of at least five runs)
@@ -29,3 +29,5 @@
 - **Time to write the page** (manual). Nine runs each, alternating, in this repo (71 tickets): median **1.96 s** with `--no-open`, against **2.16 s** for the pre-Spec script (`4c2daf4`) on the same machine and ticket 01's baseline of **2.0 s**. Before the fix it was 2.48 s. The cost was bash copying `page.html` line by line (about 300 ms); the `perl` process that encodes the data now writes the page and formats its time, so `--html` starts one process fewer. The page is the same byte for byte apart from its times.
 - **Suites.** `bash tests/all.sh`: all 10 passed in 372 s, over the 300 s budget; `drift-check.test.sh` 198 passed. `ticket-perf.test.sh` passed with `HTML_BOUND` still 5, its value before this Spec. `ticket-board.test.sh`, `readme` section included, passed (100 cases).
 - **README** prose checked by Claude against the page's source and the browser check's cases (manual).
+- **After review.** The check now also times a first ticket opened before any search, the one that parses the texts: median 26 ms over five runs (ticket opened again: 11 ms). `bash tests/page-check.sh` then passed whole (loaded in 277 ms, slowest 284 ms; filter 25 ms; first search 30 ms), and `bash tests/all.sh --since 68c34c2` passed. The README now says a missing status isn't flagged in a Feature with a map.
+- **A flaky case.** One whole run failed "feature: with neither a Spec nor a map the page shows what there is"; it passed in four runs of its group and in the next whole run. It reads the page straight after changing the address, which is the likely cause (not confirmed). The case predates this ticket.

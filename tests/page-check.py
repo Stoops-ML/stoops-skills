@@ -14,6 +14,7 @@ Overrides, for trying the check itself:
   PAGE_CHECK_CHROME  the Chrome executable to drive (a missing one)
 """
 
+import operator
 import os
 import shutil
 import statistics
@@ -739,7 +740,7 @@ OPEN_TICKET = """() => new Promise(done => {
 
 def group_speed(browser) -> None:
     with written_url(big_repo) as url:
-        loads, filters, searches, opens, listed, narrowed, matched = [], [], [], [], 0, 0, 0
+        loads, filters, searches, first_opens, opens, listed, narrowed, matched = [], [], [], [], [], 0, 0, 0
         for _ in range(5):
             context = browser.new_context(viewport={"width": 1280, "height": 800})
             context.add_init_script(SHOWN)
@@ -747,6 +748,11 @@ def group_speed(browser) -> None:
             page.goto(url, wait_until="load")
             page.wait_for_function("window.shownAt !== undefined")
             loads.append(page.evaluate("window.shownAt"))
+            # Before any search or ticket, so this open is the one that parses the texts.
+            first_opens.append(page.evaluate(OPEN_TICKET))
+            page.goto(url, wait_until="load")
+            page.reload(wait_until="load")  # the texts are unparsed again
+            page.wait_for_function("window.shownAt !== undefined")
             tick(page, "status", "resolved", "wontfix")
             listed = len(rows(page))
             filters.append(page.evaluate(APPLY, "claimed"))
@@ -759,16 +765,16 @@ def group_speed(browser) -> None:
         check("speed: the filter narrows them", 0 < narrowed < 500, narrowed)
         check("speed: a search every text matches keeps them all", matched == narrowed, (matched, narrowed))
         # The Spec's limits, held to the median of the five runs.
-        for what, times, limit in (
-            ("the board loads within 300 ms", loads, 300),
-            ("a filter applies in under 50 ms", filters, 50),
-            ("the first search, which parses the texts, takes under 50 ms", searches, 50),
-            ("a ticket opens in under 50 ms", opens, 50),
+        for what, times, limit, holds in (
+            ("the board loads within 300 ms", loads, 300, operator.le),
+            ("a filter applies in under 50 ms", filters, 50, operator.lt),
+            ("the first search, which parses the texts, takes under 50 ms", searches, 50, operator.lt),
+            ("the first ticket opened, which parses the texts, takes under 50 ms", first_opens, 50, operator.lt),
+            ("a ticket opens in under 50 ms", opens, 50, operator.lt),
         ):
             took = f"median {statistics.median(times):.0f} ms, slowest {max(times):.0f} ms"
             print(f"       500 tickets: {what}: {took}")
-            within = statistics.median(times) <= limit if limit == 300 else statistics.median(times) < limit
-            check(f"speed: {what}", within, took)
+            check(f"speed: {what}", holds(statistics.median(times), limit), took)
 
 
 # Ticket pages
