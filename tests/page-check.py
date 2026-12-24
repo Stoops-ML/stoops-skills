@@ -747,7 +747,7 @@ OPEN_TICKET = """() => new Promise(done => {
 
 def group_speed(browser) -> None:
     with written_url(big_repo) as url:
-        loads, filters, searches, first_opens, opens, listed, narrowed, matched = [], [], [], [], [], 0, 0, 0
+        loads, reload_times, filters, searches, first_opens, opens, listed, narrowed, matched = [], [], [], [], [], [], 0, 0, 0
         for _ in range(5):
             context = browser.new_context(viewport={"width": 1280, "height": 800})
             context.add_init_script(SHOWN)
@@ -758,8 +758,11 @@ def group_speed(browser) -> None:
             # Before any search or ticket, so this open is the one that parses the texts.
             first_opens.append(page.evaluate(OPEN_TICKET))
             page.goto(url, wait_until="load")
+            page.evaluate("scrollTo(0, document.body.scrollHeight / 2)")
             page.reload(wait_until="load")  # the texts are unparsed again
             page.wait_for_function("window.shownAt !== undefined")
+            reload_times.append(page.evaluate("window.shownAt"))
+            page.evaluate("scrollTo(0, 0)")
             tick(page, "status", "resolved", "wontfix")
             listed = len(rows(page))
             filters.append(page.evaluate(APPLY, "claimed"))
@@ -774,6 +777,7 @@ def group_speed(browser) -> None:
         # The Spec's limits, held to the median of the five runs.
         for what, times, limit, holds in (
             ("the board loads within 300 ms", loads, 300, operator.le),
+            ("the board reloads halfway down within 300 ms", reload_times, 300, operator.le),
             ("a filter applies in under 50 ms", filters, 50, operator.lt),
             ("the first search, which parses the texts, takes under 50 ms", searches, 50, operator.lt),
             ("the first ticket opened, which parses the texts, takes under 50 ms", first_opens, 50, operator.lt),
@@ -1505,7 +1509,7 @@ def group_live(browser) -> None:
         version_file = repo / ".scratch/.status/version.js"
         counts = []
         for version in ("one", "two", "one"):
-            write(version_file, 'window.boardLatest = {"version":"%s"};\n' % version)
+            announce(repo, version)
             page.wait_for_timeout(NOTICE_TIMEOUT)
             counts.append(len(loads))
         check("live: a version the page doesn't have reloads it once, and never again", counts == [1, 2, 2], counts)
@@ -1560,13 +1564,22 @@ def settled(page) -> None:
     page.wait_for_timeout(200)
 
 
+def mark(page) -> None:
+    """Mark the page as loaded now, for `reloaded` to miss the mark after a reload."""
+    page.evaluate("window.before = true")
+
+
+def reloaded(page, timeout: int = NOTICE_TIMEOUT) -> None:
+    page.wait_for_function("!window.before && document.readyState === 'complete'", timeout=timeout)
+    settled(page)
+
+
 def reloads(page, act, timeout: int = NOTICE_TIMEOUT) -> bool:
     """Whether the tab reloads itself after `act`, with nobody touching it."""
-    page.evaluate("window.before = true")
+    mark(page)
     act()
     try:
-        page.wait_for_function("!window.before && document.readyState === 'complete'", timeout=timeout)
-        settled(page)
+        reloaded(page, timeout)
         return True
     except PlaywrightError:
         return False
@@ -1607,12 +1620,11 @@ def live_place(browser) -> None:
         state = lambda: (page.url, summaries(page), page.input_value("#q"), page.get_attribute("button[data-sort=title]", "aria-pressed"))
         want, row, feature_row = state(), focused(page), focused(feature)
         for tab in (page, one, feature):
-            tab.evaluate("window.before = true")
+            mark(tab)
         ticket(repo, "new", 1, "In a Feature that wasn't there", "claimed")
         write_page(repo)
         for tab in (page, one, feature):
-            tab.wait_for_function("!window.before && document.readyState === 'complete'", timeout=NOTICE_TIMEOUT)
-            settled(tab)
+            reloaded(tab)
         got = [scrolled(tab) for tab in (page, one, feature)]
         check("live: a reload keeps the scroll position on the board, a ticket page and a Feature page", got == [300, 900, 2500], got)
         got = one.url, title(one) != "", feature.url, feature_title(feature)
@@ -1629,13 +1641,18 @@ def live_place(browser) -> None:
         follow(one, one.locator("#ticket .crumb a").first)
         got = one.url
         check("live: a ticket page's link to the board still has the filters and sort", got == url + "#/?status=claimed&sort=title", got)
-        follow(one, one.locator("#results .row").nth(5))
+        one.evaluate("scrollTo(0, 500)")
+        settled(one)
         got = scrolled(one)
-        check("live: after a reload a link to a ticket starts at the top", got == 0, got)
+        follow(one, one.locator("#results .row").nth(25))
+        got = got, scrolled(one)
+        check("live: after a reload a link to a ticket starts at the top", got == (500, 0), got)
         one.evaluate("scrollTo(0, 700)")
-        follow(one, one.locator("#features a", has_text="long"))
+        settled(one)
         got = scrolled(one)
-        check("live: and so does a link to a Feature", got == 0, got)
+        follow(one, one.locator("#features a", has_text="long"))
+        got = got, scrolled(one)
+        check("live: and so does a link to a Feature", got == (700, 0), got)
 
         page.evaluate("scrollTo(0, 350)")
         settled(page)
@@ -1677,6 +1694,20 @@ def live_gone(browser) -> None:
 
         got = reloads(page, bring_back, 15000), collapsed(page)
         check("live: a Feature that comes back shows expanded", got == (True, []), got)
+
+        # The only claimed ticket, open from a board that shows nothing else.
+        filtered = url + "#/?status=claimed&sort=title"
+        page.goto(filtered)
+        follow(page, page.locator("#results .row").first)
+        ticket(repo, "export", 1, "Export the audit log as CSV", "resolved")
+        got = [reloads(page, lambda: write_page(repo), 15000)]
+        ticket(repo, "export", 1, "Export the audit log as CSV", "claimed")
+        got += [reloads(page, lambda: write_page(repo), 15000), page.evaluate("document.querySelector('#ticket .crumb a').href")]
+        check("live: a filter whose status no ticket had for a while is still there on a ticket page", got == [True, True, filtered], got)
+        ticket(repo, "login", 3, "Unlock by email", "claimed")
+        (repo / ".scratch/export/issues/01-t.md").unlink()
+        got = reloads(page, lambda: write_page(repo), 15000), page.url, rows(page)
+        check("live: a tab whose ticket has gone shows the board with its filters and sort", got == (True, filtered, ["login/03"]), got)
         check("live: no script errors when they have gone", not errors, errors)
 
 
@@ -1721,9 +1752,14 @@ def live_waiting(browser) -> None:
         page.click("#reset")
 
         open_dropdown(page, "status")
-        held = reloads(page, lambda: announce(repo, "dropdown"))
-        got = held, is_open(page, "status"), reloads(page, lambda: page.keyboard.press("Escape"), 1000)
-        check("live: none while a dropdown is open, and one as soon as it is closed", got == (False, True, True), got)
+        held = [reloads(page, lambda: announce(repo, version)) for version in ("dropdown", "a newer one meanwhile")]
+        # With the file gone the 2-second look finds nothing, so only the closing can bring the reload.
+        (repo / ".scratch/.status/version.js").unlink()
+        got = held, is_open(page, "status"), reloads(page, lambda: page.keyboard.press("Escape"))
+        check("live: none while a dropdown is open, and one as soon as it is closed", got == ([False, False], True, True), got)
+        got = reloads(page, lambda: announce(repo, "a newer one meanwhile"))
+        check("live: and only one, for the newest version", not got, got)
+        errors[:] = [e for e in errors if "ERR_FILE_NOT_FOUND" not in e]  # Chrome's own, as above
 
         page.click("#results .row")
         page.go_back()

@@ -331,6 +331,9 @@
   // What is ticked, searched and sorted by. It lives in the address after `#/?`: a filter
   // appears there when it differs from its start, once per ticked value, or once empty.
   var ticked = {}, query = "", sort = "n";
+  // The board's address as it was given or last changed. Unlike address(), it still has a value
+  // that no ticket has at the moment.
+  var boardAt = "";
   var collapsed = new Set();
 
   function isDefault(k, values) {
@@ -340,6 +343,7 @@
   // Whether the search or a filter other than Feature is off its start.
   function narrowed() { return query !== "" || KEYS.some(function (k) { return k !== "feature" && !isDefault(k); }); }
   function load(hash) {
+    boardAt = hash;
     var at = hash.indexOf("?");
     var params = new URLSearchParams(at < 0 ? "" : hash.slice(at + 1));
     KEYS.forEach(function (k) {
@@ -589,7 +593,8 @@
 
   function render() { syncControls(); renderResults(); }
   function changed() {
-    history.replaceState(null, "", address());
+    boardAt = shownAt = address();
+    history.replaceState(null, "", boardAt);
     render();
     remember();
   }
@@ -970,15 +975,23 @@
     page.appendChild(doc);
   }
 
+  // What this tab keeps between loads of the page. Storing says whether it worked.
+  function stored(name) {
+    try { return JSON.parse(sessionStorage.getItem(name + ":" + location.pathname)); } catch (e) { return null; }
+  }
+  function store(name, value) {
+    try { sessionStorage.setItem(name + ":" + location.pathname, JSON.stringify(value)); return true; } catch (e) { return false; }
+  }
+
   // Where each board address was scrolled to, so that coming back to it goes there again. It
   // is kept for the tab too, for a reload on the way.
-  var scrolls = {}, view = null, shownFeature = null;   // the kind of page showing, and the name of its feature
-  try { scrolls = JSON.parse(sessionStorage.getItem("tb-scroll:" + location.pathname)) || {}; } catch (e) {}
+  var scrolls = stored("tb-scroll") || {};
+  var view = null, shownFeature = null, shownAt = null;   // the kind of page showing, the name of its feature, and its address
   history.scrollRestoration = "manual";
   function remember() {
     if (view !== "board" || ticketAt(location.hash) || featureAt(location.hash)) return;
     scrolls[address()] = window.scrollY;
-    try { sessionStorage.setItem("tb-scroll:" + location.pathname, JSON.stringify(scrolls)); } catch (e) {}
+    store("tb-scroll", scrolls);
   }
   window.addEventListener("scroll", remember, { passive: true });
 
@@ -987,6 +1000,7 @@
     var t = ticketAt(location.hash), at = t ? null : featureAt(location.hash), from = view, was = shownFeature;
     view = t ? "ticket" : at ? "feature" : "board";
     shownFeature = t ? t.feature : at ? at.feature.name : null;
+    shownAt = location.hash;
     $("board").hidden = view !== "board";
     $("ticket").hidden = view !== "ticket";
     $("feature").hidden = view !== "feature";
@@ -1161,21 +1175,20 @@
 
   // The reader's place, kept for this tab as the page goes away and taken up again when that
   // was a reload: what the address doesn't hold.
-  function keepPlace() {
-    var on = document.activeElement, q = $("q");
-    var place = { view: view, y: window.scrollY, board: address(), collapsed: Array.from(collapsed) };
-    if (on === q) place.cursor = [q.selectionStart, q.selectionEnd, q.selectionDirection];
-    else if (on && on.matches(".row")) place.row = on.getAttribute("href");
-    try { sessionStorage.setItem("tb-place:" + location.pathname, JSON.stringify(place)); } catch (e) {}
+  function savePlace() {
+    var focused = document.activeElement, q = $("q");
+    var place = { view: view, at: shownAt, y: window.scrollY, board: boardAt, collapsed: Array.from(collapsed) };
+    if (focused === q) place.cursor = [q.selectionStart, q.selectionEnd, q.selectionDirection];
+    else if (focused && focused.matches(".row")) place.row = focused.getAttribute("href");
+    store("tb-place", place);
   }
-  function keptPlace() {
-    var how = performance.getEntriesByType("navigation")[0];
-    if (!how || how.type !== "reload") return null;
-    try { return JSON.parse(sessionStorage.getItem("tb-place:" + location.pathname)); } catch (e) { return null; }
+  function savedPlace() {
+    var navigation = performance.getEntriesByType("navigation")[0];
+    return navigation && navigation.type === "reload" ? stored("tb-place") : null;
   }
-  // Puts the reader back, unless what they were on has gone and another kind of page shows.
+  // Puts the reader back, unless the page showing isn't the one they were on.
   function restore(place) {
-    if (place.view !== view) return;
+    if (place.at !== shownAt || place.view !== view) return;
     var t = place.row && ticketAt(place.row);
     if (place.cursor) {
       $("q").focus({ preventScroll: true });
@@ -1184,20 +1197,20 @@
       var row = Array.from($(view).querySelectorAll(".row")).find(function (r) { return r.getAttribute("href") === ticketHref(t); });
       if (row) row.focus({ preventScroll: true });
     }
+    if (!place.y) return;
     var root = document.documentElement;
     root.classList.add("placing");
     window.scrollTo(0, place.y);
     // By the second frame the browser has noted the rows' heights, and keeps to them.
     requestAnimationFrame(function () { requestAnimationFrame(function () { root.classList.remove("placing"); }); });
   }
-  window.addEventListener("pagehide", keepPlace);
+  window.addEventListener("pagehide", savePlace);
 
   // Follows the page as it is rewritten. The version file beside it sets `boardLatest` to the
   // version last written; a page opened from disk can read no other file, and that one only as a
   // script. The tab remembers the versions it has reloaded for, so that a page and a version file
   // that disagree can't make it loop.
-  var reloadedFor = [];
-  try { reloadedFor = JSON.parse(sessionStorage.getItem("tb-reloaded:" + location.pathname)) || []; } catch (e) {}
+  var reloadedFor = stored("tb-reloaded") || [];
   function lookForNewer() {
     var file = el("script");
     file.onload = function () {
@@ -1226,8 +1239,7 @@
     if (left > 0) { waiting = setTimeout(reloadWhenFree, left); return; }
     reloadedFor.push(newer);
     // A tab that can't remember it doesn't reload.
-    try { sessionStorage.setItem("tb-reloaded:" + location.pathname, JSON.stringify(reloadedFor.slice(-50))); } catch (e) { return; }
-    location.reload();
+    if (store("tb-reloaded", reloadedFor.slice(-50))) location.reload();
   }
   // A version file that isn't a script is as good as none. It is the only script the page loads
   // from another file, and from disk the browser gives an error in one no file name.
@@ -1238,10 +1250,13 @@
   // The named feature's page, when the address names nothing. A tab that has reloaded itself
   // was on the board, and stays there.
   if (!location.hash && data.start && !reloadedFor.length) history.replaceState(null, "", featureHref(data.start));
-  var place = keptPlace();
+  var place = savedPlace();
   if (place) collapsed = new Set(place.collapsed.filter(function (name) { return features.some(function (f) { return f.name === name; }); }));
   // A ticket's or a Feature's address doesn't hold the board's filters, search and sort.
-  load(place && (ticketAt(location.hash) || featureAt(location.hash)) ? place.board : location.hash);
+  // When what it named has gone, the board shows as the reader had it.
+  var offBoard = ticketAt(location.hash) || featureAt(location.hash);
+  if (place && place.view !== "board" && !offBoard) history.replaceState(null, "", place.board || address());
+  load(place && offBoard ? place.board : location.hash);
   syncControls();
   route();
   if (place) restore(place);

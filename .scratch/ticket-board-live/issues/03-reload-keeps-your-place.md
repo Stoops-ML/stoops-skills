@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (an open tab reloads itself)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] After a rewrite, the scroll position is the same on the board, a long ticket page and a long Feature page (`tests/page-check.sh`, in the group ticket 02 added)
@@ -27,5 +27,6 @@
 - **A collapsed Feature that goes and comes back** shows expanded.
 - **Waiting.** A held reload runs when the dropdown closes, or 2 seconds after the last key. A dropdown left open on the board doesn't hold back a ticket page.
 - **Not kept,** since the spec doesn't list them: focus on anything else (a button, a sidebar link), and the scroll position of the sidebar and of a Feature's outline.
-- **Browser check.** The new cases failed on the old page first. `bash tests/page-check.sh` passed whole, in 2 min 44 s. `speed` medians: loaded in 289 ms (slowest 306, limit 300), filter 28 ms, first search 47 ms, first ticket opened 29 ms, a later one 13 ms.
-- **Suites.** `bash tests/all.sh --since 771467e` selected every suite because of a stray untracked file, since removed, so it was a full run: all 10 passed, `drift-check.test.sh` 198 passed, in 420 s (budget 300 s).
+- **Browser check.** Most of the new cases failed on the old page first; the rest guard what already worked. On the final code `bash tests/page-check.sh` passed whole, in 2 min 58 s. `speed` medians: loaded in 291 ms (slowest 313, limit 300), reloaded halfway down in 189 ms, filter 31 ms, first search 44 ms, first ticket opened 30 ms, a later one 9 ms.
+- **Suites.** `bash tests/all.sh --since 771467e` selected every suite because of a stray untracked file, since removed, so it was a full run: all 10 passed, `drift-check.test.sh` 198 passed, in 420 s (budget 300 s). After the review fixes the same command selected 3 suites, and all passed.
+- **After review.** A tab whose ticket has gone now shows the board with the filters, search and sort it had, and its address changes to the board's. A filter whose status no ticket has for a while is no longer lost by a reload on a ticket page. The saved place names its address, so it can't be applied to another page. `speed` now times a reload too. The test that a dropdown holds a reload back now proves that closing it brings the reload, not the 2-second look.
