@@ -347,6 +347,13 @@ c_html_path() {
     && [ "$(printf '%s\n' "$out" | head -1)" = "Tickets: 3 open, 2 closed" ]; then
     pass "$1"; else fail "$1" "got:"$'\n'"$out"; fi
 }
+c_html_terminal() {   # c_html_terminal <name> [board-args...]: --html only adds the page's path
+  local name="$1" plain got; shift
+  plain="$(bash "$BOARD" "$@" | tr -d '\r')"
+  got="$(bash "$BOARD" --html --no-open "$@" | tr -d '\r')"
+  if [ -n "$plain" ] && [[ "$got" == "$plain"$'\n\n'"Page: "* ]]; then pass "$name"
+  else fail "$name" "without --html:"$'\n'"$plain"$'\n'"with it:"$'\n'"$got"; fi
+}
 c_html_rewritten() {
   echo stale > "$PAGE"; bash "$BOARD" --html >/dev/null
   if [ "$(page_data)" != none ] && ! grep -q '^stale$' "$PAGE"; then pass "$1"; else fail "$1" "page still stale"; fi
@@ -406,12 +413,16 @@ t_html() {   # --html writes the data page
   local b1='{"feature":"b","number":"01","title":"Dropped","status":"wontfix","type":null,"open":false,"blockedBy":[],"frontier":false}'
   local abc='[{"name":"a","note":null},{"name":"b","note":null},{"name":"c","note":"spec, no tickets yet"}]'
   queue c_html_path "html: prints the page's path, and the page is there"
-  data "html: the data holds the open tickets" \
-    "{\"all\":false,\"features\":$abc,\"counts\":{\"open\":3,\"closed\":2},\"tickets\":[$a2,$a3,$b2]}" --html
-  data "html: --all adds the closed tickets" \
-    "{\"all\":true,\"features\":$abc,\"counts\":{\"open\":3,\"closed\":2},\"tickets\":[$a1,$a2,$a3,$b1,$b2]}" --html --all
-  data "html: a feature argument limits the data" \
-    "{\"all\":false,\"features\":[{\"name\":\"b\",\"note\":null}],\"counts\":{\"open\":1,\"closed\":1},\"tickets\":[$b2]}" --html b
+  local every="{\"features\":$abc,\"counts\":{\"open\":3,\"closed\":2},\"tickets\":[$a1,$a2,$a3,$b1,$b2]}"
+  data "html: the data holds every ticket, closed ones too" "$every" --html
+  data "html: --all leaves the data the same" "$every" --html --all
+  data "html: a feature argument leaves the data whole" "$every" --html b
+  data "html: --all and a feature argument leave the data whole" "$every" --html --all c
+  queue c_html_terminal "html: the terminal board is the same as without --html"
+  queue c_html_terminal "html: with --all too" --all
+  queue c_html_terminal "html: with a feature too" b
+  queue c_html_terminal "html: with --all and a feature too" --all b
+  queue c_html_terminal "html: with a feature that has no tickets too" c
   bash "$BOARD" --html >/dev/null   # the page the next cases read
   queue c_html_rewritten "html: the page is rewritten on every run"
   queue c_html_generated "html: the page shows when it was generated"
@@ -429,7 +440,7 @@ t_html() {   # --html writes the data page
   local c1='{"feature":"a","number":"01","title":"Back\\slash\ttab café — dash","status":"claimed","type":null,"open":true,"blockedBy":[],"frontier":false}'
   local c2='{"feature":"a","number":"02","title":"Ends </script> <b> & more","status":"claimed","type":null,"open":true,"blockedBy":[],"frontier":false}'
   data "html: a backslash, a tab and non-ASCII round-trip" \
-    "{\"all\":false,\"features\":[{\"name\":\"a\",\"note\":null}],\"counts\":{\"open\":2,\"closed\":0},\"tickets\":[$c1,$c2]}" --html
+    "{\"features\":[{\"name\":\"a\",\"note\":null}],\"counts\":{\"open\":2,\"closed\":0},\"tickets\":[$c1,$c2]}" --html
   bash "$BOARD" --html >/dev/null   # the page the next case reads
   queue c_html_escaped "html: the data holds no raw <, > or &"
 }

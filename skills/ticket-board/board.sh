@@ -11,7 +11,8 @@
 # the number, the title, then the ticket status, the type (when the ticket has
 # one), blocked or free (open tickets only), and the frontier marker, each in
 # brackets.
-# --html also writes the same tickets as JSON into a self-contained page at
+# --html also writes every feature and ticket, open and closed, whatever --all and
+# the feature name say, as JSON into a self-contained page at
 # .scratch/.status/index.html (rewritten each run, ignored by git through its own
 # .gitignore), prints its path last and opens it with the platform's opener;
 # --no-open writes it without opening it, and does nothing without --html. The run
@@ -45,10 +46,10 @@ done
 # here, so a field can't shift the ones after it).
 records=""
 record() { local r; printf -v r '%s\n' "${@//$'\n'/}"; records+="$r"; }
-encode_page() {   # encode_page <all> <open> <closed>, reading $records on stdin
+encode_page() {   # encode_page <open> <closed>, reading $records on stdin
   perl -MJSON::PP -e '
     binmode STDIN; binmode STDOUT;
-    my ($all, $open, $closed) = @ARGV;
+    my ($open, $closed) = @ARGV;
     my $js = JSON::PP->new->allow_nonref;
     sub field { my $v = <STDIN>; defined $v or die "board.sh: truncated page data\n"; chomp $v; $v }
     sub json_or_null {
@@ -69,7 +70,7 @@ encode_page() {   # encode_page <all> <open> <closed>, reading $records on stdin
         push @tickets, "{\"feature\":$feature,\"number\":$number,\"title\":$title,\"status\":$status,\"type\":$type,\"open\":$open_t,\"blockedBy\":[$blocked],\"frontier\":$frontier}";
       } else { die "board.sh: bad page data record \"$kind\"\n" }
     }
-    print "{\"all\":$all,\"features\":[", join(",", @features), "],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[", join(",", @tickets), "]}";
+    print "{\"features\":[", join(",", @features), "],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[", join(",", @tickets), "]}";
   ' "$@"
 }
 # A feature directory's tickets in number order, ties in glob order (bytewise, under
@@ -98,31 +99,36 @@ for feature in .scratch/*/; do
     features+=("$feature"); feature_tickets+=("$tickets")
   fi
 done
+# The index of the named feature, the one the terminal board is limited to.
+found=""
 if [ "$named" = yes ]; then
-  found=""
   for i in "${!features[@]}"; do [ "${features[$i]}" = ".scratch/$name" ] && found="$i"; done
   if [ -z "$found" ]; then
     list=""; for feature in "${features[@]+"${features[@]}"}"; do list="$list${list:+, }${feature##*/}"; done
     echo "No feature named '$name' under .scratch/. Known features: ${list:-none}." >&2
     exit 1
   fi
-  features=("${features[$found]}"); feature_tickets=("${feature_tickets[$found]}")
 fi
 
-open=0; closed=0
-for tickets in "${feature_tickets[@]+"${feature_tickets[@]}"}"; do
+# The terminal board counts the features it lists; the page counts them all.
+open=0; closed=0; page_open=0; page_closed=0
+for i in "${!features[@]}"; do
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    if ticket_is_open "$f"; then open=$((open + 1)); else closed=$((closed + 1)); fi
-  done <<< "$tickets"
+    if ticket_is_open "$f"; then o=1; c=0; else o=0; c=1; fi
+    page_open=$((page_open + o)); page_closed=$((page_closed + c))
+    if [ -z "$found" ] || [ "$i" = "$found" ]; then open=$((open + o)); closed=$((closed + c)); fi
+  done <<< "${feature_tickets[$i]}"
 done
 if [ "$((open + closed))" != 0 ]; then echo "Tickets: $open open, $closed closed"
 else echo "No tickets under .scratch/${name:+$name/}."; fi
 
 for i in "${!features[@]}"; do
   feature="${features[$i]}"; fname="${feature##*/}"
-  echo
-  echo "$fname"
+  # A feature the terminal board leaves out is still in the page.
+  listed=yes; [ -z "$found" ] || [ "$i" = "$found" ] || listed=no
+  [ "$listed" = yes ] || [ "$html" = yes ] || continue
+  if [ "$listed" = yes ]; then echo; echo "$fname"; fi
   note=""
   if [ -z "${feature_tickets[$i]}" ]; then
     if [ -f "$feature/spec.md" ]; then
@@ -130,7 +136,7 @@ for i in "${!features[@]}"; do
       if ticket_is_open "$feature/spec.md"; then note="spec, no tickets yet"
       else note="spec ${TK_STATUS[$feature/spec.md]}, no tickets"; fi
     else note="map, no tickets yet"; fi
-    echo "  ($note)"
+    [ "$listed" = no ] || echo "  ($note)"
   fi
   [ "$html" = yes ] && record F "$fname" "$note"
   [ -n "$note" ] && continue
@@ -147,7 +153,7 @@ for i in "${!features[@]}"; do
       done
       if [ -n "$blockers" ]; then marker="[blocked by $blockers]"; else marker="[free]"; fi
     else
-      [ "$all" = yes ] || continue
+      [ "$all" = yes ] || [ "$html" = yes ] || continue
       open_json=false
       marker=""
     fi
@@ -158,13 +164,16 @@ for i in "${!features[@]}"; do
     [ -n "$marker" ] && attr="$attr $marker"
     if [ "$f" = "$frontier" ]; then frontier_json=true; attr="$attr [frontier]"; else frontier_json=false; fi
     title="${TK_TITLE[$f]}"; num="${TK_NUM[$f]}"
+    [ "$html" = yes ] && record T "$fname" "$num" "$title" "$status" "$type" "$open_json" "$frontier_json" "$blocked_raw"
+    [ "$listed" = yes ] || continue
+    [ "$open_json" = true ] || [ "$all" = yes ] || continue
     # The title's length in characters: its bytes less the UTF-8 continuation bytes
     # (0x80-0xBF), the same under any locale (here LC_ALL=C, where ${#...} counts bytes).
     stripped="${title//[$'\x80'-$'\xbf']/}"; len="${#stripped}"
     [ "$len" -gt "$width" ] && width="$len"
     nums+=("$num"); titles+=("$title"); lens+=("$len"); attrs+=("$attr")
-    [ "$html" = yes ] && record T "$fname" "$num" "$title" "$status" "$type" "$open_json" "$frontier_json" "$blocked_raw"
   done <<< "${feature_tickets[$i]}"
+  [ "$listed" = yes ] || continue
   [ "${#nums[@]}" = 0 ] && echo "  (no open tickets)"
   for j in "${!nums[@]}"; do
     # Padded to the width in characters by hand: printf's %-*s pads by bytes.
@@ -179,8 +188,7 @@ page=.scratch/.status/index.html
 mkdir -p .scratch/.status || exit 1
 printf '*\n' > .scratch/.status/.gitignore || exit 1
 generated="$(date -u '+%Y-%m-%d %H:%M UTC')"
-if [ "$all" = yes ]; then all_json=true; else all_json=false; fi
-data="$(printf '%s' "$records" | encode_page "$all_json" "$open" "$closed")" || exit 1
+data="$(printf '%s' "$records" | encode_page "$page_open" "$page_closed")" || exit 1
 while IFS= read -r line || [ -n "$line" ]; do
   line="${line%$'\r'}"
   if [ "$line" = "@@DATA@@" ]; then printf '%s\n' "$data"; else printf '%s\n' "${line//@@GENERATED@@/$generated}"; fi
