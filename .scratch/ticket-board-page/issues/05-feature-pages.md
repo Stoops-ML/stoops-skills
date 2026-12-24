@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] The page's data holds each Feature's path, its Spec and map text, and the start Feature when one was named (`tests/ticket-board.test.sh`)
@@ -16,7 +16,7 @@
 - [x] A named Feature starts on its page; going to the board from there and reloading stays on the board (same)
 - [x] In a document's text, a link to a ticket, Spec or map opens its page here, a link to another file in the repo opens in VS Code, a web link opens in a new tab, and a link that leaves the repo is shown as text (same)
 - [x] Every Feature in this repo opens without a script error (same, pointed at this repo)
-- [ ] The folder icon opens the folder in VS Code on Windows (manual)
+- [x] The folder icon opens the folder in VS Code on Windows (manual)
 - [x] `bash tests/all.sh --since <base>` passes
 
 ## Notes
@@ -38,3 +38,5 @@
 2. Press the `< >` icon beside the folder path (the first of the two) and allow the browser to open VS Code: VS Code should open that folder.
 
 If it does, tick the folder icon's box and set `Status: resolved`.
+
+**Checked by hand (2026-12-24).** The user reported that the folder icon opens the folder in VS Code.

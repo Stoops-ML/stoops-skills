@@ -4,7 +4,7 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] The page's data holds each ticket's path, all its blockers as written, and its text, plus the repo root (`tests/ticket-board.test.sh`)
@@ -20,7 +20,7 @@
 - [x] The markdown listed in the spec is formatted, with criteria as ticked and unticked boxes, and the header fields aren't repeated in the body (same)
 - [x] HTML, script, and `javascript:` links in a ticket are shown as text and never run (same)
 - [x] Every ticket in this repo opens without a script error (same, pointed at this repo)
-- [ ] Both icons work against a real ticket on Windows: the pasted path is right and VS Code opens the file (manual)
+- [x] Both icons work against a real ticket on Windows: the pasted path is right and VS Code opens the file (manual)
 - [x] `bash tests/all.sh --since <base>` passes
 
 ## Notes
@@ -39,3 +39,5 @@
 3. Press the `< >` icon and allow the browser to open VS Code: VS Code should open this file.
 
 If both work, tick the last-but-one box and set `Status: resolved`.
+
+**Checked by hand (2026-12-24).** The user reported that both icons work on a real ticket.

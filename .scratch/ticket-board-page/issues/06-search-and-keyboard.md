@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] A word found only in a ticket's body finds that ticket, whatever its case, and the other filters still apply (the browser check)
@@ -14,7 +14,7 @@
 - [x] Searching for characters that mean something in HTML or in a pattern (`<b>`, `.*`, `\`, `%`, `&`) finds them literally and breaks nothing, also after a reload (same)
 - [x] The texts aren't parsed until the first search or the first page opened (same)
 - [x] `/` focuses search; `j` and `k` move between visible tickets and stop at the ends; Enter opens the focused one; typing those letters in the search box only types them; shortcuts with Ctrl, Alt or the Windows key are left alone (same)
-- [ ] Every control can be reached with Tab and shows its focus (same for reach; how it looks is manual)
+- [x] Every control can be reached with Tab and shows its focus (same for reach; how it looks is manual)
 - [x] `bash tests/all.sh --since <base>` passes
 
 ## Notes
@@ -27,3 +27,5 @@
 - **After review.** In a repo with Specs or maps and no tickets, a search now lists the ones that match. After the fixes, `bash tests/page-check.sh` and `bash tests/all.sh --since a3ad72a` passed.
 - **Left to check by hand** (the open box; Tab's reach is checked by the browser check): run `/ticket-board --html`, then press Tab through the board, an open dropdown, a ticket's page and a Feature's page, in light and in dark, and see that each focused control shows a ring. Then tick the box and set `Status: resolved`.
 - Ticket 06 was taken off 08's `Blocked by:`: 08 needs only this ticket's code, which has landed.
+
+**Checked by hand (2026-12-24).** The user reported that every control shows its focus ring under Tab, light and dark.
