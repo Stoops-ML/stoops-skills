@@ -5,7 +5,8 @@
 # on Windows, so both read tickets with bash builtins (lib/tickets.sh) and start a
 # fixed number of processes however many tickets there are.
 #   bash tests/ticket-perf.test.sh
-# Builds a scratch repo of 25 and then 50 tickets across two features, each
+# Builds a scratch repo of 25 and then 50 tickets across two features, with a
+# further 5 and then 10 features that have only a Spec, each
 # ticket blocked by the next two so the frontier is the last ticket, and runs each
 # script with PATH set to a shim directory whose commands log their name before
 # exec'ing the real one. The count of logged starts must stay within the same
@@ -53,6 +54,10 @@ build() {   # build <n>: a repo in $tmp/repo-<n> with n tickets, half under a sp
       printf '# %02d: Ticket %d\n\n**Blocked by:** %s\n\n**Status:** %s\n\n**Type:** task\n' \
         "$i" "$i" "$blocked" "$status" > "$(printf '.scratch/%s/issues/%02d-t.md' "$feat" "$i")"
     done
+  done
+  # More features as n grows, so that a start per feature fails too.
+  for ((i = 1; i <= $1 / 5; i++)); do
+    mkdir -p ".scratch/planned-$i"; printf '# Spec\n' > ".scratch/planned-$i/spec.md"
   done
   git add -A; git -c user.name=t -c user.email=t@e commit -q -m init
 }

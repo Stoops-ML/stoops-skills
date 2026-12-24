@@ -14,8 +14,10 @@
 # --html also writes every feature and ticket, open and closed, whatever --all and
 # the feature name say, as JSON into a self-contained page at
 # .scratch/.status/index.html (rewritten each run, ignored by git through its own
-# .gitignore), with each ticket's path and text, prints its path last and opens it with the platform's opener;
-# --no-open writes it without opening it, and does nothing without --html. The run
+# .gitignore), with the path and text of each ticket, Spec and map, prints its path
+# last and opens it with the platform's opener. A feature name is also the feature
+# the page starts on. --no-open writes the page without opening it, and does
+# nothing without --html. The run
 # neither waits for the opener nor fails when it does, or when there is none.
 # Ticket rules (status, blockers, open, frontier) and the parsing of titles come
 # from lib/tickets.sh, which reads each ticket once. Process starts are slow on
@@ -42,17 +44,17 @@ done
 # (feature: F, name, note, whether its Spec closed it without tickets; ticket: T, feature,
 # path, number, title, status, type, open, frontier, open blockers, all blockers as written,
 # both space-separated; an empty field is null), and encode_page turns them all into the page's
-# two JSON elements in one perl process: the board's data, and each ticket's text by path,
-# which perl reads there too, so no process is started per file. Titles and other fields drop
+# two JSON elements in one perl process: the board's data, and the text of each ticket, Spec
+# and map by path, which perl finds and reads there too, so no process is started per file. Titles and other fields drop
 # control characters other than tab (newlines already here, so a field can't shift the ones
 # after it); a text keeps every byte. `<`, `>` and `&` are escaped so neither element can be
 # closed from inside.
 records=""
 record() { local r; printf -v r '%s\n' "${@//$'\n'/}"; records+="$r"; }
-encode_page() {   # encode_page <root> <open> <closed>, reading $records on stdin
+encode_page() {   # encode_page <root> <open> <closed> <start feature or empty>, reading $records on stdin
   perl -MJSON::PP -e '
     binmode STDIN; binmode STDOUT;
-    my ($root, $open, $closed) = @ARGV;
+    my ($root, $open, $closed, $start) = @ARGV;
     my $js = JSON::PP->new->allow_nonref;
     sub field { my $v = <STDIN>; defined $v or die "board.sh: truncated page data\n"; chomp $v; $v }
     sub json { my $e = $js->encode($_[0]); $e =~ s/</\\u003c/g; $e =~ s/>/\\u003e/g; $e =~ s/&/\\u0026/g; $e }
@@ -62,13 +64,27 @@ encode_page() {   # encode_page <root> <open> <closed>, reading $records on stdi
     }
     sub list { "[" . join(",", map { json_or_null($_) } split / /, $_[0]) . "]" }
     sub element { qq{<script type="application/json" id="$_[0]">\n$_[1]\n</script>\n} }
-    my (@features, @tickets, @texts);
+    our @texts;
+    my (@features, @tickets);
+    sub text {   # text <path>: adds the file to the texts, under its path
+      my $path = shift;
+      open my $file, "<:raw", $path or die "board.sh: cannot read $path: $!\n";
+      local $/;
+      my $text = <$file>;
+      push @texts, json_or_null($path) . ":" . json($text // "");
+    }
     while (defined(my $kind = <STDIN>)) {
       chomp $kind;
       if ($kind eq "F") {
-        my ($name, $note) = map { json_or_null(field()) } 1 .. 2;
-        my $spec_closed = field();
-        push @features, "{\"name\":$name,\"note\":$note,\"specClosed\":$spec_closed}";
+        my ($name, $note, $spec_closed) = map { field() } 1 .. 3;
+        my $dir = ".scratch/$name";
+        my %doc;
+        for ("spec", "map") {
+          my $path = "$dir/$_.md";
+          $doc{$_} = -f $path ? json_or_null($path) : "null";
+          text($path) if -f $path;
+        }
+        push @features, "{\"name\":" . json_or_null($name) . ",\"path\":" . json_or_null($dir) . ",\"spec\":$doc{spec},\"map\":$doc{map},\"note\":" . json_or_null($note) . ",\"specClosed\":$spec_closed}";
       } elsif ($kind eq "T") {
         my $feature = json_or_null(field());
         my $path = field();
@@ -77,13 +93,10 @@ encode_page() {   # encode_page <root> <open> <closed>, reading $records on stdi
         my ($open_blockers, $blockers) = map { list(field()) } 1 .. 2;
         my $key = json_or_null($path);
         push @tickets, "{\"feature\":$feature,\"path\":$key,\"number\":$number,\"title\":$title,\"status\":$status,\"type\":$type,\"open\":$open_t,\"blockedBy\":$open_blockers,\"blockers\":$blockers,\"frontier\":$frontier}";
-        open my $file, "<:raw", $path or die "board.sh: cannot read $path: $!\n";
-        local $/;
-        my $text = <$file>;
-        push @texts, "$key:" . json($text // "");
+        text($path);
       } else { die "board.sh: bad page data record \"$kind\"\n" }
     }
-    print element("board-data", "{\"root\":" . json_or_null($root) . ",\"features\":[" . join(",", @features) . "],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[" . join(",", @tickets) . "]}"),
+    print element("board-data", "{\"root\":" . json_or_null($root) . ",\"start\":" . json_or_null($start) . ",\"features\":[" . join(",", @features) . "],\"counts\":{\"open\":$open,\"closed\":$closed},\"tickets\":[" . join(",", @tickets) . "]}"),
       element("board-texts", "{" . join(",", @texts) . "}");
   ' "$@"
 }
@@ -205,7 +218,7 @@ printf '*\n' > .scratch/.status/.gitignore || exit 1
 generated="$(date -u '+%Y-%m-%d %H:%M UTC')"
 # The repo root as the system writes it, but with forward slashes (the page turns them).
 root="$(pwd -W 2>/dev/null || pwd)"
-data="$(printf '%s' "$records" | encode_page "$root" "$page_open" "$page_closed")" || exit 1
+data="$(printf '%s' "$records" | encode_page "$root" "$page_open" "$page_closed" "$name")" || exit 1
 while IFS= read -r line || [ -n "$line" ]; do
   line="${line%$'\r'}"
   if [ "$line" = "@@DATA@@" ]; then printf '%s\n' "$data"; else printf '%s\n' "${line//@@GENERATED@@/$generated}"; fi

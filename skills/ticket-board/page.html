@@ -102,7 +102,7 @@
   .page { display: grid; grid-template-columns: minmax(0, 760px) 260px; gap: 48px; max-width: 1070px; margin: 0 auto; padding-top: 22px;
           overflow-wrap: anywhere; }
   .crumb { color: var(--dim); }
-  .page h1 { font-size: 25px; line-height: 1.25; margin: 8px 0 12px; }
+  .page h1, .feature h1 { font-size: 25px; line-height: 1.25; margin: 8px 0 12px; }
   .path { display: flex; align-items: center; gap: 4px; }
   .path code { margin-right: 4px; }
   .path .icon { display: inline-grid; place-items: center; flex: none; }
@@ -112,6 +112,22 @@
   .page dd { margin: 3px 0 0; display: grid; gap: 3px; justify-items: start; }
   .said { position: fixed; z-index: 30; right: 16px; bottom: 16px; background: var(--ink); color: var(--bg); border-radius: 7px; padding: 6px 12px; }
   .said:empty { display: none; }
+
+  /* A Feature's page: its tickets, then its Spec or map with an outline beside it. */
+  .feature { max-width: 1070px; margin: 0 auto; padding-top: 22px; overflow-wrap: anywhere; }
+  .progress { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; color: var(--dim); }
+  .progress .bar { width: 220px; margin: 0; }
+  .feature h2 { padding: 24px 0 6px; }
+  /* Its own container, so that the rows take two lines by the room they have here. */
+  .listing { container-type: inline-size; }
+  .tabs { display: flex; gap: 18px; margin-top: 28px; border-bottom: 1px solid var(--line); }
+  .tabs a { padding: 8px 0; margin-bottom: -1px; text-decoration: none; color: var(--dim); border-bottom: 2px solid transparent; }
+  .tabs a[aria-current] { color: var(--ink); border-color: var(--acc); font-weight: 600; }
+  .doc { display: grid; grid-template-columns: minmax(0, 760px) minmax(160px, 1fr); gap: 32px; align-items: start; }
+  .outline { position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow: hidden auto; display: grid; gap: 2px;
+             margin-top: 22px; padding: 3px; font-size: 13px; }
+  .outline button { border: 0; background: none; padding: 2px 0 2px calc(var(--depth) * 12px); text-align: left; color: var(--dim); }
+  .outline button:hover { color: var(--ink); }
 
   .md { font-size: 15px; line-height: 1.6; margin-top: 22px; }
   .md > *, .md li > * { margin: 0 0 12px; }
@@ -134,7 +150,8 @@
   .empty { padding: 40px 0; display: grid; gap: 14px; justify-items: start; }
   .empty h2 { font-size: 22px; color: var(--ink); padding: 0; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 12px; justify-self: stretch; }
-  .tile { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; }
+  .tile { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; text-decoration: none; }
+  .tile:hover { border-color: var(--dim); }
   .tile .name { font-weight: 600; }
   .tile .bar { width: auto; margin: 0; }
 
@@ -159,6 +176,8 @@
     .top { position: static; }
     .page { grid-template-columns: minmax(0, 1fr); gap: 20px; }
     .page dl { position: static; order: -1; }
+    .doc { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .outline { position: static; order: -1; max-height: 200px; }
     /* A dropdown opens under the whole filter row, so that it can't reach past the page. */
     .dd { position: static; }
     .pop { top: 100%; }
@@ -187,6 +206,7 @@
     <div id="results"></div>
     </div>
     <div id="ticket" class="page" hidden></div>
+    <div id="feature" class="feature" hidden></div>
   </main>
 </div>
 <p class="said" id="said" role="status"></p>
@@ -242,7 +262,7 @@
     var open = tickets.filter(function (t) { return t.open; }).length;
     // Finished: nothing left in it. A feature still waiting for its tickets is not.
     var finished = tickets.length ? !open : f.specClosed;
-    return { name: f.name, note: f.note, tickets: tickets, open: open, finished: finished };
+    return { name: f.name, path: f.path, spec: f.spec, map: f.map, note: f.note, tickets: tickets, open: open, finished: finished };
   });
 
   // The values each filter offers, and the ones ticked at the start.
@@ -348,6 +368,29 @@
     return mine.find(function (t) { return stem(t) === id; }) || (/^\d+$/.test(id) && numbered(mine, id)[0]) || null;
   }
 
+  // A feature's address names which of its Spec and map is showing; the Spec, unless it says.
+  var DOCS = { spec: "Spec", map: "Map" };
+  function featureHref(name, doc) { return "#/feature/" + encodeURIComponent(name) + (doc ? "/" + doc : ""); }
+  function featureAt(hash) {
+    var parts = hash.split("/"), name;
+    if (parts.length < 3 || parts.length > 4 || parts[1] !== "feature") return null;
+    try { name = decodeURIComponent(parts[2]); } catch (e) { return null; }
+    var found = features.find(function (f) { return f.name === name; });
+    if (!found) return null;
+    var docs = Object.keys(DOCS).filter(function (d) { return found[d]; });
+    return { feature: found, docs: docs, doc: docs.indexOf(parts[3]) >= 0 ? parts[3] : docs[0] };
+  }
+  // The address of the page for a file in the repo, or null when the file has none.
+  function pageFor(path) {
+    var t = data.tickets.find(function (t) { return t.path === path; });
+    if (t) return ticketHref(t);
+    for (var i = 0; i < features.length; i++) {
+      var doc = Object.keys(DOCS).find(function (d) { return features[i][d] === path; });
+      if (doc) return featureHref(features[i].name, doc);
+    }
+    return null;
+  }
+
   function row(t) {
     var blocked = blockedValue(t) === "blocked" ? "blocked by " + t.blockedBy.join(", ") : blockedValue(t) || "";
     var title = el("span", "title", t.title);
@@ -391,8 +434,9 @@
       }));
     var tiles = el("div", "tiles");
     chosen.filter(function (f) { return f.finished; }).forEach(function (f) {
-      var tile = add(el("div", "tile"), el("span", "name", f.name),
+      var tile = add(el("a", "tile"), el("span", "name", f.name),
         el("span", "dim", f.tickets.length ? f.tickets.length + (f.tickets.length === 1 ? " ticket" : " tickets") + ", all closed" : f.note));
+      tile.href = featureHref(f.name);
       if (f.tickets.length) tile.appendChild(bar(f.tickets));
       tiles.appendChild(tile);
     });
@@ -432,15 +476,13 @@
     });
     if ($("q").value !== query) $("q").value = query;
     document.querySelectorAll("[data-sort]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.sort === sort)); });
-    var only = ticked.feature.size === 1 ? Array.from(ticked.feature)[0] : null;
     $("all").href = address(OPTIONS.feature);
-    if (ticked.feature.size === OPTIONS.feature.length) $("all").setAttribute("aria-current", "page");
-    else $("all").removeAttribute("aria-current");
-    document.querySelectorAll("#features a").forEach(function (link) {
-      link.href = address([link.dataset.feature]);
-      if (link.dataset.feature === only && OPTIONS.feature.length > 1) link.setAttribute("aria-current", "page");
-      else link.removeAttribute("aria-current");
-    });
+    current($("all"), view === "board" && ticked.feature.size === OPTIONS.feature.length);
+  }
+  // Marks a sidebar link as the page showing, or not.
+  function current(link, is) {
+    if (is) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
   }
 
   function render() { syncControls(); renderResults(); }
@@ -539,7 +581,7 @@
         else if (/^https?:[/][/]/i.test(m[5])) node = webLink(m[5], label);
         else if (m[5].charAt(0) !== "#" && (path = inRepo(m[5], from)) != null) {
           node = el("a");
-          node.href = codeHref(path);
+          node.href = pageFor(path) || codeHref(path);
           node.appendChild(label);
         } else node = document.createTextNode(m[0]);
       }
@@ -585,6 +627,7 @@
       else if ((m = HEADING.exec(line))) {
         // The page's own title is the h1.
         var head = el("h" + Math.max(2, m[1].length));
+        head.dataset.level = m[1].length;
         inline(head, m[2], from);
         parent.appendChild(head);
         i++;
@@ -690,15 +733,16 @@
     saying = setTimeout(function () { $("said").textContent = ""; }, 2000);
   }
 
-  function pathLine(path) {
+  // A path with its two icons. VS Code takes a folder, written with a closing slash, as a workspace.
+  function pathLine(path, folder) {
     var button = el("button", "icon"), open = el("a", "icon");
     button.type = "button";
-    button.title = "Copy path";
+    button.title = folder ? "Copy folder path" : "Copy path";
     button.setAttribute("aria-label", button.title);
     button.appendChild(icon("copy"));
     button.addEventListener("click", function () { copy(nativePath(path)); });
-    open.href = codeHref(path);
-    open.title = "Open in VS Code";
+    open.href = codeHref(path) + (folder ? "/" : "");
+    open.title = folder ? "Open folder in VS Code as a workspace" : "Open in VS Code";
     open.setAttribute("aria-label", open.title);
     open.appendChild(icon("code"));
     return add(el("div", "path"), el("code", null, nativePath(path)), button, open);
@@ -709,13 +753,21 @@
     a.href = ticketHref(t);
     return a;
   }
+  // A file's lines as a document. Tabs that indent a line count as four spaces.
+  function markdown(lines, from) {
+    var md = el("div", "md");
+    blocks(md, lines.map(function (l) { return l.replace(/^[ \t]+/, function (s) { return s.replace(/\t/g, "    "); }); }), from);
+    return md;
+  }
   function renderTicket(t) {
     var mine = inFeature(t.feature), at = mine.indexOf(t);
     var crumb = el("a", null, "All tickets");
     crumb.href = address();
-    var md = el("div", "md");
-    blocks(md, body(textOf(t.path)).map(function (l) { return l.replace(/^[ \t]+/, function (s) { return s.replace(/\t/g, "    "); }); }), t.path);
-    var article = add(el("article"), add(el("p", "crumb"), crumb, document.createTextNode(" / " + t.feature + " / " + t.number)),
+    var md = markdown(body(textOf(t.path)), t.path);
+    var feature = el("a", null, t.feature);
+    feature.href = featureHref(t.feature);
+    var article = add(el("article"),
+      add(el("p", "crumb"), crumb, document.createTextNode(" / "), feature, document.createTextNode(" / " + t.number)),
       el("h1", null, t.title), pathLine(t.path), md);
     var details = el("dl");
     function detail(term, items) {
@@ -742,31 +794,108 @@
     add(page, article, details);
   }
 
+  // The sections of a document, as buttons that scroll to them; a first `# ` heading is its
+  // title, not a section. Null when it has none.
+  function outline(md) {
+    var heads = Array.from(md.children).filter(function (e) { return e.dataset.level; });
+    if (heads.length && heads[0].dataset.level === "1") heads.shift();
+    if (!heads.length) return null;
+    var top = Math.min.apply(null, heads.map(function (h) { return Number(h.dataset.level); }));
+    var nav = el("nav", "outline");
+    nav.setAttribute("aria-label", "Sections");
+    heads.forEach(function (h) {
+      var b = el("button", null, h.textContent);
+      b.type = "button";
+      b.style.setProperty("--depth", h.dataset.level - top);
+      b.addEventListener("click", function () {
+        h.tabIndex = -1;
+        h.scrollIntoView();
+        h.focus({ preventScroll: true });
+      });
+      nav.appendChild(b);
+    });
+    return nav;
+  }
+
+  function renderFeature(at) {
+    var f = at.feature, page = $("feature");
+    var crumb = el("a", null, "All tickets");
+    crumb.href = address();
+    page.textContent = "";
+    add(page, add(el("p", "crumb"), crumb, document.createTextNode(" / " + f.name)), el("h1", null, f.name), pathLine(f.path, true));
+    at.docs.forEach(function (d) { page.appendChild(pathLine(f[d])); });
+    if (f.tickets.length) {
+      var closed = f.tickets.length - f.open;
+      page.appendChild(add(el("div", "progress"), bar(f.tickets), el("span", null, f.open + " open, " + closed + " closed")));
+    }
+    var listing = add(el("section", "listing"), el("h2", null, "Tickets"));
+    if (f.tickets.length) {
+      var list = el("ul", "rows");
+      // Open ones first, each half as the data has them, by number.
+      f.tickets.slice().sort(function (a, b) { return b.open - a.open; }).forEach(function (t) { list.appendChild(row(t)); });
+      listing.appendChild(list);
+    } else listing.appendChild(el("p", "dim", f.note));
+    page.appendChild(listing);
+    if (!at.doc) return;
+    if (at.docs.length > 1) {
+      var tabs = el("nav", "tabs");
+      tabs.setAttribute("aria-label", "Documents");
+      at.docs.forEach(function (d) {
+        var tab = el("a", null, DOCS[d]);
+        tab.href = featureHref(f.name, d);
+        current(tab, d === at.doc);
+        tabs.appendChild(tab);
+      });
+      page.appendChild(tabs);
+    } else page.appendChild(el("h2", null, DOCS[at.doc]));
+    var md = markdown(textOf(f[at.doc]).replace(/^\uFEFF/, "").split(/\r\n?|\n/), f[at.doc]);
+    var doc = add(el("div", "doc"), md), sections = outline(md);
+    if (sections) doc.appendChild(sections);
+    page.appendChild(doc);
+  }
+
   // Where each board address was scrolled to, so that coming back to it goes there again. It
   // is kept for the tab too, for a reload on the way.
-  var scrolls = {}, view = null;
+  var scrolls = {}, view = null, shown = null;   // the kind of page showing, and the feature it is of
   try { scrolls = JSON.parse(sessionStorage.getItem("tb-scroll:" + location.pathname)) || {}; } catch (e) {}
   history.scrollRestoration = "manual";
   function remember() {
-    if (view !== "board" || ticketAt(location.hash)) return;
+    if (view !== "board" || ticketAt(location.hash) || featureAt(location.hash)) return;
     scrolls[address()] = window.scrollY;
     try { sessionStorage.setItem("tb-scroll:" + location.pathname, JSON.stringify(scrolls)); } catch (e) {}
   }
   window.addEventListener("scroll", remember, { passive: true });
 
-  // Shows what the address names: a ticket, or else the board.
+  // Shows what the address names: a ticket, a feature, or else the board.
   function route() {
-    var t = ticketAt(location.hash), from = view;
-    view = t ? "ticket" : "board";
-    $("board").hidden = !!t;
-    $("ticket").hidden = !t;
+    var t = ticketAt(location.hash), at = t ? null : featureAt(location.hash), from = view, was = shown;
+    view = t ? "ticket" : at ? "feature" : "board";
+    shown = t ? t.feature : at ? at.feature.name : null;
+    $("board").hidden = view !== "board";
+    $("ticket").hidden = view !== "ticket";
+    $("feature").hidden = view !== "feature";
+    document.querySelectorAll("#features a").forEach(function (link) { current(link, link.dataset.feature === shown); });
+    if (view !== "board") current($("all"), false);
+    if (view !== "ticket") $("ticket").textContent = "";
+    // The same feature again: another tab, so the page stays where it is, down to the tabs.
+    var again = view === "feature" && from === view && was === shown;
+    var tabbed = again && !!document.activeElement.closest(".tabs");
+    if (view !== "feature") $("feature").textContent = "";
     if (t) {
       renderTicket(t);
       document.title = t.number + " " + t.title;
       window.scrollTo(0, 0);
       return;
     }
-    $("ticket").textContent = "";
+    if (at) {
+      renderFeature(at);
+      document.title = at.feature.name;
+      var tabs = document.querySelector("#feature .tabs");
+      if (!again) window.scrollTo(0, 0);
+      else if (tabs && tabs.getBoundingClientRect().top < 0) tabs.scrollIntoView();
+      if (tabbed && tabs) tabs.querySelector("[aria-current]").focus({ preventScroll: true });
+      return;
+    }
     document.title = "Ticket board";
     load();
     syncControls();
@@ -822,6 +951,7 @@
     var closed = f.tickets.length - f.open;
     var words = f.tickets.length ? f.open + " open, " + closed + " of " + f.tickets.length + " closed" : f.note;
     var link = el("a");
+    link.href = featureHref(f.name);
     link.dataset.feature = f.name;
     link.title = f.name + ": " + words;
     link.setAttribute("aria-label", link.title);
@@ -857,6 +987,8 @@
   });
   window.addEventListener("hashchange", route);
 
+  // The named feature's page, when the address names nothing.
+  if (!location.hash && data.start) history.replaceState(null, "", featureHref(data.start));
   load();
   syncControls();
   route();

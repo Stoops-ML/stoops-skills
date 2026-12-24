@@ -2,7 +2,7 @@
 
 **What to build:** Search covers the full text of tickets, Specs and maps, not only titles. When closed tickets match but are hidden, the board says how many and offers to show them. The whole page can be used from the keyboard: `/` reaches search, `j` and `k` move between tickets, Enter opens one.
 
-**Blocked by:** 05
+**Blocked by:** none
 
 **Status:** ready-for-agent
 
@@ -20,3 +20,4 @@
 ## Notes
 
 - This ticket and 07 both change the page. Don't work them at the same time.
+- Ticket 05 was taken off `Blocked by:`: this needs only its code, which has landed. What is left on 05 is a check of its folder icon by hand.
