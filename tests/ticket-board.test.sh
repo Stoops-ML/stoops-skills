@@ -416,8 +416,8 @@ c_html_spec_note() {
   if [ "$note" = "spec resolved, no tickets; closed" ]; then pass "$1"; else fail "$1" "note '$note'"; fi
 }
 c_html_escaped() {
-  local raw; raw="$(raw_page_data; sed -n '/id="board-texts">/,/<\/script>/p' "$PAGE" | sed '1d;$d')"
-  if printf '%s' "$raw" | grep -q 'Ends' && ! printf '%s' "$raw" | grep -q '</script>\|[<>&]'; then pass "$1"
+  local raw texts; raw="$(raw_page_data)"; texts="$(sed -n '/id="board-texts">/,/<\/script>/p' "$PAGE" | sed '1d;$d')"
+  if [[ "$raw" == *Ends* && "$texts" == *Ends* && "$raw$texts" != *[\<\>\&]* ]]; then pass "$1"
   else fail "$1" "data:"$'\n'"$raw"; fi
 }
 t_html() {   # --html writes the data page

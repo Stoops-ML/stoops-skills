@@ -25,9 +25,11 @@
 
 ## Notes
 
-- **Results (2026-12-24).** `bash tests/page-check.sh`: all passed. `bash tests/all.sh`: every suite passed but `ticket-board.test.sh`, whose "names no external resource" case took two strings in the page's script for web addresses; fixed, and `bash tests/all.sh --since 35f269c` then passed. `ticket-perf.test.sh` passed with its bounds unchanged.
+- **Results (2026-12-24).** `bash tests/page-check.sh`: all passed. `bash tests/all.sh`: every suite passed but `ticket-board.test.sh`, whose "names no external resource" case took two strings in the page's script for web addresses; fixed, and `bash tests/all.sh --since 35f269c` then passed. `ticket-perf.test.sh` passed with its bounds unchanged; `drift-check.test.sh` 198 passed.
 - **500 tickets.** Times varied a lot on a busy laptop. Loads ran from 231 to 429 ms (median), ticket opening from 32 to 65 ms. Run back to back, this page and the base's took 321 and 190 ms to load in one pair, 238 and 286 ms in the next. Ticket 08 owns the 300 ms and 50 ms limits; measure them on a quiet machine.
 - A relative link to another file in the repo opens in VS Code, a ticket or Spec included. Ticket 05 makes those open their page here.
+- **After review.** A `Blocked by:` line that says more than numbers now stays in the text; emphasis around a code span with `*` renders; an image stays as text. After the fixes, `bash tests/page-check.sh` and `bash tests/all.sh --since 35f269c` passed.
+- `saved-user-stories/01` shows as blocking itself: the shared ticket library reads the `01` in "conform-new-repos ticket 01" as this Feature's. Unchanged here, since blockers come only from that library.
 - **Looks.** Checked by Claude from headless Chrome screenshots of this ticket's page: light and dark at 1280 px, light at 400 px.
 
 ## To check by hand

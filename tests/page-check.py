@@ -598,6 +598,10 @@ Status: not a header field
 [click me](javascript:window.ran='link')
 [outside](../../../../outside.txt)
 [a file](../../../lib/some%20file.sh)
+
+**bold with `a**b`** then *italic with `src/*`* end.
+
+![an image](picture.png)
 """
 
 
@@ -606,6 +610,7 @@ def ticket_repo(repo: Path) -> None:
     write(repo / ".scratch/login/issues/02-rich.md", RICH.replace("\n", "\r\n"))
     write(repo / ".scratch/login/issues/03-last.md", "# 03: Unlock by email\n\n**Blocked by:** 2\n\n**Status:** ready-for-agent\n\nNo final newline")
     write(repo / ".scratch/twins/issues/01-one.md", "# 01: First twin\n\n**Status:** claimed\n\nBody of the first.\n")
+    write(repo / ".scratch/login/issues/04-why.md", "# 04: Explains\n\n**Blocked by:** export ticket 01 (the writer), which edits the same file.\n\n**Status:** claimed\n")
     write(repo / ".scratch/twins/issues/01-two.md", "# 01: Second twin\n\n**Status:** claimed\n\nBody of the second.\n")
     write(repo / ".scratch/twins/issues/02-empty.md", "")
 
@@ -676,14 +681,18 @@ def group_ticket(browser) -> None:
             page.goto(url + ("#/ticket/login/02"))
             follow(page, page.locator(f"#ticket dt:text-is('{term}') + dd a").first)
             check(f"ticket: the {term} link goes to the right ticket", title(page) == want, title(page))
-        got = detail(page, "Previous"), detail(page, "Blocks")
-        check("ticket: the first ticket has no previous one", got[0] == [], got)
+        page.goto(url + "#/ticket/login/01")
+        got = title(page), detail(page, "Previous"), detail(page, "Next")
+        check("ticket: the first ticket has a next ticket and no previous one", got == ("Count failed sign-ins", [], ["02 Show the *whole* ticket"]), got)
+        page.goto(url + "#/ticket/login/04")
+        said = page.inner_text("#ticket .md")
+        check("markdown: a Blocked by line that says more than numbers stays in the text", "export ticket 01 (the writer), which edits the same file." in said, said)
 
         page.goto(url + "#/ticket/login/02")
         md = page.locator("#ticket .md")
         said = md.inner_text()
         counts = {sel: md.locator(sel).count() for sel in ("h2", "strong", "em", "pre code", "blockquote strong", "hr", "table th", "table td", "ul ul ol li")}
-        check("markdown: headings, emphasis, code, quotes, rules, tables and nested lists are formatted", counts == {"h2": 1, "strong": 2, "em": 2, "pre code": 1, "blockquote strong": 1, "hr": 1, "table th": 2, "table td": 2, "ul ul ol li": 1}, counts)
+        check("markdown: headings, emphasis, code, quotes, rules, tables and nested lists are formatted", counts == {"h2": 1, "strong": 3, "em": 3, "pre code": 1, "blockquote strong": 1, "hr": 1, "table th": 2, "table td": 2, "ul ul ol li": 1}, counts)
         boxes = md.locator("input[type=checkbox]").evaluate_all("is => is.map(i => [i.checked, i.disabled, i.parentElement.textContent.trim().split('nested')[0]])")
         check("markdown: criteria are ticked and unticked boxes", boxes == [[False, True, "Not done yet"], [True, True, "Done already"]], boxes)
         cells = md.locator("table td").all_inner_texts()
@@ -700,6 +709,9 @@ def group_ticket(browser) -> None:
         check("markdown: a link to a repo file opens in VS Code", inside.startswith("vscode://file/") and inside.endswith("/repo/lib/some%20file.sh"), inside)
         shown = [w for w in ("<img src=x onerror=", "<script>window.ran = \"script\"</script>", "<script>window.ran = \"fence\"</script>", "[click me](javascript:window.ran='link')", "[outside](../../../../outside.txt)", "code <b>") if w not in said]
         check("unsafe: HTML, script and javascript links are shown as text", not shown, shown)
+        got = md.locator("strong code, em code").all_inner_texts()
+        check("markdown: emphasis around a code span with an asterisk keeps both", got == ["a**b", "src/*"], got)
+        check("markdown: an image is plain text", "![an image](picture.png)" in said, said)
         ran = page.evaluate("window.ran || null"), page.locator("#ticket img, #ticket script, #ticket .md b").count()
         check("unsafe: none of it runs or becomes an element", ran == (None, 0), ran)
 

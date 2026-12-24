@@ -74,9 +74,9 @@ encode_page() {   # encode_page <root> <open> <closed>, reading $records on stdi
         my $path = field();
         my ($number, $title, $status, $type) = map { json_or_null(field()) } 1 .. 4;
         my ($open_t, $frontier) = map { field() } 1 .. 2;
-        my ($blocked, $blockers) = map { list(field()) } 1 .. 2;
+        my ($open_blockers, $blockers) = map { list(field()) } 1 .. 2;
         my $key = json_or_null($path);
-        push @tickets, "{\"feature\":$feature,\"path\":$key,\"number\":$number,\"title\":$title,\"status\":$status,\"type\":$type,\"open\":$open_t,\"blockedBy\":$blocked,\"blockers\":$blockers,\"frontier\":$frontier}";
+        push @tickets, "{\"feature\":$feature,\"path\":$key,\"number\":$number,\"title\":$title,\"status\":$status,\"type\":$type,\"open\":$open_t,\"blockedBy\":$open_blockers,\"blockers\":$blockers,\"frontier\":$frontier}";
         open my $file, "<:raw", $path or die "board.sh: cannot read $path: $!\n";
         local $/;
         my $text = <$file>;
