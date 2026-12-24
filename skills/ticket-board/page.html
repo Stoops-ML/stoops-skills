@@ -609,7 +609,7 @@
   function body(text) {
     var seen = {}, fence = null;
     return text.replace(/^\uFEFF/, "").split(/\r\n?|\n/).filter(function (line) {
-      var mark = /^\s*(`{3,}|~{3,})/.exec(line);
+      var mark = /^\s*(?:(?:[-*+]|\d{1,9}[.)]) +)?(`{3,}(?!.*`)|~{3,})/.exec(line);
       if (fence) { if (mark && mark[1].indexOf(fence) === 0) fence = null; return true; }
       if (mark) { fence = mark[1]; return true; }
       var field = /^#\s/.test(line) ? "title" : (/^\**(Status|Type|Blocked by):/.exec(line) || [])[1];
@@ -694,7 +694,8 @@
     plain(text.length);
   }
 
-  var FENCE = /^(\s*)(`{3,}|~{3,})/;
+  // Backticks after a run of backticks make it a code span, not a fence.
+  var FENCE = /^(\s*)(`{3,}(?!.*`)|~{3,})/;
   var HEADING = /^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
   var RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
   var QUOTE = /^ {0,3}>/;

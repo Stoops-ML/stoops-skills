@@ -68,7 +68,7 @@ encode_page() {   # encode_page <root> <open> <closed> <start feature or empty>,
     sub element { qq{<script type="application/json" id="$_[0]">\n$_[1]\n</script>\n} }
     our @texts;
     my (@features, @tickets);
-    sub text {   # text <path>: adds the file to the texts, under its path
+    sub collect_text {   # collect_text <path>: adds the file to the texts, under its path, and returns it
       my $path = shift;
       open my $file, "<:raw", $path or die "board.sh: cannot read $path: $!\n";
       local $/;
@@ -85,7 +85,7 @@ encode_page() {   # encode_page <root> <open> <closed> <start feature or empty>,
         if ($fence ne "") {
           my ($mark, $length) = (substr($fence, 0, 1), length $fence);
           $fence = "" if /^\s*(?:\Q$mark\E){$length,}\s*$/;
-        } elsif (/^\s*(`{3,}|~{3,})/) {
+        } elsif (/^\s*(?:(?:[-*+]|\d{1,9}[.)]) +)?(`{3,}(?!.*`)|~{3,})/) {
           $fence = $1;
         } elsif (/^[ \t]*(?:[-*+]|\d{1,9}[.)]) +\[([ xX])\](?: |$)/) {
           $all++;
@@ -103,7 +103,7 @@ encode_page() {   # encode_page <root> <open> <closed> <start feature or empty>,
         for ("spec", "map") {
           my $path = "$dir/$_.md";
           $doc{$_} = -f $path ? json_or_null($path) : "null";
-          text($path) if -f $path;
+          collect_text($path) if -f $path;
         }
         # A map with no Spec is still being charted; anything else is implemented.
         my $next = $first eq "" ? "" : -f "$dir/map.md" && !-f "$dir/spec.md" ? "/wayfinder $dir/map.md" : "/implement $first";
@@ -115,7 +115,7 @@ encode_page() {   # encode_page <root> <open> <closed> <start feature or empty>,
         my ($no_status, $open_t, $frontier) = map { field() } 1 .. 3;
         my ($open_blockers, $blockers) = map { list(field()) } 1 .. 2;
         my $key = json_or_null($path);
-        my $criteria = criteria(text($path));
+        my $criteria = criteria(collect_text($path));
         push @tickets, "{\"feature\":$feature,\"path\":$key,\"number\":$number,\"title\":$title,\"status\":$status,\"type\":$type,\"open\":$open_t,\"blockedBy\":$open_blockers,\"blockers\":$blockers,\"frontier\":$frontier,\"noStatus\":$no_status,\"criteria\":$criteria}";
       } else { die "board.sh: bad page data record \"$kind\"\n" }
     }

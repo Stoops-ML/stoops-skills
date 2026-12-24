@@ -817,6 +817,7 @@ def ticket_repo(repo: Path) -> None:
     write(repo / ".scratch/login/issues/03-last.md", "# 03: Unlock by email\n\n**Blocked by:** 2\n\n**Status:** ready-for-agent\n\nNo final newline")
     write(repo / ".scratch/twins/issues/01-one.md", "# 01: First twin\n\n**Status:** claimed\n\nBody of the first.\n")
     write(repo / ".scratch/login/issues/04-why.md", "# 04: Explains\n\n**Blocked by:** export ticket 01 (the writer), which edits the same file.\n\n**Status:** claimed\n")
+    write(repo / ".scratch/login/issues/05-span.md", "# 05: Span\n\n**Status:** claimed\n\n```bash run.sh``` is the command.\n\n- [ ] After it\n")
     write(repo / ".scratch/twins/issues/01-two.md", "# 01: Second twin\n\n**Status:** claimed\n\nBody of the second.\n")
     write(repo / ".scratch/twins/issues/02-empty.md", "")
 
@@ -893,6 +894,10 @@ def group_ticket(browser) -> None:
         page.goto(url + "#/ticket/login/04")
         said = page.inner_text("#ticket .md")
         check("markdown: a Blocked by line that says more than numbers stays in the text", "export ticket 01 (the writer), which edits the same file." in said, said)
+
+        page.goto(url + "#/ticket/login/05")
+        got = page.locator("#ticket .md pre").count(), page.locator("#ticket .md input[type=checkbox]").count()
+        check("markdown: a line that starts with a three-backtick code span opens no fence", got == (0, 1), got)
 
         page.goto(url + "#/ticket/login/02")
         md = page.locator("#ticket .md")

@@ -571,7 +571,10 @@ t_criteria() {   # criteria progress, and the time the page was made
   printf '# 02\r\n\r\n- [x] a\r\n- [ ] b\r\n```\r\n- [ ] fenced\r\n```\r\n  ~~~~md\r\n- [x] fenced\r\n```\r\n- [x] still fenced\r\n  ~~~~\r\n- [x] after\r\n' > .scratch/a/issues/02-t.md
   printf '# 03\n\n[ ] no marker\n- [] empty\n- [y] other\n- [x]no space\nSay - [ ] mid-line\n```\n- [ ] unclosed fence\n' > .scratch/a/issues/03-t.md
   printf '\xef\xbb\xbf- [x] first line after a byte order mark' > .scratch/a/issues/04-t.md
-  queue c_criteria "criteria: ticked and all checkbox lines, none inside fenced code" "01=4/8 02=2/3 03=- 04=1/1"
+  # A line that starts with a code span of three backticks opens no fence; one on a list item does.
+  printf '# 05\n\n```bash run.sh``` is the command.\n- [ ] after a span\n' > .scratch/a/issues/05-t.md
+  printf '# 06\n\n- ```\n  - [x] fenced\n  ```\n1. ~~~ sh\n   ~~~\n- [ ] after both\n' > .scratch/a/issues/06-t.md
+  queue c_criteria "criteria: ticked and all checkbox lines, none inside fenced code" "01=4/8 02=2/3 03=- 04=1/1 05=0/1 06=0/1"
   queue c_generated_time "criteria: the data says when the page was generated"
 }
 
