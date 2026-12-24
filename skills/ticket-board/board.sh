@@ -19,10 +19,12 @@
 # next command and the time it was written, prints its path
 # last and opens it with the platform's opener. Each page written has its own version,
 # which version.js beside it repeats, so that an open tab can tell it has been
-# rewritten and reload. Each file is replaced whole, and neither until both are written. A feature name is also the feature
-# the page starts on. --no-open writes the page without opening it, and does
-# nothing without --html. The run
-# neither waits for the opener nor fails when it does, or when there is none.
+# rewritten and reload. Each file is replaced whole, and neither until both are written.
+# The page's modification time is the moment this run began reading, not when it finished:
+# hooks/board-refresh.sh rewrites the page when anything under .scratch/ changed after it.
+# A feature name is also the feature the page starts on. --no-open writes the page without
+# opening it, and does nothing without --html. The run neither waits for the opener nor
+# fails when it does, or when there is none.
 # Ticket rules (status, blockers, open, frontier) and the parsing of titles come
 # from lib/tickets.sh, which reads each ticket once. Process starts are slow on
 # Windows, so nothing here starts one (or a subshell) per feature or ticket.
@@ -58,10 +60,10 @@ records=""
 record() { local r; printf -v r '%s\n' "${@//$'\n'/}"; records+="$r"; }
 # The page is page.html with its @@DATA@@ line replaced by the two elements and @@GENERATED@@
 # by the time, with LF line endings. It is left as it was when anything can't be read.
-write_page() {   # write_page <root> <open> <closed> <start feature or empty> <page.html> <page> <version file>, reading $records on stdin
-  perl -MJSON::PP -MTime::HiRes=gettimeofday,sleep -e '
+write_page() {   # write_page <root> <open> <closed> <start feature or empty> <page.html> <page> <version file> <when reading began>, reading $records on stdin
+  perl -MJSON::PP -MTime::HiRes=gettimeofday,sleep,utime -e '
     binmode STDIN; binmode STDOUT;
-    my ($root, $open, $closed, $start, $source, $page, $version_file) = @ARGV;
+    my ($root, $open, $closed, $start, $source, $page, $version_file, $began) = @ARGV;
     my $js = JSON::PP->new->allow_nonref;
     sub field { my $v = <STDIN>; defined $v or die "board.sh: truncated page data\n"; chomp $v; $v }
     sub json { my $e = $js->encode($_[0]); $e =~ s/</\\u003c/g; $e =~ s/>/\\u003e/g; $e =~ s/&/\\u0026/g; $e }
@@ -156,6 +158,7 @@ write_page() {   # write_page <root> <open> <closed> <start feature or empty> <p
       die "board.sh: cannot replace $file: $why\n";
     }
     finish($page, $html);
+    utime $began, $began, $whole{$page} or die "board.sh: cannot set the time of $page: $!\n";
     sub finish_version { finish($version_file, "window.boardLatest = {\"version\":" . json($_[0]) . "};\n") }
     finish_version($version);
     replace($_) for $page, $version_file;
@@ -186,6 +189,14 @@ tickets_of() {
   tickets=""
   for f in "${sorted[@]+"${sorted[@]}"}"; do tickets+="${tickets:+$'\n'}$f"; done
 }
+
+# When reading began, to the microsecond where bash can tell (5.0 on), else the whole second.
+# The page's directory is made first, since making it changes .scratch/; a failure is
+# reported when the page is written.
+if [ "$html" = yes ]; then
+  [ -d .scratch/.status ] || mkdir -p .scratch/.status 2>/dev/null
+  began="${EPOCHREALTIME:-}"; [ -n "$began" ] || printf -v began '%(%s)T' -1
+fi
 
 # Each feature directory, with its tickets (newline-separated) at the same index.
 features=(); feature_tickets=()
@@ -287,7 +298,7 @@ page=.scratch/.status/index.html; version_file=.scratch/.status/version.js
 printf '*\n' > .scratch/.status/.gitignore || exit 1
 # The repo root as the system writes it, but with forward slashes (the page turns them).
 root="$(pwd -W 2>/dev/null || pwd)"
-printf '%s' "$records" | write_page "$root" "$page_open" "$page_closed" "$name" "$here/page.html" "$page" "$version_file" || exit 1
+printf '%s' "$records" | write_page "$root" "$page_open" "$page_closed" "$name" "$here/page.html" "$page" "$version_file" "$began" || exit 1
 page_abs="${root%/}/$page"
 echo
 echo "Page: $page_abs"

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Covers: skills/ticket-board/board.sh skills/whats-next/facts.sh lib/tickets.sh lib/trace-check.sh lib/req-check.sh lib/test-patterns.gitignore
-# Process-count guard for the ticket board (skills/ticket-board/board.sh) and the
-# /whats-next facts (skills/whats-next/facts.sh). A process start costs about 80 ms
-# on Windows, so both read tickets with bash builtins (lib/tickets.sh) and start a
+# Covers: hooks/board-refresh.sh skills/ticket-board/board.sh skills/whats-next/facts.sh lib/tickets.sh lib/trace-check.sh lib/req-check.sh lib/test-patterns.gitignore
+# Process-count guard for the ticket board (skills/ticket-board/board.sh), the
+# /whats-next facts (skills/whats-next/facts.sh) and the hook that rewrites the board's
+# page (hooks/board-refresh.sh). A process start costs about 80 ms
+# on Windows, so the first two read tickets with bash builtins (lib/tickets.sh) and start a
 # fixed number of processes however many tickets there are.
 #   bash tests/ticket-perf.test.sh
 # Builds a scratch repo of 25 and then 50 tickets across two features, with a
@@ -19,11 +20,13 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BOARD="$ROOT/skills/ticket-board/board.sh"
 FACTS="$ROOT/skills/whats-next/facts.sh"
+HOOK="$ROOT/hooks/board-refresh.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 failed=0 ran=0
 
 # The most process starts each run may make. A start per ticket would exceed it at 25.
 BOARD_BOUND=2 HTML_BOUND=5 FACTS_BOUND=20
+HOOK_NO_PAGE_BOUND=0 HOOK_UNCHANGED_BOUND=1 HOOK_REWRITE_BOUND=5
 CMDS=(awk basename bash cat cut date dirname find git grep head ls mkdir mktemp perl rm sed sort tr wc)
 
 BASH_BIN="$(type -P bash)" || { echo "FAIL - bash not found"; exit 1; }
@@ -85,8 +88,31 @@ starts() {
   else echo "ok   - $name ($n process starts, bound $bound)"; fi
 }
 
+# hook_starts <name> <bound> <rewritten|untouched>: the same for the board refresh hook, given
+# an event in the repo, which must print nothing and leave the page rewritten or as it was.
+page_version() { grep -o '"version":"[-0-9]*"' .scratch/.status/index.html 2>/dev/null; }
+hook_starts() {
+  local name="$1" bound="$2" want="$3" before said did=untouched n log="$tmp/log" dir
+  ran=$((ran + 1))
+  dir="$(pwd -W 2>/dev/null || pwd)"; before="$(page_version)"
+  : > "$log"
+  said="$(printf '{"session_id":"s","cwd":"%s","hook_event_name":"Stop"}' "$dir" | PATH="$shim" TICKET_PERF_LOG="$log" "$BASH_BIN" "$HOOK" 2>&1)"
+  local -a lines=(); mapfile -t lines < "$log"; n="${#lines[@]}"
+  [ "$before" = "$(page_version)" ] || did=rewritten
+  if [ -n "$said" ]; then echo "FAIL - $name: the hook printed: $said"; failed=1
+  elif [ "$did" != "$want" ]; then echo "FAIL - $name: the page was $did (a command missing from CMDS?)"; failed=1
+  elif [ "$n" -gt "$bound" ]; then
+    echo "FAIL - $name: $n process starts, bound $bound:"; printf '%s\n' "${lines[@]}" | sort | uniq -c; failed=1
+  else echo "ok   - $name ($n process starts, bound $bound)"; fi
+}
+
 for n in 25 50; do
   build "$n"
+  hook_starts "hook with no page, $n tickets" "$HOOK_NO_PAGE_BOUND" untouched
+  "$BASH_BIN" "$BOARD" --html --no-open >/dev/null
+  hook_starts "hook with nothing changed, $n tickets" "$HOOK_UNCHANGED_BOUND" untouched
+  for f in .scratch/*/issues/*.md; do echo >> "$f"; done
+  hook_starts "hook with every ticket changed, $n tickets" "$HOOK_REWRITE_BOUND" rewritten
   starts "board --all, $n tickets" "$BOARD_BOUND" "$BOARD" --all
   starts "board --html, $n tickets" "$HTML_BOUND" "$BOARD" --html
   starts "facts, $n tickets" "$FACTS_BOUND" "$FACTS"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: hooks/ lib/req-check.sh lib/trace-check.sh lib/test-patterns.gitignore
+# Covers: hooks/drift-check.sh hooks/hooks.json lib/req-check.sh lib/trace-check.sh lib/test-patterns.gitignore
 # Tests for the drift check hook (hooks/drift-check.sh).
 #
 # Each case works in its own throwaway git repo, pipes the PreToolUse JSON

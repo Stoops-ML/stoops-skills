@@ -1,5 +1,5 @@
 {
-  "description": "Drift check: blocks a git commit by Claude that changes source files without changing a Requirements area file or carrying a 'Requirements: unchanged' trailer.",
+  "description": "Drift check: blocks a git commit by Claude that changes source files without changing a Requirements area file or carrying a 'Requirements: unchanged' trailer. Board refresh: rewrites the Ticket board's page in the background when the tickets have changed, in a repo that has one.",
   "hooks": {
     "PreToolUse": [
       {
@@ -11,6 +11,43 @@
             "command": "bash --noprofile --norc \"${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh\"",
             "timeout": 30,
             "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "bash --noprofile --norc \"${CLAUDE_PLUGIN_ROOT}/hooks/board-refresh.sh\"",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "bash --noprofile --norc \"${CLAUDE_PLUGIN_ROOT}/hooks/board-refresh.sh\"",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "bash --noprofile --norc \"${CLAUDE_PLUGIN_ROOT}/hooks/board-refresh.sh\"",
+            "async": true
           }
         ]
       }
