@@ -42,14 +42,16 @@ rm -f "$FIXTURE"/.git/hooks/*.sample   # fewer files to copy per case; no case r
 
 # Stubs for every platform's opener, first on PATH, so no case opens a window.
 # Each appends the file it was asked to open to $OPEN_LOG, when a case sets it.
-OPENER_NAMES=(explorer.exe open xdg-open)
+OPENER_NAMES=(rundll32.exe open xdg-open)
 openers() {   # openers <dir> <script-body>: a stub of each opener in <dir>
   local o
   mkdir -p "$1"
   for o in "${OPENER_NAMES[@]}"; do printf '#!/usr/bin/env bash\n%s\n' "$2" > "$1/$o"; done
   chmod +x "$1"/*
 }
-openers "$tmp/openers" '[ -z "${OPEN_LOG:-}" ] || printf "%s\\n" "$1" >> "$OPEN_LOG"'
+# rundll32 logs nothing unless it is asked to open a file, as url.dll's handler.
+openers "$tmp/openers" '[ "${0##*/}" != rundll32.exe ] || [ "$1" = url.dll,FileProtocolHandler ] || exit 1
+[ -z "${OPEN_LOG:-}" ] || printf "%s\\n" "${!#}" >> "$OPEN_LOG"'
 PATH="$tmp/openers:$PATH"
 for o in "${OPENER_NAMES[@]}"; do
   [ "$(type -P "$o")" = "$tmp/openers/$o" ] || { echo "FAIL - setup: the $o stub is not first on PATH"; exit 1; }
@@ -452,7 +454,7 @@ t_align() {   # markers line up whatever bytes a title holds, under any locale
   for loc in C C.UTF-8; do queue c_align "align: markers start in one column per feature (LC_ALL=$loc)" "$loc"; done
 }
 
-# `open` cases. The board is run with fd 3 on the captured pipe: an opener left in
+# `open-page` cases. The board is run with fd 3 on the captured pipe: an opener left in
 # the background inherits it, so the substitution returns only once the stub has
 # finished and its log is complete.
 opened() {   # opened [board-args...]: the board's output and exit code; the opened files, one per line, in $log
@@ -489,9 +491,11 @@ c_no_open_alone() {
   else pass "$1"; fi
 }
 c_open_fails() {
-  openers "$PWD.failing" 'echo "opener noise"; echo "opener noise" >&2; exit 1'
+  local ran="$PWD.failed"
+  openers "$PWD.failing" ": > '$ran'; echo 'opener noise'; echo 'opener noise' >&2; exit 1"
   PATH="$PWD.failing:$PATH" opened --html
-  if page_last && [[ "$out" != *noise* ]]; then pass "$1"; else fail "$1" "got:"$'\n'"$out"; fi
+  if [ ! -e "$ran" ]; then fail "$1" "the failing opener never ran"
+  elif page_last && [[ "$out" != *noise* ]]; then pass "$1"; else fail "$1" "got:"$'\n'"$out"; fi
 }
 c_open_missing() {   # PATH holds only what the board itself starts
   local bin="$PWD.bare" c real
@@ -501,6 +505,9 @@ c_open_missing() {   # PATH holds only what the board itself starts
     printf '#!%s\nexec %q "$@"\n' "$BASH" "$real" > "$bin/$c"
   done
   chmod +x "$bin"/*
+  for c in "${OPENER_NAMES[@]}"; do
+    [ -z "$(PATH="$bin" type -P "$c")" ] || { fail "$1" "$c is still on PATH"; return; }
+  done
   out="$(PATH="$bin" "$BASH" "$BOARD" --html 3>&1 2>&1; echo "exit $?")"; out="${out//$'\r'/}"
   if page_last && [[ "$out" != *"not found"* ]]; then pass "$1"; else fail "$1" "got:"$'\n'"$out"; fi
 }
@@ -533,8 +540,8 @@ t_open-page() {   # --html opens the page it wrote
   queue c_open_missing "open-page: no opener at all is not a failure"
   queue c_open_unknown "open-page: an unknown feature writes and opens nothing"
   queue c_open_no_wait "open-page: the run doesn't wait for the opener"
-  new_repo "open page spaced"; ticket .scratch/a 01 ready-for-agent; commit
-  queue c_open_once "open-page: a repo path with a space gives the opener the page"
+  new_repo "open page, spaced"; ticket .scratch/a 01 ready-for-agent; commit
+  queue c_open_once "open-page: a repo path with a space and a comma gives the opener the page"
 }
 
 c_read_only() {

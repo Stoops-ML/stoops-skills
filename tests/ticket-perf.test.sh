@@ -32,7 +32,7 @@ for c in "${CMDS[@]}"; do
   printf '#!%s\nprintf %%s\\\\n %q >> "$TICKET_PERF_LOG"\nexec %q "$@"\n' "$BASH_BIN" "$c" "$real" > "$shim/$c"
 done
 openers="$tmp/openers"; mkdir "$openers"
-for c in explorer.exe open xdg-open; do
+for c in rundll32.exe open xdg-open; do
   printf '#!%s\nprintf %%s\\\\n %q >> "${TICKET_PERF_LOG:-/dev/null}"\n' "$BASH_BIN" "$c" > "$shim/$c"
   cp "$shim/$c" "$openers/$c"
 done
@@ -73,6 +73,8 @@ starts() {
     echo "FAIL - $name: output under the shim differs (a command missing from CMDS?):"; printf '%s\n' "$got"; failed=1
   elif [[ $want != *'[frontier]'* && $want != *frontier=.scratch/chain/issues/* ]]; then
     echo "FAIL - $name: no frontier in the output:"; printf '%s\n' "$want"; failed=1
+  elif [[ " $* " == *" --html "* && " ${lines[*]} " != @(*" rundll32.exe "*|*" open "*|*" xdg-open "*) ]]; then
+    echo "FAIL - $name: the opener's start was not counted:"; printf '%s\n' "${lines[@]}"; failed=1
   elif [ "$n" -gt "$bound" ]; then
     echo "FAIL - $name: $n process starts, bound $bound:"; printf '%s\n' "${lines[@]}" | sort | uniq -c; failed=1
   else echo "ok   - $name ($n process starts, bound $bound)"; fi

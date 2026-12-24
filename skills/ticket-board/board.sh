@@ -185,17 +185,18 @@ while IFS= read -r line || [ -n "$line" ]; do
   line="${line%$'\r'}"
   if [ "$line" = "@@DATA@@" ]; then printf '%s\n' "$data"; else printf '%s\n' "${line//@@GENERATED@@/$generated}"; fi
 done < "$here/page.html" > "$page" || exit 1
-abs="$(cd .scratch/.status && { pwd -W 2>/dev/null || pwd; })/index.html"
+page_abs="$(cd .scratch/.status && { pwd -W 2>/dev/null || pwd; })/index.html"
 echo
-echo "Page: $abs"
+echo "Page: $page_abs"
 [ "$opening" = yes ] || exit 0
-# Git for Windows' bash calls itself msys or cygwin, by version; explorer.exe there
-# needs backslashes, and exits 1 even when it opens the file.
+# Git for Windows' bash calls itself msys or cygwin, by version. There the opener is
+# rundll32, which takes the whole rest of its command line as the path: explorer.exe
+# splits it at a comma and opens Documents instead.
 case "$OSTYPE" in
-  msys*|cygwin*) opener=explorer.exe; abs="${abs//\//\\}" ;;
-  darwin*) opener=open ;;
-  *) opener=xdg-open ;;
+  msys*|cygwin*) opener=(rundll32.exe url.dll,FileProtocolHandler); page_abs="${page_abs//\//\\}" ;;
+  darwin*) opener=(open) ;;
+  *) opener=(xdg-open) ;;
 esac
 # In the background with nothing attached, so the run neither waits for the browser
 # nor passes on what the opener prints or returns.
-"$opener" "$abs" </dev/null >/dev/null 2>&1 &
+"${opener[@]}" "$page_abs" </dev/null >/dev/null 2>&1 &
