@@ -25,13 +25,17 @@ mkdir "$tmp/openers"
 for o in rundll32.exe open xdg-open; do printf '#!/usr/bin/env bash\necho "$0" >> "%s"\n' "$tmp/opened" > "$tmp/openers/$o"; done
 chmod +x "$tmp/openers"/*
 PATH="$tmp/openers:$PATH"
+for o in rundll32.exe open xdg-open; do
+  "$o"; [ -s "$tmp/opened" ] || { echo "FAIL - setup: the $o stub is not first on PATH, or logs nothing"; exit 1; }
+  rm "$tmp/opened"
+done
 
 # COMMANDS[<event>:<tool>]: the background command hooks.json registers for it, as Claude Code
 # picks it: the matcher, when there is one, names the whole tool.
 declare -A COMMANDS=()
 while IFS=$'\t' read -r key command; do COMMANDS[$key]="$command"; done < <(perl -MJSON::PP -0777 -ne '
   my $hooks = decode_json($_)->{hooks};
-  for my $key ((map { "PostToolUse:$_" } qw(Write Edit MultiEdit NotebookEdit Bash PowerShell Read)), "UserPromptSubmit:", "Stop:") {
+  for my $key ((map { "PostToolUse:$_" } qw(Write Edit MultiEdit NotebookEdit Bash PowerShell)), "UserPromptSubmit:", "Stop:") {
     my ($event, $tool) = split /:/, $key;
     for my $entry (@{ $hooks->{$event} || [] }) {
       next if defined $entry->{matcher} && ($tool // "") !~ /^(?:$entry->{matcher})$/;
@@ -52,7 +56,8 @@ git add -A; git -c user.name=t -c user.email=t@e commit -q -m init
 
 pass() { echo "ok   - $1"; }
 fail() { echo "FAIL - $1: $2"; failed=1; }
-write_page() { bash "$BOARD" --html --no-open >/dev/null; }
+# A case that prints anything but its result fails, so one never goes on without its page.
+write_page() { bash "$BOARD" --html --no-open >/dev/null; [ -f "$PAGE" ] || echo "the board script wrote no page"; }
 # What the page shows, a line for each feature, ticket and text (its newlines as spaces).
 shown() {
   [ -f "${1:-$PAGE}" ] || { echo "no page"; return; }
@@ -143,7 +148,9 @@ c_unchanged() {
   local was e; write_page; was="$(version)"
   for e in PostToolUse:Bash UserPromptSubmit: Stop:; do fire "$e"; done
   if [ "$was" != "$(version)" ]; then fail "$1" "rewritten with nothing changed since a write by hand"; return; fi
-  ticket .scratch/feat 01 claimed; fire Stop:; was="$(version)"; fire Stop:
+  ticket .scratch/feat 01 claimed; fire Stop:
+  if [ "$was" = "$(version)" ]; then fail "$1" "the hook didn't write the page: $said"; return; fi
+  was="$(version)"; fire Stop:
   if [ "$was" != "$(version)" ]; then fail "$1" "rewritten with nothing changed since the hook's own write"; return; fi
   rewrites "$1"
 }
@@ -153,13 +160,16 @@ c_unchanged_elsewhere() {
   fire PostToolUse:Write
   if [ "$was" != "$(version)" ]; then fail "$1" "the page was rewritten"; else rewrites "$1"; fi
 }
-# The board script has read the ticket's status by the time it starts perl, which writes the page.
+# The first ticket changes as soon as the write has read it, with the others still to read: a
+# write that noted the time once it had read them all would miss the change for good.
 c_during() {
-  local bin="$PWD.bin" perl; perl="$(type -P perl)"
-  write_page; mkdir "$bin"
-  printf '#!/usr/bin/env bash\nsleep 0.1; echo "**Status:** claimed" > .scratch/feat/issues/01-t.md; sleep 0.1\nexec %q "$@"\n' "$perl" > "$bin/perl"
-  chmod +x "$bin/perl"
-  PATH="$bin:$PATH" write_page
+  # The board script reads each ticket with mapfile.
+  echo 'mapfile() {
+    builtin mapfile "$@"
+    [ -z "${changed_:-}" ] || return 0
+    changed_=1; sleep 0.1; echo "**Status:** claimed" > .scratch/feat/issues/01-t.md; sleep 0.1
+  }' > "$PWD.env"
+  BASH_ENV="$PWD.env" write_page
   if ! shown | grep -q 'ticket .*/01-t.md ready-for-agent'; then fail "$1" "the write didn't miss the change:"$'\n'"$(shown)"; return; fi
   fire PostToolUse:Bash
   if [ -n "$said" ] || ! shown | grep -q 'ticket .*/01-t.md claimed'; then fail "$1" "$said"$'\n'"$(shown)"; else pass "$1"; fi

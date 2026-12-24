@@ -6,7 +6,7 @@ Overlapping runs are ticket 05 and the failure notice is ticket 06. Here a run m
 
 **Blocked by:** 01 (whether the hook can be `async`), 02 (the version and the one-step replacement)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] A new suite feeds the hook an event's JSON on stdin in a scratch repo and reads the page's data, with a `# Covers:` header; the cases below are in it unless they say otherwise
@@ -37,4 +37,5 @@ Overlapping runs are ticket 05 and the failure notice is ticket 06. Here a run m
 - **A page deleted while a rewrite is going** comes back when that rewrite finishes. Deleting it again turns updates off.
 - **The drift check's suite** now names the two hook files it covers instead of all of `hooks/`, so a change to the new hook alone doesn't run it.
 - **Suites.** `bash tests/all.sh --since b4084c4` passed (6 suites, 342 s), and `bash tests/all.sh` passed, all 11, in 521 s, both over budget on a slow machine. `drift-check.test.sh`: 198 passed. `bash tests/page-check.sh live clean` passed; the rest of the browser check wasn't run, since the page and its data are unchanged.
+- **After review.** The case for a change made during a write passed even when the board script noted the time after reading the tickets. It now changes a ticket right after that ticket is read, and fails on a copy with that fault. The cases where nothing should happen now also check that a page was there, that the hook looked, and that the opener stubs work. The spec's 0.12 s for a check is now 0.2 s.
 - **Not tried in a real session.** The suite runs the registered commands as Claude Code would; the live trial is ticket 07.

@@ -100,6 +100,8 @@ hook_starts() {
   local -a lines=(); mapfile -t lines < "$log"; n="${#lines[@]}"
   [ "$before" = "$(page_version)" ] || did=rewritten
   if [ -n "$said" ]; then echo "FAIL - $name: the hook printed: $said"; failed=1
+  elif [ -n "$before" ] && [[ " ${lines[*]} " != *" find "* ]]; then
+    echo "FAIL - $name: the hook never looked for changes"; failed=1
   elif [ "$did" != "$want" ]; then echo "FAIL - $name: the page was $did (a command missing from CMDS?)"; failed=1
   elif [ "$n" -gt "$bound" ]; then
     echo "FAIL - $name: $n process starts, bound $bound:"; printf '%s\n' "${lines[@]}" | sort | uniq -c; failed=1
@@ -110,6 +112,7 @@ for n in 25 50; do
   build "$n"
   hook_starts "hook with no page, $n tickets" "$HOOK_NO_PAGE_BOUND" untouched
   "$BASH_BIN" "$BOARD" --html --no-open >/dev/null
+  [ -n "$(page_version)" ] || { echo "FAIL - setup: the board script wrote no page"; exit 1; }
   hook_starts "hook with nothing changed, $n tickets" "$HOOK_UNCHANGED_BOUND" untouched
   for f in .scratch/*/issues/*.md; do echo >> "$f"; done
   hook_starts "hook with every ticket changed, $n tickets" "$HOOK_REWRITE_BOUND" rewritten

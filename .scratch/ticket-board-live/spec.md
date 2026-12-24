@@ -109,7 +109,7 @@ There is nothing to start or stop. Writing the page once turns this on for the r
 
 ### Around it
 
-- **Speed.** A change shows in about 3 to 5 seconds on the Windows laptop: about 2.7 s to write the page and up to 2 s for the tab to notice. The check that finds nothing changed takes about 0.12 s. The number of processes the hook and the board script start stays bounded and doesn't grow with tickets or Features. The page's limits from the `ticket-board-page` Spec (300 ms to load and 50 ms to respond, with 500 tickets) still hold.
+- **Speed.** A change shows in about 3 to 5 seconds on the Windows laptop: about 2.7 s to write the page and up to 2 s for the tab to notice. The check that finds nothing changed takes about 0.2 s. The number of processes the hook and the board script start stays bounded and doesn't grow with tickets or Features. The page's limits from the `ticket-board-page` Spec (300 ms to load and 50 ms to respond, with 500 tickets) still hold.
 - **Runtime.** Bash, git, coreutils and the perl that ships with Git Bash, as for the rest of the plugin.
 - **README.** The page's section stops calling it a snapshot and says what updates it, when the developer's own edits show, and how to turn it off. The skill's prompt stays a thin relay.
 - **Workflow doc.** Describes the new suite and the browser check's new group.

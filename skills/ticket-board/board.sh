@@ -21,7 +21,7 @@
 # which version.js beside it repeats, so that an open tab can tell it has been
 # rewritten and reload. Each file is replaced whole, and neither until both are written.
 # The page's modification time is the moment this run began reading, not when it finished:
-# hooks/board-refresh.sh rewrites the page when anything under .scratch/ changed after it.
+# hooks/board-refresh.sh rewrites the page when the tickets changed after it.
 # A feature name is also the feature the page starts on. --no-open writes the page without
 # opening it, and does nothing without --html. The run neither waits for the opener nor
 # fails when it does, or when there is none.

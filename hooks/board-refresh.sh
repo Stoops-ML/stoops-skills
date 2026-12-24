@@ -13,8 +13,8 @@
 #
 # Always silent, and always exits 0: text from a prompt hook would go into Claude's
 # context, and a board that is behind must never disturb the work.
-# Runs after every tool call, and process starts are slow on Windows, so it starts
-# none when there is no page and one when nothing has changed.
+# It runs often, and process starts are slow on Windows, so it starts none when there
+# is no page and one when nothing has changed.
 
 exec >/dev/null 2>&1
 trap 'exit 0' EXIT
@@ -25,7 +25,7 @@ board="${BASH_SOURCE[0]%/*}/../skills/ticket-board/board.sh"   # hooks.json give
 IFS= read -r -N 10000000 event
 cwd='^[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)+)"'
 [[ ${event#*\"cwd\"} =~ $cwd ]] || exit
-printf -v dir %b "${BASH_REMATCH[1]}"   # undoes JSON's escapes
+printf -v dir %b "${BASH_REMATCH[1]}"   # undoes the JSON escapes Claude Code writes: not `\/`, which it doesn't
 cd -P -- "$dir" || exit
 
 # The nearest directory up from there with a .git, which is a file in a worktree.
