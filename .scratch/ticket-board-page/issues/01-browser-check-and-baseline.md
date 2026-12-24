@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] One command, documented in the workflow doc, runs the check and exits non-zero naming each failed case; a filter runs one group of cases
@@ -48,6 +48,8 @@ Where it goes, from nine runs of a throwaway copy with `$EPOCHREALTIME` marks (m
 | encoding the data (`perl`) | 213 |
 | writing the page | 88 |
 | the final `cd && pwd` | 35 |
+
+The parts are medians from a separate set of runs, of the marked copy, whose median total was 2.3 s (2.0 to 2.9 s), so compare them as shares of a run, and compare later totals with the 2.0 s above.
 
 The loading time is bash reading bytes, not opening files: opening the 71 ticket files takes 20 ms, `mapfile` of their 285 KB takes about 1.1 s whether as 71 files or one, and `perl` reads all 71 in about 80 ms. So the cost grows with the text in the tickets.
 

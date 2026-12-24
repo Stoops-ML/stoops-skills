@@ -26,3 +26,4 @@
 ## Notes
 
 - Until ticket 05, a Feature argument with `--html` writes the whole board and starts on the board.
+- Ticket 01 found that today's ticket table scrolls sideways inside its card at 400 px (669 px in 334), which the browser check's `narrow` group doesn't see, as it measures only the page. When replacing the table, make that group also fail on any part of the board that scrolls sideways.

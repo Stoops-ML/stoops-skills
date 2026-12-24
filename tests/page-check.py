@@ -91,13 +91,13 @@ def big_repo(repo: Path) -> None:
         for n in range(1, 21):
             ticket(
                 repo, name, n, f"Ticket {n} of area {f}: tidy the {BIG_STATUSES[n % 8]} path",
-                BIG_STATUSES[(n + f) % 8], f"{n - 1:02}" if n % 3 == 0 else "none",
-                "research" if f % 5 == 0 else "", body,
+                BIG_STATUSES[(n + f) % 8], blocked=f"{n - 1:02}" if n % 3 == 0 else "none",
+                type_="research" if f % 5 == 0 else "", body=body,
             )
 
 
 @contextmanager
-def written_page(build, *args: str):
+def written_url(build, *args: str):
     """A scratch repo made by `build`, with its page written; gives the page's address."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # under main's scratch directory
         repo = Path(tmp) / "repo"
@@ -147,16 +147,16 @@ OPEN = [f"{LONG}/01", f"{LONG}/02", "export/01", "login/02", "login/03"]
 
 
 def group_list(browser) -> None:
-    with written_page(small_repo) as url, opened(browser, url) as (page, _, _):
+    with written_url(small_repo) as url, opened(browser, url) as (page, _, _):
         got = rows(page)
         check("list: the open tickets are listed, by feature and number", got == OPEN, got)
-        opens = page.inner_text("#open-count"), page.inner_text("#closed-count")
-        check("list: the headline counts open and closed tickets", opens == ("5", "2"), opens)
+        counts = page.inner_text("#open-count"), page.inner_text("#closed-count")
+        check("list: the headline counts open and closed tickets", counts == ("5", "2"), counts)
         check("list: a feature with only a Spec is listed with its note", page.locator("#rows", has_text="spec, no tickets yet").count() == 1)
 
 
 def group_filter(browser) -> None:
-    with written_page(small_repo) as url, opened(browser, url) as (page, _, _):
+    with written_url(small_repo) as url, opened(browser, url) as (page, _, _):
         page.select_option("#f-feature", "login")
         got = rows(page)
         check("filter: the feature filter narrows the tickets to that feature", got == ["login/02", "login/03"], got)
@@ -166,7 +166,7 @@ def group_filter(browser) -> None:
 
 
 def group_search(browser) -> None:
-    with written_page(small_repo) as url, opened(browser, url) as (page, _, _):
+    with written_url(small_repo) as url, opened(browser, url) as (page, _, _):
         page.fill("#f-title", "UNLOCK")
         got = rows(page)
         check("search: finds a title whatever its case", got == ["login/03"], got)
@@ -182,7 +182,7 @@ def group_search(browser) -> None:
 
 
 def group_clean(browser) -> None:
-    with written_page(small_repo) as url, opened(browser, url) as (page, errors, requests):
+    with written_url(small_repo) as url, opened(browser, url) as (page, errors, requests):
         # Use the page, so that a handler that throws or fetches is seen.
         page.select_option("#f-feature", "login")
         page.fill("#f-title", "lock")
@@ -196,7 +196,7 @@ def group_clean(browser) -> None:
 
 
 def group_narrow(browser) -> None:
-    with written_page(small_repo) as url, opened(browser, url, width=NARROW) as (page, _, _):
+    with written_url(small_repo) as url, opened(browser, url, width=NARROW) as (page, _, _):
         listed = len(rows(page))
         wide, view = page.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
         check(f"narrow: the page does not scroll sideways at {NARROW} px", listed > 0 and wide <= view, f"{wide} px wide in {view}, {listed} rows")
@@ -216,7 +216,7 @@ APPLY = """value => {
 
 def group_speed(browser) -> None:
     # --all, so that today's page holds all 500 and not only the open ones.
-    with written_page(big_repo, "--all") as url:
+    with written_url(big_repo, "--all") as url:
         loads, filters, listed, narrowed = [], [], 0, 0
         for _ in range(5):
             context = browser.new_context(viewport={"width": 1280, "height": 800})
