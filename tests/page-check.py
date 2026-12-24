@@ -1446,7 +1446,7 @@ def group_age(browser) -> None:
 
 # An open tab that follows the page as it is rewritten
 
-NOTICE = 5000  # ms: the page looks every 2 seconds, with room for a slow machine
+NOTICE_TIMEOUT = 5000  # ms: the page looks every 2 seconds, with room for a slow machine
 
 
 def live_repo(repo: Path) -> None:
@@ -1457,7 +1457,7 @@ def live_repo(repo: Path) -> None:
 def shows(page, text: str) -> bool:
     """Whether `text` comes up in the part of the page showing, with nobody touching the tab."""
     try:
-        page.wait_for_function("t => document.querySelector('main').innerText.includes(t)", arg=text, timeout=NOTICE)
+        page.wait_for_function("t => document.querySelector('main').innerText.includes(t)", arg=text, timeout=NOTICE_TIMEOUT)
         return True
     except PlaywrightError:
         return False
@@ -1486,7 +1486,7 @@ def group_live(browser) -> None:
 
         (repo / ".scratch/login/issues/02-t.md").unlink()
         write_page(repo)
-        ticket_tab.wait_for_function("!document.querySelector('#board').hidden", timeout=NOTICE)
+        ticket_tab.wait_for_function("!document.querySelector('#board').hidden", timeout=NOTICE_TIMEOUT)
         got = title(ticket_tab), rows(ticket_tab)
         check("live: a tab whose ticket has gone shows the board", got[0] == "" and "login/03" in got[1] and "login/02" not in got[1], got)
         check("live: no script errors", not errors, errors)
@@ -1506,7 +1506,7 @@ def group_live(browser) -> None:
         counts = []
         for version in ("one", "two", "one"):
             write(version_file, 'window.boardLatest = {"version":"%s"};\n' % version)
-            page.wait_for_timeout(5000)
+            page.wait_for_timeout(NOTICE_TIMEOUT)
             counts.append(len(loads))
         check("live: a version the page doesn't have reloads it once, and never again", counts == [1, 2, 2], counts)
         check("live: no script errors when they disagree", not errors, errors)

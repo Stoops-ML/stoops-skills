@@ -1186,9 +1186,9 @@
   setInterval(lookForNewer, 2000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) lookForNewer(); });
 
-  // The named feature's page, when the address names nothing. A tab that reloaded itself for this
-  // version was on the board, and stays there.
-  if (!location.hash && data.start && reloadedFor.indexOf(data.version) < 0) history.replaceState(null, "", featureHref(data.start));
+  // The named feature's page, when the address names nothing. A tab that has reloaded itself
+  // was on the board, and stays there.
+  if (!location.hash && data.start && !reloadedFor.length) history.replaceState(null, "", featureHref(data.start));
   load();
   syncControls();
   route();

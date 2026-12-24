@@ -6,7 +6,7 @@ A throwaway prototype confirmed the mechanism in Chrome from disk: add a script 
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] Two writes one after the other, in the same second, have different versions, and the version file matches the page (`tests/ticket-board.test.sh`)
@@ -21,7 +21,7 @@ A throwaway prototype confirmed the mechanism in Chrome from disk: add a script 
 - [x] A tab that becomes visible checks at once (same, or manual if headless Chrome can't show it)
 - [x] The no-network checks allow the page's own version file, loaded from disk, and nothing else (same)
 - [x] `bash tests/ticket-perf.test.sh` passes with the `--html` bound unchanged, or raised by a fixed number with the reason in the comments
-- [ ] `bash tests/page-check.sh` passes, its `speed` group included, and the result is in the comments
+- [x] `bash tests/page-check.sh` passes, its `speed` group included, and the result is in the comments
 - [x] The workflow doc lists the browser check's new group
 - [x] `bash tests/all.sh --since <base>` passes
 
@@ -34,5 +34,6 @@ A throwaway prototype confirmed the mechanism in Chrome from disk: add a script 
 - **Becoming visible** is checked by stopping the page's clock and sending the event, not by really switching tabs.
 - **Process count.** `--html` starts 2 processes at 25 and 50 tickets; the bound is still 5.
 - **Suites.** `bash tests/all.sh --since 29e1d11` passed (4 suites). `bash tests/all.sh` passed, all 10, in 475 s on a slow machine (budget 300 s); `drift-check.test.sh` 198 passed.
-- **Browser check: not passed whole yet, on `speed`'s load limit.** The laptop was slow all session and the page before this ticket misses the limit too. Load medians in ms, limit 300, each pair run back to back: before 410, 418, 359, 401, 311; after 412, 414, 388, 316, 303. The other limits held in the whole runs.
-- **Two cases failed once each in whole runs.** "feature: with neither a Spec nor a map" is the flaky case ticket 08 of `ticket-board-page` notes. "theme: the choice is remembered" (and the case after it) then passed in 22 runs with this page and 22 with the old one; the cause isn't known.
+- **Browser check: passed whole on the final code, with little room on `speed`'s load limit.** Medians of five: loaded in 295 ms (slowest 343), filter 29 ms, first search 35 ms, first ticket opened 30 ms, a later one 12 ms. Most runs that session missed the load limit, the three just before it included (319, 399, 349 ms). The laptop was slow, and the page before this ticket missed it too. Load medians in ms, limit 300, each pair run back to back: before 410, 418, 359, 401, 311; after 412, 414, 388, 316, 303. The other limits held in the whole runs.
+- **After review.** Two runs that overlap could leave one's page beside the other's version, and a tab on the older page would then not update. A run now checks the page once it has written the version file, and corrects the version if another run's page is there. A test holds one run between its two files while another runs whole; it failed before the fix. New too: a page that can't be replaced leaves everything as it was, and two runs at once are tested over an existing page.
+- **Two other cases failed once each in whole runs.** "feature: with neither a Spec nor a map" is the flaky case ticket 08 of `ticket-board-page` notes. "theme: the choice is remembered" (and the case after it) then passed in 22 runs with this page and 22 with the old one; the cause isn't known.

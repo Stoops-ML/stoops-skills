@@ -19,7 +19,7 @@
 # next command and the time it was written, prints its path
 # last and opens it with the platform's opener. Each page written has its own version,
 # which version.js beside it repeats, so that an open tab can tell it has been
-# rewritten and reload; both files are replaced whole, or on a failure not at all. A feature name is also the feature
+# rewritten and reload. Each file is replaced whole, and neither until both are written. A feature name is also the feature
 # the page starts on. --no-open writes the page without opening it, and does
 # nothing without --html. The run
 # neither waits for the opener nor fails when it does, or when there is none.
@@ -61,7 +61,7 @@ record() { local r; printf -v r '%s\n' "${@//$'\n'/}"; records+="$r"; }
 write_page() {   # write_page <root> <open> <closed> <start feature or empty> <page.html> <page> <version file>, reading $records on stdin
   perl -MJSON::PP -MTime::HiRes=gettimeofday,sleep -e '
     binmode STDIN; binmode STDOUT;
-    my ($root, $open, $closed, $start, $source, $page, $latest) = @ARGV;
+    my ($root, $open, $closed, $start, $source, $page, $version_file) = @ARGV;
     my $js = JSON::PP->new->allow_nonref;
     sub field { my $v = <STDIN>; defined $v or die "board.sh: truncated page data\n"; chomp $v; $v }
     sub json { my $e = $js->encode($_[0]); $e =~ s/</\\u003c/g; $e =~ s/>/\\u003e/g; $e =~ s/&/\\u0026/g; $e }
@@ -156,8 +156,18 @@ write_page() {   # write_page <root> <open> <closed> <start feature or empty> <p
       die "board.sh: cannot replace $file: $why\n";
     }
     finish($page, $html);
-    finish($latest, "window.boardLatest = {\"version\":" . json($version) . "};\n");
-    replace($_) for $page, $latest;
+    sub finish_version { finish($version_file, "window.boardLatest = {\"version\":" . json($_[0]) . "};\n") }
+    finish_version($version);
+    replace($_) for $page, $version_file;
+    # Another run may have replaced the page in between, and this one then put its own version over
+    # the other. Whichever run writes the version file last looks after it, so the two end up the same.
+    for (my $written = $version;;) {
+      open my $there, "<:raw", $page or last;
+      my ($shown) = do { local $/; <$there> } =~ /,"version":"([-\d]+)"/;
+      last if !defined $shown || $shown eq $written;
+      finish_version($written = $shown);
+      replace($version_file);
+    }
   ' "$@"
 }
 # A feature directory's tickets in number order, ties in glob order (bytewise, under
@@ -272,12 +282,12 @@ for i in "${!features[@]}"; do
 done
 
 [ "$html" = yes ] || exit 0
-page=.scratch/.status/index.html
+page=.scratch/.status/index.html; version_file=.scratch/.status/version.js
 [ -d .scratch/.status ] || mkdir -p .scratch/.status || exit 1
 printf '*\n' > .scratch/.status/.gitignore || exit 1
 # The repo root as the system writes it, but with forward slashes (the page turns them).
 root="$(pwd -W 2>/dev/null || pwd)"
-printf '%s' "$records" | write_page "$root" "$page_open" "$page_closed" "$name" "$here/page.html" "$page" .scratch/.status/version.js || exit 1
+printf '%s' "$records" | write_page "$root" "$page_open" "$page_closed" "$name" "$here/page.html" "$page" "$version_file" || exit 1
 page_abs="${root%/}/$page"
 echo
 echo "Page: $page_abs"

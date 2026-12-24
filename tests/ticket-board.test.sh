@@ -542,13 +542,14 @@ c_versions_differ() {
 }
 page_files() { ls -A .scratch/.status | tr '\n' ' '; }   # what is in the page's directory
 PAGE_FILES=".gitignore index.html version.js "
-# The disk fills up as the board finishes its nth file: that close fails. The repo's state holds a page.
-c_write_fails() {   # c_write_fails <name> <n>
+# The disk fills up as the board finishes its nth file: that close fails. Or, with `rename`, no
+# file can be replaced. The repo's state holds a page.
+c_write_fails() {   # c_write_fails <name> <n|rename>
   local before after code
   mkdir "$PWD.lib"
   cat > "$PWD.lib/DiskFull.pm" <<'EOF'
 package DiskFull;
-my $left = $ENV{DISK_FULL_AT};
+my $left = $ENV{DISK_FULL_AT} =~ /^\d+$/ ? $ENV{DISK_FULL_AT} : 0;
 BEGIN {
   *CORE::GLOBAL::close = sub (;*) {
     my $file = ref $_[0] ? $_[0] : caller() . "::$_[0]";
@@ -558,6 +559,7 @@ BEGIN {
     $! = 28;
     return 0;
   };
+  *CORE::GLOBAL::rename = sub { $! = 13; return 0 } if $ENV{DISK_FULL_AT} eq "rename";
 }
 1;
 EOF
@@ -565,7 +567,7 @@ EOF
   ticket .scratch/a 02 claimed
   DISK_FULL_AT="$2" PERL5LIB="$PWD.lib" PERL5OPT=-MDiskFull bash "$BOARD" --html --no-open >/dev/null 2>"$PWD.said"; code=$?
   after="$(cksum "$PAGE" "$VERSION_FILE")"
-  if [ "$code" = 0 ] || ! grep -q 'cannot write' "$PWD.said"; then fail "$1" "the write didn't fail (exit $code): $(cat "$PWD.said")"
+  if [ "$code" = 0 ] || ! grep -Eq 'cannot (write|replace)' "$PWD.said"; then fail "$1" "the write didn't fail (exit $code): $(cat "$PWD.said")"
   elif [ "$before" != "$after" ]; then fail "$1" "before:"$'\n'"$before"$'\n'"after:"$'\n'"$after"
   elif [ "$(page_files)" != "$PAGE_FILES" ]; then fail "$1" "left behind: $(page_files)"
   else pass "$1"; fi
@@ -574,15 +576,43 @@ c_two_at_once() {
   local i p codes="" want
   bash "$BOARD" --html --no-open >/dev/null; want="$(page_data)"   # this copy's own path is in it
   for i in 1 2 3; do
-    rm -f "$PAGE"
     bash "$BOARD" --html --no-open >/dev/null 2>>"$PWD.said" & p=$!
     bash "$BOARD" --html --no-open >/dev/null 2>>"$PWD.said"; codes+="$? "
     wait "$p"; codes+="$? "
-    if [ "$want" = none ] || [ "$(page_data)" != "$want" ] || [ "$(tail -1 "$PAGE")" != "</html>" ] || [ -z "$(latest_version)" ]; then
-      fail "$1" "round $i left a page that isn't whole"; return
+    if [ "$want" = none ] || [ "$(page_data)" != "$want" ] || [ "$(tail -1 "$PAGE")" != "</html>" ] || [ "$(latest_version)" != "$(page_version)" ]; then
+      fail "$1" "round $i left a page that isn't whole, or another version file"; return
     fi
   done
   if [ "$codes" != "0 0 0 0 0 0 " ]; then fail "$1" "exit codes $codes: $(cat "$PWD.said")"
+  elif [ "$(page_files)" != "$PAGE_FILES" ]; then fail "$1" "left behind: $(page_files)"
+  else pass "$1"; fi
+}
+# One run is held between putting its page in place and its version file, while another runs whole.
+c_overtaken() {
+  local p i held
+  mkdir "$PWD.lib"
+  cat > "$PWD.lib/Held.pm" <<'EOF'
+package Held;
+my $calls = 0;
+BEGIN {
+  *CORE::GLOBAL::rename = sub {
+    if (++$calls == 2) {
+      open my $mark, ">", "$ENV{HELD}.held" or die;
+      for (1 .. 300) { last if -e "$ENV{HELD}.go"; select undef, undef, undef, 0.1 }
+    }
+    return CORE::rename($_[0], $_[1]);
+  };
+}
+1;
+EOF
+  rm "$PAGE" "$VERSION_FILE"
+  HELD="$PWD" PERL5LIB="$PWD.lib" PERL5OPT=-MHeld bash "$BOARD" --html --no-open >/dev/null & p=$!
+  for ((i = 0; i < 300; i++)); do [ -e "$PWD.held" ] && break; sleep 0.1; done
+  held="$(page_version)"
+  bash "$BOARD" --html --no-open >/dev/null
+  : > "$PWD.go"; wait "$p"
+  if [ ! -e "$PWD.held" ] || [ -z "$held" ] || [ "$held" = "$(page_version)" ]; then fail "$1" "the second run didn't overtake the first"
+  elif [ "$(latest_version)" != "$(page_version)" ]; then fail "$1" "page $(page_version), version file $(latest_version)"
   elif [ "$(page_files)" != "$PAGE_FILES" ]; then fail "$1" "left behind: $(page_files)"
   else pass "$1"; fi
 }
@@ -592,7 +622,9 @@ t_version() {   # the page's version, the version file and the one-step replacem
   bash "$BOARD" --html >/dev/null   # the page the next cases start from
   queue c_write_fails "version: a write that fails on the page leaves the old page and version file, and nothing else" 1
   queue c_write_fails "version: so does one that fails on the version file" 2
-  queue c_two_at_once "version: two runs at once both succeed and leave one whole page"
+  queue c_write_fails "version: so does one that can't replace the page" rename
+  queue c_two_at_once "version: two runs at once both succeed and leave one whole page and its version"
+  queue c_overtaken "version: a run overtaken by another leaves the version of the page that is there"
 }
 
 # The command each Feature's frontier ticket is started with, as `<feature>: <command>; ...`.
