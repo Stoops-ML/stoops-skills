@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The timeout is 120 seconds (`tests/drift-check.test.sh`, the `hooks.json` case)
 

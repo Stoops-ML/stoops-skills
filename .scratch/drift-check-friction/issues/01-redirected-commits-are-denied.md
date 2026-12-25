@@ -6,7 +6,7 @@ Found in a retrospective on 2026-12-25: 17 of 19 agents building tickets in one 
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] A commit followed by `2>&1`, `>`, `>>`, `>|`, `&>`, `&>>`, `<` or `>&2` is checked as the commit alone is: denied with message 1 without an area file or trailer, allowed with one (`tests/drift-check.test.sh`, the `redirection:` cases)
 - [x] The same for PowerShell's `2>&1`, `2>$null`, `>`, `>>`, `*>` and `*>&1` (same)
