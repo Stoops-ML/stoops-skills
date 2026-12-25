@@ -392,6 +392,19 @@ drift_ignore() {
   git commit -q -m 'Add .drift-ignore'
 }
 
+# Two repos beside the case's own: CONFORMED, which has adopted the workflow,
+# and PLAIN, which hasn't, each with a source file staged.
+other_repos() {
+  CONFORMED="$REPO.conformed"
+  PLAIN="$REPO.plain"
+  cp -r "$FIXTURES/adopted" "$CONFORMED"
+  cp -r "$FIXTURES/seed" "$PLAIN"
+  (cd "$CONFORMED" && stage src/other.ts)
+  (cd "$PLAIN" && stage src/other.ts)
+}
+
+DENY_DIRECTORY='Drift check can'\''t work out which directory this commit goes to. Commit with a literal path, such as git -C /path/to/repo commit -m "…".'
+
 # --- cases -------------------------------------------------------------------
 
 for TOOL in Bash PowerShell; do
@@ -467,6 +480,112 @@ Requirements: unchanged — pure rename, no behaviour'"
     cd "$WORK" || exit 1
     run_hook "$TOOL" "git -C '$REPO_DIR' commit -m \"Add app\""
     assert_deny "$(deny_1 'src/app.ts')"
+    case_end
+  fi
+
+  # --- the directory a commit goes to ---
+
+  if [ "$TOOL" = Bash ]; then
+    FOLLOWED=('cd DIR && git commit -m x' 'cd DIR; git commit -m x' $'cd DIR\ngit commit -m x'
+      $'cd DIR &&\ngit commit -m x' 'cd -- DIR && git commit -m x' 'cd -P DIR && git commit -m x'
+      'pushd DIR && git commit -m x && popd' 'pushd DIR >/dev/null; git commit -m x'
+      'git status && cd DIR && git commit -m x' 'cd DIR || exit 1; git commit -m x'
+      '(cd DIR && git commit -m x)' 'cd DIR && { git commit -m x; }'
+      'echo $(date -u) && cd DIR && git commit -m x'
+      'if true; then echo hi; fi; cd DIR && git commit -m x' 'for f in a; do echo; done; cd DIR && git commit -m x'
+      'case x in x) echo ;; esac; cd DIR && git commit -m x')
+  else
+    FOLLOWED=('cd DIR; git commit -m x' $'Set-Location DIR\ngit commit -m x'
+      'Set-Location -Path DIR; git commit -m x' 'set-location -LiteralPath DIR; git commit -m x'
+      'sl DIR; git commit -m x' 'Push-Location DIR; git commit -m x; Pop-Location'
+      'pushd DIR | Out-Null; git commit -m x' 'Set-Location DIR; if ($?) { git commit -m x }'
+      'if (Test-Path x) { echo hi }; Set-Location DIR; git commit -m x' '(Set-Location DIR); git commit -m x')
+  fi
+  for COMMAND in "${FOLLOWED[@]}"; do
+    if case_start "$TOOL: directory: \`${COMMAND//$'\n'/ ⏎ }\` is checked in DIR" adopted; then
+      other_repos
+      stage src/app.ts
+      run_hook "$TOOL" "${COMMAND/DIR/\'$PLAIN\'}"
+      assert_allow
+      cd "$PLAIN" || exit 1
+      run_hook "$TOOL" "${COMMAND/DIR/\'$CONFORMED\'}"
+      assert_deny "$(deny_1 'src/other.ts')"
+      case_end
+    fi
+  done
+
+  # Each has a commit whose directory the hook can't work out.
+  if [ "$TOOL" = Bash ]; then
+    UNKNOWN=('git -C "$PWD" commit -m x' 'git -C $(pwd) commit -m x' 'git -C "$(git rev-parse --show-toplevel)" commit -m x'
+      'git -C $(git rev-parse --show-toplevel) commit -m x' 'git -C `git rev-parse --show-toplevel` commit -m x'
+      'git -C ~/repo commit -m x' 'cd "$REPO" && git commit -m x' 'cd $(git rev-parse --show-toplevel) && git commit -m x'
+      'cd && git commit -m x' 'cd - && git commit -m x' 'cd no-such-dir; git commit -m x' 'popd; git commit -m x'
+      'true || cd .. ; git commit -m x' 'cd .. || true; git commit -m x' 'true && cd ..; git commit -m x'
+      'if false; then cd ..; fi; git commit -m x' 'if false; then
+  echo
+  cd ..
+fi
+git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x' 'cd .. & git commit -m x')
+  else
+    UNKNOWN=('git -C "$PWD" commit -m x' 'git -C $env:REPO commit -m x' 'git -C (Get-Location) commit -m x'
+      'git -C (Resolve-Path .) commit -m x' 'Set-Location $env:REPO; git commit -m x'
+      'Set-Location (Join-Path $a b); git commit -m x' 'cd "$(pwd)"; git commit -m x' 'Set-Location; git commit -m x'
+      'Set-Location -StackName s; git commit -m x' 'Pop-Location; git commit -m x'
+      'if ($false) { Set-Location .. }; git commit -m x')
+  fi
+  for COMMAND in "${UNKNOWN[@]}"; do
+    if case_start "$TOOL: directory: \`${COMMAND//$'\n'/ ⏎ }\` can't be worked out" adopted; then
+      other_repos
+      stage src/app.ts
+      run_hook "$TOOL" "$COMMAND"
+      assert_deny "$DENY_DIRECTORY"
+      cd "$PLAIN" || exit 1
+      run_hook "$TOOL" "$COMMAND"
+      assert_allow
+      case_end
+    fi
+  done
+
+  if case_start "$TOOL: directory: a literal absolute path after an unknown one is followed" adopted; then
+    other_repos
+    stage src/app.ts
+    run_hook "$TOOL" "cd \$SOMEWHERE; git -C '$CONFORMED' commit -m x"
+    assert_deny "$(deny_1 'src/other.ts')"
+    run_hook "$TOOL" "cd \$SOMEWHERE; git -C '$PLAIN' commit -m x"
+    assert_allow
+    run_hook "$TOOL" "cd \$SOMEWHERE; git -C src commit -m x"
+    assert_deny "$DENY_DIRECTORY"
+    case_end
+  fi
+
+  if case_start "$TOOL: directory: steps add up: cd, then a relative git -C" adopted; then
+    other_repos
+    run_hook "$TOOL" "cd '$CONFORMED/src'; git -C .. commit -m x"
+    assert_deny "$(deny_1 'src/other.ts')"
+    case_end
+  fi
+
+  if case_start "$TOOL: directory: a cd inside ( … ) ends with it" adopted; then
+    other_repos
+    stage src/app.ts
+    run_hook "$TOOL" "(cd '$PLAIN'); git commit -m x"
+    if [ "$TOOL" = Bash ]; then
+      assert_deny "$(deny_1 'src/app.ts')"
+    else
+      assert_allow   # PowerShell's ( … ) keeps a change of location
+    fi
+    case_end
+  fi
+
+  if case_start "$TOOL: directory: a second commit in an adopted repo isn't missed" adopted; then
+    other_repos
+    stage src/app.ts
+    run_hook "$TOOL" "git -C '$PLAIN' commit -m x; git -C '$CONFORMED' commit -m x"
+    assert_deny "$DENY_UNSEEABLE"
+    run_hook "$TOOL" "git -C '$PLAIN' commit -m x; git commit -m x"
+    assert_deny "$DENY_UNSEEABLE"
+    run_hook "$TOOL" "git -C '$PLAIN' commit -m x; git -C '$PLAIN' commit -m x"
+    assert_allow
     case_end
   fi
 
