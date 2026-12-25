@@ -1,6 +1,6 @@
 # 03: The check follows the commit to its directory
 
-Status: ready-for-agent
+Status: resolved
 
 **What to build:** A commit is checked in the repo it goes to, and the README says what the drift check is and isn't.
 

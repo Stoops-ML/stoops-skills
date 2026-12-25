@@ -1,6 +1,6 @@
 # 04: The trace check reads git trees
 
-Status: ready-for-agent
+Status: resolved
 
 **What to build:** The hook hands the trace check two trees instead of building two checkouts, and the trace check decides which changed files matter.
 

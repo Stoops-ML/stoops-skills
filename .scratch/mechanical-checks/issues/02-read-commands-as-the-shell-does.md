@@ -1,6 +1,6 @@
 # 02: Comments, redirects, continuations and heredocs are read as the shell reads them
 
-Status: ready-for-agent
+Status: resolved
 
 **What to build:** The hook's reading of a Bash or PowerShell command no longer trips over forms ordinary work produces.
 

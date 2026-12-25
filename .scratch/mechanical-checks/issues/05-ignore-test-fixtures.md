@@ -1,6 +1,6 @@
 # 05: `.drift-ignore` excludes test fixtures from the ID scan
 
-Status: ready-for-agent
+Status: resolved
 
 **What to build:** A test fixture holding a made-up Requirement ID can be committed once `.drift-ignore` lists it.
 

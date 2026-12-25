@@ -1,6 +1,6 @@
 # 01: Renames are checked, and non-commit commands exit early
 
-Status: ready-for-agent
+Status: resolved
 
 **What to build:** A source file renamed to an exempt path is still checked, and a shell command with no commit in it costs next to nothing.
 
