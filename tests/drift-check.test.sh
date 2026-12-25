@@ -245,6 +245,25 @@ stage() {
   done
 }
 
+# Leave a merge of branch "feature" conflicted, resolved and staged, ready for
+# `git commit`. Both sides change src/app.ts, each under its own trailer.
+conflicted_merge() {
+  local trailer='Requirements: unchanged — pure rename, no behaviour' main
+  main="$(git symbolic-ref --short HEAD)"
+  stage src/app.ts
+  git commit -q -m 'Add app' -m "$trailer"
+  git checkout -q -b feature
+  echo theirs > src/app.ts
+  git commit -q -a -m 'Rename on feature' -m "$trailer"
+  git checkout -q "$main"
+  echo ours > src/app.ts
+  git commit -q -a -m 'Rename on main' -m "$trailer"
+  if git merge -q feature >/dev/null 2>&1; then fail "the merge should conflict"; fi
+  echo resolved > src/app.ts
+  git add src/app.ts
+  if ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then fail "a merge should be in progress"; fi
+}
+
 # Run the hook as Claude Code would for tool $1 with command $2.
 # Sets HOOK_STATUS, HOOK_STDOUT, DECISION (allow|deny) and REASON.
 run_hook() {
@@ -362,7 +381,18 @@ Requirements: unchanged — pure rename, no behaviour'"
     case_end
   fi
 
-  for COMMAND in 'git merge feature' 'git rebase main' 'git cherry-pick abc123' 'git revert HEAD' 'git status' 'ls -la' 'echo git commit'; do
+  # Reproduction for ticket implement-spec 03: this pins what the hook does
+  # today, not what it should do. That is still to be decided.
+  if case_start "$TOOL: merge: \`git commit\` finishing a conflicted merge is denied (pins current behaviour)" adopted; then
+    conflicted_merge
+    run_hook "$TOOL" 'git commit --no-edit'
+    assert_deny "$(deny_1 'src/app.ts')"
+    run_hook "$TOOL" "git commit -m \"Merge branch 'feature'\""
+    assert_deny "$(deny_1 'src/app.ts')"
+    case_end
+  fi
+
+  for COMMAND in 'git merge feature' 'git rebase main''git cherry-pick abc123' 'git revert HEAD' 'git status' 'ls -la' 'echo git commit'; do
     if case_start "$TOOL: \`$COMMAND\` passes" adopted; then
       stage src/app.ts
       run_hook "$TOOL" "$COMMAND"
