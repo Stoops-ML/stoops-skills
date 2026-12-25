@@ -27,6 +27,13 @@
 
 set -euo pipefail
 
+# The hook runs on every shell command, so one with no "commit" in it exits
+# here, before anything else starts. Only input that looks like a whole JSON
+# object may: empty or cut-off input goes on to perl, which fails on it. A
+# command that spells the word in pieces (git com''mit) is a documented limit.
+input="$(cat)"   # a failed read fails the hook
+[[ "$input" != '{'*'}' || "$input" == *commit* ]] || exit 0
+
 # Reads the PreToolUse JSON on stdin and finds the first `git … commit` in
 # tool_input.command, tokenizing it with bash or PowerShell quoting rules.
 # Prints NUL-terminated key/value pairs: "cwd" once, then for a commit "commit"
@@ -64,6 +71,27 @@ my $end_word = sub {
   ($word, $in_word, $expands, $nesting) = ('', 0, 0, 0);
 };
 my %ps_escapes = (n => "\n", t => "\t", r => "\r", 0 => "\0");
+
+# The redirections left out of a segment's words, since the shell takes them and
+# git never sees them. Each is matched whole, up to a blank or a separator, with
+# a target that is plainly one name: a path, "…" or '…', holding at most $NAME.
+# Any other redirection stays in the words, so a commit that has one is
+# unseeable: its target may run a command, or end sooner than it seems to and
+# leave a path.
+my $variable = qr/\$[A-Za-z_][A-Za-z0-9_]*/;
+my $quoted = qr/'[ -&(-~]*'|"(?:[ !#%-\[\]-_a-~]|$variable)*"/;
+my $redirection = $powershell
+  ? qr/(?:[1-6*]>&1|[1-6*]?>>?[ \t]*(?:$quoted|(?:[A-Za-z0-9_.\/\\:~-]|$variable)+))(?=[ \t\n;|]|\z)/
+  : qr/(?:[0-9]?>&[0-9]|(?:&>>?|[0-9]?(?:>>|>\||>|<))[ \t]*(?:$quoted|(?:[A-Za-z0-9_.\/:~-]|$variable)+))(?=[ \t\n;|&]|\z)/;
+
+# The length of the redirection at position $_[0], or 0. One can only start
+# where a word could.
+sub redirection_at {
+  my ($at) = @_;
+  return 0 if $in_word || $nesting;
+  pos($command) = $at;
+  return $command =~ /\G$redirection/gc ? $+[0] - $at : 0;
+}
 
 # Whether the shell would expand a `$` at position $_[0] of $_[1].
 sub expansion_at {
@@ -113,6 +141,8 @@ for (my $i = 0; $i < @c; $i++) {
     ($word, $in_word) = ($word . $body, 1);
     $expands ||= $body_expands;
     $i += $length - 1;
+  } elsif ($ch =~ /[<>&0-9*]/ && (my $redirected = redirection_at($i))) {
+    $i += $redirected - 1;
   } elsif ($ch eq "'") {
     $in_word = 1;
     while (++$i < @c) {
@@ -366,7 +396,7 @@ while IFS= read -r -d '' key && IFS= read -r -d '' value; do
     unseeable) unseeable=1 ;;
     unreadable) unreadable=1 ;;
   esac
-done < <(perl -e "$PARSE_INPUT")
+done < <(perl -e "$PARSE_INPUT" <<<"$input")
 wait $!   # a parse failure must fail the hook, not read as "no commit"
 
 [ "$is_commit" -eq 1 ] || exit 0
@@ -666,12 +696,13 @@ check_traces() {
 }
 
 # The staged files (against HEAD, or HEAD's parent when amending), sorted into
-# area files and source files.
+# area files and source files. A rename counts under both names, so moving a
+# source file to an exempt path doesn't drop it from the check.
 staged_areas=()
 staged_sources=()
 while IFS= read -r -d '' path; do
   if is_area_file "$path"; then staged_areas+=("$path"); else staged_sources+=("$path"); fi
-done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z "${diff_base[@]+"${diff_base[@]}"}" --)
+done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z --no-renames "${diff_base[@]+"${diff_base[@]}"}" --)
 wait $!
 
 scratch="$(mktemp -d)"

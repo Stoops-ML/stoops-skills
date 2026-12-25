@@ -527,6 +527,56 @@ Requirements: unchanged — pure rename, no behaviour'"
     case_end
   fi
 
+  # --- redirections: a plain one is the shell's, and any other is unseeable ---
+
+  if [ "$TOOL" = Bash ]; then
+    REDIRECTIONS=('2>&1' '2>&1 | tail -5' '2>&1|tail -5' '>/dev/null' '> out.log' '>>out.log 2>&1' \
+      '&>out.log' '&>> out.log' '>| out.log' '2>/dev/null >&2' '< /dev/null' '> "out $PWD.log"')
+    HIDDEN=('>$(git add .; echo out.log)' '>`git add .`' '> >(git add .)' '>out.log>(git add .)' \
+      '2>&1 src/app.ts' '> out.log src/app.ts' '"2">out.log' '<<< src/app.ts' '2&>out.log' \
+      $'2>\\\n&1 src/app.ts' '>{out src/app.ts' '>out} src/app.ts' "> \$'a\\'' src/app.ts" \
+      $'>\f src/app.ts' '99>out.log' '٣>out.log' '> "$(git add .)"')
+  else
+    REDIRECTIONS=('2>&1' '2>&1 | Select-Object -Last 5' '2>$null' '> out.log' '>>out.log' '*>out.log' '*>&1')
+    HIDDEN=('>$(git add .; echo out.log)' '2>&1 src/app.ts' '> out.log src/app.ts' '"2">out.log' \
+      '2>&1src/app.ts' '> "out.log"src/app.ts' "> 'out.log'src/app.ts" '> (git add -v .)' \
+      '>@(./stage.ps1)' $'> `\r\n out.log src/app.ts' '> "$(git add .)"' '> "out” src/app.ts "')
+  fi
+  for REDIRECTION in "${REDIRECTIONS[@]}"; do
+    if case_start "$TOOL: redirection: \`git commit … $REDIRECTION\` is checked like the commit alone" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "git commit -m \"Add app\" $REDIRECTION"
+      assert_deny "$(deny_1 'src/app.ts')"
+      run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" $REDIRECTION"
+      assert_allow
+      case_end
+    fi
+  done
+
+  for COMMAND in "${HIDDEN[@]}"; do
+    # A case's name is one line, so a line break in the command shows as a space.
+    if case_start "$TOOL: redirection: \`git commit … ${COMMAND//[$'\r\n']/ }\` is still denied with message 2" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" $COMMAND"
+      assert_deny "$DENY_UNSEEABLE"
+      case_end
+    fi
+  done
+
+  if case_start "smoke: $TOOL: redirection: \`git commit … 2>&1 | tail\` with a trailer passes" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" 2>&1 | tail -5"
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: redirection: < and > in a quoted message stay in it" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" "git commit -m \"Map a -> b, 2>&1\" -m \"Requirements: unchanged — a -> b is a pure rename\""
+    assert_allow
+    case_end
+  fi
+
   if case_start "$TOOL: unseeable: option values aren't taken for paths" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit --author "A U Thor <a@example.com>" --date now --cleanup strip -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour"'
@@ -933,6 +983,71 @@ if case_start "exempt tests: a *.spec.* file in a nested directory passes withou
   stage packages/web/src/components/button/button.spec.tsx
   run_hook Bash 'git commit -m "Tidy"'
   assert_allow
+  case_end
+fi
+
+# A rename is checked under both names, so moving a source file to an exempt
+# path can't drop it from the check.
+for MOVED in src/app.md tests/app.py docs/app.py; do
+  if case_start "smoke: rename: src/app.py moved to $MOVED is denied, naming the old path" adopted; then
+    write_and_stage src/app.py 'print("app")'
+    commit_side 'Add app'
+    mkdir -p "$(dirname "$MOVED")"
+    git mv src/app.py "$MOVED"
+    # The default diff reports this as a rename, under the new name alone.
+    [ "$(git diff --cached --name-status | cut -c1)" = R ] || fail "the move should be staged as a rename"
+    run_hook Bash 'git commit -m "Move app"'
+    assert_deny "$(deny_1 'src/app.py')"
+    case_end
+  fi
+done
+
+# Input with no "commit" in it exits before perl or git starts. The shims log
+# and fail, so starting either would show in the exit status as well.
+run_hook_without_tools() {
+  local shim="$REPO.shim" path="$PATH" tool
+  mkdir -p "$shim"
+  for tool in perl git; do
+    printf '#!/usr/bin/env bash\necho %s >> "%s.started"\nexit 1\n' "$tool" "$REPO" > "$shim/$tool"
+    chmod +x "$shim/$tool"
+  done
+  PATH="$shim:$PATH"
+  HOOK_STDOUT="$(printf '{"tool_name":"Bash","cwd":".","tool_input":{"command":"%s"}}' "$1" | bash "$HOOK" 2>/dev/null)"
+  HOOK_STATUS=$?
+  PATH="$path"
+  decode_output
+}
+
+if case_start "smoke: early exit: input with no \"commit\" in it starts neither perl nor git" adopted; then
+  stage src/app.ts
+  run_hook_without_tools 'ls -la'
+  assert_allow
+  [ ! -e "$REPO.started" ] || fail "started: $(cat "$REPO.started")"
+  # The shims are on the hook's PATH: a commit reaches one, and fails.
+  run_hook_without_tools 'git commit'
+  assert_failed
+  grep -qx perl "$REPO.started" || fail "a commit should have started perl"
+  case_end
+fi
+
+# The hook can't tell such input from a commit, so it must not exit early.
+for INPUT in '' '{"tool_name":"Bash","tool_input":{"command":"git com'; do
+  if case_start "early exit: cut-off input '$INPUT' blocks" adopted; then
+    HOOK_STDOUT="$(printf '%s' "$INPUT" | bash "$HOOK" 2>/dev/null)"
+    HOOK_STATUS=$?
+    assert_failed
+    case_end
+  fi
+done
+
+# cat hands over input that looks whole, then fails.
+if case_start "early exit: a failure to read the input blocks" adopted; then
+  mkdir -p "$REPO.shim"
+  printf '#!/usr/bin/env bash\nprintf "{}"\nexit 1\n' > "$REPO.shim/cat"
+  chmod +x "$REPO.shim/cat"
+  HOOK_STDOUT="$(PATH="$REPO.shim:$PATH" bash "$HOOK" </dev/null 2>/dev/null)"
+  HOOK_STATUS=$?
+  assert_failed
   case_end
 fi
 
@@ -1791,12 +1906,13 @@ if case_start "hooks.json registers the hook for Bash|PowerShell and blocks on f
     for my $m (@{ $j->{hooks}{PreToolUse} || [] }) {
       for my $h (@{ $m->{hooks} || [] }) {
         next unless ($h->{command} // "") =~ /drift-check\.sh/;
-        print join "|", $m->{matcher}, $h->{type}, $h->{onFailure} // "";
+        print join "|", $m->{matcher}, $h->{type}, $h->{onFailure} // "", $h->{timeout} // "";
       }
     }
   ' "$HOOKS_JSON")"
-  if [ "$HOOK_ENTRY" != "Bash|PowerShell|command|block" ]; then
-    fail "expected matcher Bash|PowerShell, type command, onFailure block; got: $HOOK_ENTRY"
+  # A timeout blocks the commit too, so it leaves room for a machine at full load.
+  if [ "$HOOK_ENTRY" != "Bash|PowerShell|command|block|120" ]; then
+    fail "expected matcher Bash|PowerShell, type command, onFailure block, timeout 120; got: $HOOK_ENTRY"
   fi
   case_end
 fi
