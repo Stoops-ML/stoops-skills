@@ -156,6 +156,10 @@ waits pending '01, 02';                             expect "conform_retire: bloc
 waits drafted '02' $'\r';                           expect "conform_retire: drafted and blocked, CRLF" conform_retire blocked
 waits kept '02';                                    expect "conform_retire: kept is never blocked" conform_retire kept
 waits pending 'none';                               expect "conform_retire: Blocked by: none" conform_retire pending
+legacy pending; printf '**Blocked by:** 02\n' >> .scratch/conform/progress.md
+expect "conform_retire: bold Blocked by:" conform_retire blocked
+waits pending '02'; printf 'Blocked by: none\n' >> .scratch/conform/progress.md
+expect "conform_retire: the first Blocked by: line counts" conform_retire blocked
 legacy pending; printf '\n## Open items\n\nBlocked by: 02\n' >> .scratch/conform/progress.md
 expect "conform_retire: Blocked by: outside the section" conform_retire pending
 ticket .scratch/conform 02 wontfix

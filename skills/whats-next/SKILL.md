@@ -5,7 +5,7 @@ description: Recommend the single next step in the spec-driven workflow (stoops-
 
 # What's next
 
-Recommend exactly one next step. Read the repo, read the conversation, walk the table below top to bottom, and stop at the first row that matches. Terms (Spec, Requirements, Area) are defined in the plugin's `GLOSSARY.md`.
+Recommend exactly one next step. Read the repo, read the conversation, walk the table below top to bottom, and stop at the first row that matches. Terms (Spec, Requirements, Area, Reviewed range) are defined in the plugin's `GLOSSARY.md`.
 
 ## 1. Gather the facts
 
@@ -18,7 +18,7 @@ Recommend exactly one next step. Read the repo, read the conversation, walk the 
 - a grilling just finished
 - an open question needs a runnable answer (a state model or a UI to poke at)
 - implementation just finished, or a build just finished (or went sideways)
-- which range each review in this session covered, the branch tip it reviewed, whether its reviewers were shown uncommitted work, and which later commits only fix its findings. `/mattpocock-skills:code-review <base>` and the built-in `/code-review <base>..HEAD` cover the range; a built-in `/code-review` of one commit does not count (given a bare commit, the built-in reviews that commit alone)
+- which range each review in this session covered, the branch tip it reviewed, whether its reviewers were shown uncommitted work, and which later commits only fix its findings. A review covers what its reviewers were shown: `/mattpocock-skills:code-review <base>` and the built-in `/code-review <base>..HEAD` cover the committed range, and a review made before a commit can cover uncommitted work; a built-in `/code-review` of one commit does not count (given a bare commit, the built-in reviews that commit alone)
 - `/retro` just ran
 - what the user said is done (a ticket, a Spec)
 
@@ -35,8 +35,8 @@ First match wins.
 | 3 | The user is describing something broken | `/diagnosing-bugs` |
 | 4 | `claimed` isn't `none` and `dirty=yes` | `/implement <that ticket>` |
 | 5 | `conformed=no` | `/conform` |
-| 6 | Implementation just finished, or there is a range in flight, and no review in this session covered it as it is now | `/mattpocock-skills:code-review <base>`, with the range's base (not the plain `/code-review`, which reads a bare `<base>` as one commit) |
-| 7 | There is a range in flight and a review in this session covered it as it is now | On a branch: if the range's ticket isn't resolved yet, first commit its `Status: resolved` on the branch, then `/pr` if `remote=yes`, else merge to main. On `main`: push `main`, then `/pr` |
+| 6 | Implementation just finished, or there is a range in flight, and it isn't a reviewed range | `/mattpocock-skills:code-review <base>`, with the range's base (not the plain `/code-review`, which reads a bare `<base>` as one commit) |
+| 7 | There is a range in flight and it is a reviewed range | On a branch: if the range's ticket isn't resolved yet, first commit its `Status: resolved` on the branch, then `/pr` if `remote=yes`, else merge to main. On `main`: push `main`, then `/pr` |
 | 8 | A build just finished in this session | `/retro` |
 | 9 | `/retro` just ran in this session | `/clear` |
 | 10 | An open question needs a runnable answer | `/prototype` |
@@ -60,14 +60,14 @@ Notes:
   - On `main`, with `unpushed` above 0: `<upstream>..main`, base the `upstream` (such as `origin/main`). These are commits merged into local `main` but not pushed, often merged before review.
   - Otherwise there is none.
 
-  "Covered it as it is now": the range is a reviewed range (`GLOSSARY.md`). Every change in it was either shown to a review in this session or made only to fix that review's findings. A commit that only changes `Status:` lines in ticket or spec files (the resolve commit) doesn't count against it.
+  A **reviewed range** is judged from the reviews in this session, each for the part it was shown, so several reviews of adjoining parts can cover one range.
 
   - **Shown to it.** What the reviewers were given counts, not which command ran. A review made before a commit counts for that commit when its reviewers saw the uncommitted work and nothing changed afterwards but fixes to its findings. One that compared only `<base>...HEAD` never saw that work.
   - **Fixes.** Commits made only to fix a review's findings stay covered, including a subagent's fixes and the merge that brings them in (as at the end of `/implement-spec`). Findings left unfixed don't undo the review. Anything else in such a commit, or in a later one, makes the range unreviewed again.
-  - **Several reviews** of adjoining parts add up to cover the whole range. A gap between them doesn't.
+  - **Status lines.** A change to a `Status:` line in a ticket or spec file never counts against a range, whether in its own commit (the resolve commit) or in a fix commit.
   - **In doubt** about what a review saw or what a commit changed, treat the range as unreviewed.
 - **Row 13.** The first frontier ticket is the first entry of `frontier` (space-separated): `ready-for-agent` or with no triage role, unblocked, unclaimed, first by number within a feature. Issues still at `needs-triage`, `needs-info` or `ready-for-human` are not frontier; triaged `/conform` issues are. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
-- **Row 14.** The last step of conforming, retiring the legacy requirements docs, isn't done; a `/conform` re-run offers it (its "When to offer", step 9). It comes after the work in hand and the ready tickets, since retiring docs is rarely urgent. `conform_retire=blocked` means tickets must land first, so the row doesn't match.
+- **Row 14.** The last step of conforming, retiring the legacy requirements docs, isn't done; a `/conform` re-run offers it (its "When to offer", step 9). It comes after the work in hand and the ready tickets, since retiring docs is rarely urgent.
 - **The traces note.** Traces already broken shouldn't derail the work in hand. When `broken_traces` isn't `none` and a row other than 15 wins, add a `Note:` line to the answer (section 4): `Note: <n> broken traces` for a number, `Note: the trace check failed: <reason>` for an `error (<reason>)` value. Show an error value only as that note.
 - **Row 19 vs row 20.** A foggy effort is too big for one session; a scoped idea fits in one.
 

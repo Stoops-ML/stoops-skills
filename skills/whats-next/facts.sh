@@ -73,14 +73,14 @@ echo "conform_partial=$partial"
 retire=none
 if [ -f .scratch/conform/progress.md ]; then
   # Two lines out: the section's State:, then its Blocked by: (empty when it has none).
-  { read -r retire; read -r waits; } < <(tr -d '\r' < .scratch/conform/progress.md | awk '
+  { read -r retire; read -r blocked_by; } < <(tr -d '\r' < .scratch/conform/progress.md | awk '
     /^## / { in_s = ($0 ~ /^## Legacy requirements docs[[:space:]]*$/); next }
     in_s && /^State: / && state == "" { sub(/^State: */, ""); sub(/[[:space:]]*$/, ""); state = $0 }
-    in_s && /^Blocked by:/ { sub(/^Blocked by:/, ""); waits = $0 }
-    END { print state; print waits }')
+    in_s && /^[*]*Blocked by:/ && !got { sub(/^[*]*Blocked by:/, ""); blocked_by = $0; got = 1 }
+    END { print state; print blocked_by }')
   case "$retire" in
     pending|drafted)
-      tickets_open_among .scratch/conform/issues "$waits"
+      tickets_open_among .scratch/conform/issues "$blocked_by"
       [ "${#tk_open_blockers[@]}" = 0 ] || retire=blocked ;;
     kept) ;;
     *) retire=none ;;

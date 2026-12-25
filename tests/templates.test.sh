@@ -156,8 +156,8 @@ frontier_row="$(row_of '`frontier` isn')"
 lines "$wn" | grep -E '^\| 6 \|' | grep -q -F '`/mattpocock-skills:code-review <base>`' && ok "whats-next row 6 names /mattpocock-skills:code-review" || fail "whats-next row 6 must recommend \`/mattpocock-skills:code-review <base>\`"
 row7="$(lines "$wn" | grep -E '^\| 7 \|')"
 echo "$row7" | grep -q -E 'Status: resolved`[^|]*, then `/pr` if `remote=yes`, else merge to main' && ok "whats-next row 7 resolves the ticket before /pr or merge" || fail "whats-next row 7 must resolve the ticket on the branch before /pr or merge"
-lines "$wn" | grep -F 'Covered it as it is now' | grep -q -F 'only changes `Status:` lines' && ok "whats-next: a resolve-only commit doesn't undo a review" || fail "whats-next must say a commit that only changes Status: lines keeps the review"
-for w in 'made only to fix' 'saw the uncommitted work' 'Findings left unfixed' 'adjoining parts' 'treat the range as unreviewed'; do
+lines "$wn" | grep -F '**Status lines.**' | grep -q -F 'never counts against a range' && ok "whats-next: a resolve-only commit doesn't undo a review" || fail "whats-next must say a commit that only changes Status: lines keeps the review"
+for w in 'made only to fix' 'saw the uncommitted work' 'Findings left unfixed' 'adjoining parts' 'or in a fix commit' 'treat the range as unreviewed'; do
   lines "$wn" | grep -q -F "$w" || fail "whats-next's reviewed-range rule must say: $w"
 done
 lines "$wn" | grep -F 'range each' | grep -q -F 'a built-in `/code-review` of one commit does not count' && ok "whats-next does not count a one-commit built-in review" || fail "whats-next's review fact must say a built-in /code-review of one commit does not count"
