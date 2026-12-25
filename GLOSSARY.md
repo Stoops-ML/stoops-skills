@@ -56,6 +56,10 @@ _Avoid_: tag, annotation, code trace
 A change to what the code observably does that its Requirements don't reflect.
 _Avoid_: spec drift, docs lag
 
+**Reviewed range**:
+A run of commits in which every change was either shown to a code review or made only to fix that review's findings. Reviews of adjoining parts add up to one. Any other change leaves the range unreviewed.
+_Avoid_: approved branch, checked code
+
 **Spec**:
 A one-off description of what a single feature will change, written before the work and not maintained afterwards.
 _Avoid_: requirements, PRD
