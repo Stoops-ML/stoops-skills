@@ -1,6 +1,6 @@
 # Has Matt's setup run?
 
-The one definition of "Matt's setup has run", shared by `/conform` and `/whats-next`. Matt's setup is `/setup-matt-pocock-skills` from mattpocock-skills. Never write or repair its files: if a signal is missing, the answer is to tell the user to run it.
+The one definition of "Matt's setup has run", used by `/conform`. Matt's setup is `/setup-matt-pocock-skills` from mattpocock-skills. Never write or repair its files: if a signal is missing, the answer is to tell the user to run it.
 
 Setup has run when **both** signals hold:
 
@@ -10,5 +10,3 @@ Setup has run when **both** signals hold:
 If either signal is missing, setup hasn't run. Say so in these words, name which signal was missing, and stop. Write nothing:
 
 > Matt's setup hasn't been run here. Run `/setup-matt-pocock-skills`, then run `/conform` again.
-
-(`/whats-next` swaps the last words for its own recommendation.)

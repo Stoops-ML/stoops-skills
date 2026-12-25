@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Covers: hooks/board-refresh.sh skills/ticket-board/board.sh skills/whats-next/facts.sh lib/tickets.sh lib/trace-check.sh lib/req-check.sh lib/test-patterns.gitignore
-# Process-count guard for the ticket board (skills/ticket-board/board.sh), the
-# /whats-next facts (skills/whats-next/facts.sh) and the hook that rewrites the board's
-# page (hooks/board-refresh.sh). A process start costs about 80 ms
-# on Windows, so the first two read tickets with bash builtins (lib/tickets.sh) and start a
+# Covers: hooks/board-refresh.sh skills/ticket-board/board.sh lib/tickets.sh lib/trace-check.sh lib/req-check.sh lib/test-patterns.gitignore
+# Process-count guard for the ticket board (skills/ticket-board/board.sh) and the hook
+# that rewrites its page (hooks/board-refresh.sh). A process start costs about 80 ms
+# on Windows, so the board reads tickets with bash builtins (lib/tickets.sh) and starts a
 # fixed number of processes however many tickets there are.
 #   bash tests/ticket-perf.test.sh
 # Builds a scratch repo of 25 and then 50 tickets across two features, with a
@@ -19,13 +18,12 @@
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BOARD="$ROOT/skills/ticket-board/board.sh"
-FACTS="$ROOT/skills/whats-next/facts.sh"
 HOOK="$ROOT/hooks/board-refresh.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 failed=0 ran=0
 
 # The most process starts each run may make. A start per ticket would exceed it at 25.
-BOARD_BOUND=2 HTML_BOUND=5 FACTS_BOUND=20
+BOARD_BOUND=2 HTML_BOUND=5
 HOOK_NO_PAGE_BOUND=0 HOOK_UNCHANGED_BOUND=1 HOOK_REWRITE_BOUND=5
 CMDS=(awk basename bash cat cut date dirname find git grep head ls mkdir mktemp perl rm sed sort tr wc)
 
@@ -79,7 +77,7 @@ starts() {
   local -a lines=(); mapfile -t lines < "$log"; n="${#lines[@]}"
   if [ "$got" != "$want" ]; then
     echo "FAIL - $name: output under the shim differs (a command missing from CMDS?):"; printf '%s\n' "$got"; failed=1
-  elif [[ $want != *'[frontier]'* && $want != *frontier=.scratch/chain/issues/* ]]; then
+  elif [[ $want != *'[frontier]'* ]]; then
     echo "FAIL - $name: no frontier in the output:"; printf '%s\n' "$want"; failed=1
   elif [[ " $* " == *" --html "* && " ${lines[*]} " != @(*" rundll32.exe "*|*" open "*|*" xdg-open "*) ]]; then
     echo "FAIL - $name: the opener's start was not counted:"; printf '%s\n' "${lines[@]}"; failed=1
@@ -118,7 +116,6 @@ for n in 25 50; do
   hook_starts "hook with every ticket changed, $n tickets" "$HOOK_REWRITE_BOUND" rewritten
   starts "board --all, $n tickets" "$BOARD_BOUND" "$BOARD" --all
   starts "board --html, $n tickets" "$HTML_BOUND" "$BOARD" --html
-  starts "facts, $n tickets" "$FACTS_BOUND" "$FACTS"
 done
 
 [ "$failed" = 0 ] && echo "all passed ($ran cases)" || { echo "FAILED"; exit 1; }

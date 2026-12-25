@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: templates/ skills/*/SKILL.md skills/conform/ skills/whats-next/facts.sh lib/req-check.sh lib/trace-check.sh tests/fixtures/ references/ README.md
+# Covers: templates/ skills/*/SKILL.md skills/conform/ lib/req-check.sh lib/trace-check.sh tests/fixtures/ references/ README.md
 # Checks the installed-convention templates and the /conform skill's links to them.
 # These are the files conform copies into a user's repo, so a slip here ships to
 # every install. Runs under bash with grep and coreutils only.
@@ -44,7 +44,7 @@ tpl_v="$(lines "$readme" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 
 skill_v="$(lines "$ROOT/skills/conform/SKILL.md" | grep -o -m1 'Format version: v[0-9]*' | grep -o 'v[0-9]*$')"
 fixture_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v1.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
 [ -n "$tpl_v" ] && [ "$tpl_v" = "$skill_v" ] && ok "SKILL.md progress example version matches the README template ($tpl_v)" || fail "format version: template '$tpl_v', SKILL.md progress example '$skill_v'"
-[ "$tpl_v" = v9 ] && ok "format version is v9" || fail "format version is '$tpl_v', want v9"
+[ "$tpl_v" = v10 ] && ok "format version is v10" || fail "format version is '$tpl_v', want v10"
 # A Legacy ID is frozen history; a retired old ID's replacement is recorded in the old scheme (issue #5).
 legacy_attr="$(lines "$readme" | grep -F -- '- **Legacy ID**')"
 echo "$legacy_attr" | grep -q -F 'stays as written' && echo "$legacy_attr" | grep -q -F 'retires' && echo "$legacy_attr" | grep -q -F '`Replaced by:`' && ok "README says a Legacy ID stays as written and a retired one's replacement goes in the old scheme" || fail 'README must have a Legacy ID bullet saying it stays as written when the old scheme retires it, and to record the replacement there (`Replaced by:`)'
@@ -139,34 +139,15 @@ lines "$draft" | sed -n '/^### Bookkeeping/,$p' | grep -E '^1\. ' | grep -q -F '
 lines "$draft" | sed -n '/^### Review/,/^### /p' | grep -q -F '**Unresolved citations**' && ok "draft-area.md's Review lists unresolved citations" || fail "draft-area.md Review must list **Unresolved citations**"
 grep -q -F '`<path> @ <sha>`' "$draft" && ok "draft-area.md pins a doc Source as <path> @ <sha>" || fail 'draft-area.md must write a doc Source as `<path> @ <sha>`'
 
-wn="$ROOT/skills/whats-next/SKILL.md"
-grep -q -F 'references/matt-setup.md' "$wn" && ok "whats-next points at the shared setup check" || fail "whats-next must point at references/matt-setup.md"
-grep -q -F 'skills/whats-next/facts.sh' "$wn" && [ -f "$ROOT/skills/whats-next/facts.sh" ] && ok "whats-next points at an existing facts.sh" || fail "whats-next must point at skills/whats-next/facts.sh, which must exist"
-rows="$(grep -c -E '^\| [1-9][0-9]* \|' "$wn")"
-[ "$rows" = 21 ] && ok "whats-next table has rows 1 to 21" || fail "whats-next table has $rows numbered rows, want 21"
 # The plain /code-review is Claude Code's built-in skill: given a bare commit it reviews that one
 # commit, not the changes since it. Recommendations must name Matt's skill in full, or give
 # the built-in a range (`/code-review <base>..HEAD`).
 plain_review="$(cd "$ROOT" && git grep -n -E '`/code-review [^`]+`' -- CLAUDE.md README.md skills templates docs/agents references | grep -v -E '`/code-review [^`]*\.\.[^`]*`' || true)"
 [ -z "$plain_review" ] && ok "no file recommends the plain /code-review with an argument" || fail "plain /code-review with an argument (use /mattpocock-skills:code-review): $plain_review"
-row_of() { lines "$wn" | grep -E '^\| [0-9]+ \|' | grep -F "$1" | head -1 | cut -d' ' -f2; }
-retire_row="$(row_of 'retire the legacy requirements docs')"
-frontier_row="$(row_of '`frontier` isn')"
-[ -n "$retire_row" ] && [ "$retire_row" -gt "$frontier_row" ] && ok "whats-next retires legacy docs only after the frontier" || fail "whats-next: the retire row ($retire_row) must be below the frontier row ($frontier_row)"
-lines "$wn" | grep -E '^\| 6 \|' | grep -q -F '`/mattpocock-skills:code-review <base>`' && ok "whats-next row 6 names /mattpocock-skills:code-review" || fail "whats-next row 6 must recommend \`/mattpocock-skills:code-review <base>\`"
-row7="$(lines "$wn" | grep -E '^\| 7 \|')"
-echo "$row7" | grep -q -E 'Status: resolved`[^|]*, then `/pr` if `remote=yes`, else merge to main' && ok "whats-next row 7 resolves the ticket before /pr or merge" || fail "whats-next row 7 must resolve the ticket on the branch before /pr or merge"
-lines "$wn" | grep -F '**Status lines.**' | grep -q -F 'never counts against a range' && ok "whats-next: a resolve-only commit doesn't undo a review" || fail "whats-next must say a commit that only changes Status: lines keeps the review"
-for w in 'made only to fix' 'saw the uncommitted work' 'Findings left unfixed' 'adjoining parts' 'or in a fix commit' 'treat the range as unreviewed'; do
-  lines "$wn" | grep -q -F "$w" || fail "whats-next's reviewed-range rule must say: $w"
-done
-lines "$wn" | grep -F 'range each' | grep -q -F 'a built-in `/code-review` of one commit does not count' && ok "whats-next does not count a one-commit built-in review" || fail "whats-next's review fact must say a built-in /code-review of one commit does not count"
-readme_rules="$(lines "$ROOT/README.md" | grep -o -E 'walks [0-9]+ rules' | grep -o -E '[0-9]+')"
-[ "$readme_rules" = "$rows" ] && ok "README gives the whats-next rule count ($rows)" || fail "README says $readme_rules whats-next rules, the table has $rows"
 
 # README: the guide sections in order, and every skill it names exists.
 readme_md="$ROOT/README.md"
-want="Install|The flow, idea to ship|The requirements-first step|Conforming an existing repo|Not sure what's next?|The ticket board|Matt's other skills"
+want="Install|The flow, idea to ship|The requirements-first step|Conforming an existing repo|The ticket board|Matt's other skills"
 got="$(lines "$readme_md" | grep -E '^## ' | sed 's/^## //' | paste -sd'|' -)"
 [ "$got" = "$want" ] && ok "README has the guide sections in order" || fail "README sections are '$got', want '$want'"
 matt="$(ls -d "$HOME"/.claude/plugins/cache/*/mattpocock-skills/*/skills/*/* 2>/dev/null | xargs -n1 basename 2>/dev/null)"
