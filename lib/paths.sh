@@ -19,7 +19,9 @@ is_area_file() {
 # unreadable or empty.
 read_test_patterns() {
   local patterns
-  patterns="$(cat -- "$(dirname "${BASH_SOURCE[0]}")/test-patterns.gitignore" 2>/dev/null)" &&
+  local dir="${BASH_SOURCE[0]%/*}"
+  [ "$dir" != "${BASH_SOURCE[0]}" ] || dir=.
+  { patterns="$(< "$dir/test-patterns.gitignore")"; } 2>/dev/null &&
     [ -n "$patterns" ] || return 1
   printf '%s\n' "${patterns//$'\r'/}"
 }
@@ -36,19 +38,19 @@ clear_git_env() {
 
 # Makes the empty repo at $1 that matching_paths matches in, so that the
 # checked repo's .gitignore files and exclude settings play no part.
-new_matcher() (
-  clear_git_env
-  # No sample hooks to copy.
-  git init -q --template= "$1" && mkdir -p "$1/.git/info"
-)
+# Made by hand, not by git init: one program start, and less work.
+new_matcher() {
+  mkdir -p "$1/.git/info" "$1/.git/objects" "$1/.git/refs" &&
+    printf 'ref: refs/heads/main\n' > "$1/.git/HEAD"
+}
 
 # Prints, NUL-terminated, the paths given NUL-terminated on stdin that match
 # the gitignore patterns in $2, by git's own matcher in the repo at $1.
 # Matching is case-sensitive on every OS.
 matching_paths() (
+  local status=0
   clear_git_env
   printf '%s\n' "$2" > "$1/.git/info/exclude" || exit 2
-  status=0
   git -C "$1" -c core.excludesFile= -c core.ignoreCase=false \
     check-ignore --no-index --stdin -z || status=$?
   [ "$status" -le 1 ]   # 1 just means nothing matched

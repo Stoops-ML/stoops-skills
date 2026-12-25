@@ -48,7 +48,7 @@ input="$(cat)"   # a failed read fails the hook
 # expansion, and "unseeable" when the staged files aren't the whole story (-a,
 # paths, an unknown option, another git command before the commit or a second
 # commit after it, or a redirected index).
-PARSE_INPUT=$(cat <<'PERL'
+IFS= read -r -d '' PARSE_INPUT <<'PERL' || [ -n "$PARSE_INPUT" ]   # 1 at EOF; empty fails
 use strict;
 use warnings;
 use JSON::PP;
@@ -574,7 +574,6 @@ for my $k (0 .. $#segments) {
   parse_commit_args(@w);
 }
 PERL
-)
 
 # Reads a commit message on stdin, adds the --trailer values given as arguments
 # the way git does, and looks for the trailer
@@ -590,7 +589,7 @@ PERL
 # unchanged" and "bad restored".) The final trailer block is the last
 # paragraph, when it isn't the subject paragraph and every line in it is
 # "Token: value" or a folded continuation of one.
-TRAILER_CHECK=$(cat <<'PERL'
+IFS= read -r -d '' TRAILER_CHECK <<'PERL' || [ -n "$TRAILER_CHECK" ]   # 1 at EOF; empty fails
 binmode STDIN;
 my $msg = do { local $/; <STDIN> };
 my (@paragraphs, $current);
@@ -624,10 +623,9 @@ exit 2 if grep { /^[ \t]*Requirements[ \t]*:[ \t]*unchanged\b/i } @lines;
 if (@restored) { print "$_\n" for @restored; exit 10 }
 exit(grep(/^[ \t]*Requirements[ \t]*:[ \t]*restored\b/i, @lines) ? 3 : 1);
 PERL
-)
 
 # Prints the PreToolUse deny JSON for the UTF-8 reason in $1.
-DENY_JSON=$(cat <<'PERL'
+IFS= read -r -d '' DENY_JSON <<'PERL' || [ -n "$DENY_JSON" ]   # 1 at EOF; empty fails
 use JSON::PP;
 use Encode qw(decode);
 binmode STDOUT;
@@ -639,7 +637,6 @@ print JSON::PP->new->utf8->canonical->encode({
   },
 });
 PERL
-)
 
 deny() {
   perl -e "$DENY_JSON" "$1"
@@ -770,10 +767,14 @@ if [ "$amend" -eq 1 ]; then
   fi
 fi
 
-REQ_CHECK="$(dirname "${BASH_SOURCE[0]}")/../lib/req-check.sh"
+# The plugin's lib/. No dirname: each program start costs on Git Bash.
+LIB="${BASH_SOURCE[0]%/*}"
+[ "$LIB" != "${BASH_SOURCE[0]}" ] || LIB=.
+LIB+=/../lib
+REQ_CHECK="$LIB/req-check.sh"
 # The rules for area files, test files and pattern matching, shared with the
 # trace check.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/paths.sh"
+. "$LIB/paths.sh"
 
 # A staged area file req-check can't read (such as a heading it can't parse):
 # the count failed, so the commit is denied with req-check's reason. Called
@@ -974,7 +975,7 @@ check_shalls() {
   deny "Drift check: a requirement this commit adds or rewrites has more than one \"shall\" ($list). Split it into requirements with one \"shall\" each; error or rejection behaviour is its own requirement."
 }
 
-TRACE_CHECK="$(dirname "${BASH_SOURCE[0]}")/../lib/trace-check.sh"
+TRACE_CHECK="$LIB/trace-check.sh"
 
 # Denies the commit when the index has a broken trace (lib/trace-check.sh)
 # that no base has (HEAD, or HEAD's parent when amending, plus the other parents
