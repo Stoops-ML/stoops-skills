@@ -65,6 +65,27 @@ my $end_word = sub {
 };
 my %ps_escapes = (n => "\n", t => "\t", r => "\r", 0 => "\0");
 
+# The redirections left out of a segment's words, since the shell takes them and
+# git never sees them. Each is matched whole, up to a blank or a separator, with
+# a target that is plainly one name: a path, "…" or '…', holding at most $NAME.
+# Any other redirection stays in the words, so a commit that has one is
+# unseeable: its target may run a command, or end sooner than it seems to and
+# leave a path.
+my $variable = qr/\$[A-Za-z_][A-Za-z0-9_]*/;
+my $quoted = qr/'[ -&(-~]*'|"(?:[ !#%-\[\]-_a-~]|$variable)*"/;
+my $redirection = $powershell
+  ? qr/(?:[1-6*]>&1|[1-6*]?>>?[ \t]*(?:$quoted|(?:[A-Za-z0-9_.\/\\:~-]|$variable)+))(?=[ \t\n;|]|\z)/
+  : qr/(?:[0-9]?>&[0-9]|(?:&>>?|[0-9]?(?:>>|>\||>|<))[ \t]*(?:$quoted|(?:[A-Za-z0-9_.\/:~-]|$variable)+))(?=[ \t\n;|&]|\z)/;
+
+# The length of the redirection at position $_[0], or 0. One can only start
+# where a word could.
+sub redirection_at {
+  my ($at) = @_;
+  return 0 if $in_word || $nesting;
+  pos($command) = $at;
+  return $command =~ /\G$redirection/gc ? $+[0] - $at : 0;
+}
+
 # Whether the shell would expand a `$` at position $_[0] of $_[1].
 sub expansion_at {
   my ($at, $text) = @_;
@@ -113,6 +134,8 @@ for (my $i = 0; $i < @c; $i++) {
     ($word, $in_word) = ($word . $body, 1);
     $expands ||= $body_expands;
     $i += $length - 1;
+  } elsif ($ch =~ /[<>&0-9*]/ && (my $redirected = redirection_at($i))) {
+    $i += $redirected - 1;
   } elsif ($ch eq "'") {
     $in_word = 1;
     while (++$i < @c) {
