@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: hooks/drift-check.sh hooks/hooks.json lib/req-check.sh lib/trace-check.sh lib/test-patterns.gitignore
+# Covers: hooks/drift-check.sh hooks/hooks.json lib/req-check.sh lib/trace-check.sh lib/paths.sh lib/test-patterns.gitignore
 # Tests for the drift check hook (hooks/drift-check.sh).
 #
 # Each case works in its own throwaway git repo, pipes the PreToolUse JSON
@@ -1319,6 +1319,7 @@ for BROKEN in missing unreadable; do
     PLUGIN="$WORK/plugin-$BROKEN"
     mkdir -p "$PLUGIN/hooks" "$PLUGIN/lib"
     cp "$HOOK" "$PLUGIN/hooks/"
+    cp "$ROOT/lib/paths.sh" "$PLUGIN/lib/"
     # A directory in the file's place: it exists, but cat can't read it.
     [ "$BROKEN" = unreadable ] && mkdir "$PLUGIN/lib/test-patterns.gitignore"
     stage tests/a.py
@@ -1625,6 +1626,50 @@ if case_start "trace: a trace check error on the staged files is denied with its
   if [ ! -f docs/requirements/README.md ]; then fail "the README should stay in the working tree"; fi
   run_hook Bash 'git commit -m "Add unlock test"'
   assert_deny "Drift check can't run the trace check on the staged files (trace-check: no docs/requirements/README.md). Fix the cause and stage it again."
+  case_end
+fi
+
+# A Verification may name a file no test pattern matches, such as AuthTest.java.
+named_test_repo() {
+  write_and_stage src/AuthTest.java 'void req_aut_001() {}'
+  sed -i 's|^- Verification: .*|- Verification: test: src/AuthTest.java "req_aut_001"|' docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  git commit -q -m 'Name a Java test'
+  git show HEAD:docs/requirements/auth.md | grep -q -F 'src/AuthTest.java' || fail "HEAD's Verification should name src/AuthTest.java"
+}
+
+if case_start "trace: removing a test a Verification names is denied, also one no test pattern matches" traced; then
+  named_test_repo
+  git rm -q src/AuthTest.java
+  run_hook Bash "git commit -m \"Drop test\" -m \"$TRAILER\""
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: src/AuthTest.java is not a tracked file')"
+  case_end
+fi
+
+if case_start "trace: renaming a test a Verification names is denied, also one no test pattern matches" traced; then
+  named_test_repo
+  git mv src/AuthTest.java src/LoginTest.java
+  run_hook Bash "git commit -m \"Rename test\" -m \"$TRAILER\""
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: src/AuthTest.java is not a tracked file')"
+  case_end
+fi
+
+if case_start "trace: CRLF files and .gitattributes change no finding" traced; then
+  printf '* text eol=crlf\n' > .gitattributes
+  printf 'test "req-aut-001 locks after 5 failures"\r\ntest "req-aut-010"\r\n' > tests/auth.test.sh
+  git -c core.autocrlf=false add .gitattributes tests/auth.test.sh
+  run_hook Bash 'git commit -m "CRLF test"'
+  assert_deny "$(deny_trace 'tests/auth.test.sh: req-aut-010: undefined')"
+  case_end
+fi
+
+if case_start "trace: a commit can't hide a Citation with its own .drift-ignore: it is read from HEAD" traced; then
+  printf 'src/old.py\n' > docs/requirements/.drift-ignore
+  git add docs/requirements/.drift-ignore
+  write_and_stage src/old.py '# req-aut-010'
+  write_and_stage tests/lock.test.sh 'test "req-aut-001 unlocks"'
+  run_hook Bash 'git commit -m "Vendor"'
+  assert_deny "$(deny_trace 'src/old.py: req-aut-010: undefined')"
   case_end
 fi
 

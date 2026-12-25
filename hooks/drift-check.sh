@@ -682,16 +682,9 @@ if [ "$amend" -eq 1 ]; then
 fi
 
 REQ_CHECK="$(dirname "${BASH_SOURCE[0]}")/../lib/req-check.sh"
-
-# Whether the repo path $1 is a Requirements area file: docs/requirements/*.md,
-# not in a subdirectory, other than README.md.
-is_area_file() {
-  case "$1" in
-    docs/requirements/README.md | docs/requirements/*/*) return 1 ;;
-    docs/requirements/*.md) return 0 ;;
-    *) return 1 ;;
-  esac
-}
+# The rules for area files, test files and pattern matching, shared with the
+# trace check.
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/paths.sh"
 
 # A staged area file req-check can't read (such as a heading it can't parse):
 # the count failed, so the commit is denied with req-check's reason. Called
@@ -894,40 +887,14 @@ check_shalls() {
 
 TRACE_CHECK="$(dirname "${BASH_SOURCE[0]}")/../lib/trace-check.sh"
 
-# Clears every GIT_* variable from the environment, so git in a scratch repo
-# sees that repo alone: GIT_DIR, GIT_INDEX_FILE and the like would point it at
-# the checked repo instead. Call it in a subshell.
-clear_git_env() {
-  local name
-  while IFS= read -r name; do
-    case "$name" in GIT_*) unset "$name" ;; esac
-  done < <(compgen -e)
-}
-
-# Checks out tree $1 into a new repo at $2 (borrow_repo), so lib/trace-check.sh
-# can run there: it reads the working tree and `git ls-files`. Line endings are
-# LF on every OS (core.eol=lf, no autocrlf); the tree's own .gitattributes still
-# apply, the same on every OS.
-checkout_tree() (
-  borrow_repo "$2" &&
-    git -C "$2" read-tree "$1" &&
-    git -C "$2" -c core.autocrlf=false -c core.eol=lf -c core.symlinks=false checkout-index -a -q
-)
-
-# Runs lib/trace-check.sh in the checkout at $1: findings to $1.out, stderr to
-# $1.err. Returns its exit code.
-run_trace_check() (
-  clear_git_env
-  cd "$1" && bash "$TRACE_CHECK" > "$1.out" 2> "$1.err"
-)
-
 # Denies the commit when the index has a broken trace (lib/trace-check.sh)
 # that no base has (HEAD, or HEAD's parent when amending, plus the other parents
-# when finishing a merge): breakage the commit doesn't add doesn't block it. A
+# when finishing a merge): breakage the commit doesn't add doesn't block it. The
+# trace check decides whether the staged files can change a trace at all. A
 # trace check error on the index denies; one on a base counts as no findings
 # there: stricter, never looser.
 check_traces() {
-  local index_tree base_tree base b=0 status=0
+  local index_tree base_tree status=0 findings line list=""
   index_tree="$(git -C "$repo_root" write-tree)"
   if [ "$amend" -eq 1 ]; then
     base_tree="${diff_base[0]}"
@@ -935,31 +902,18 @@ check_traces() {
     base_tree="$(git hash-object -t tree /dev/null)"
   fi
 
-  checkout_tree "$index_tree" "$scratch/trace-index"
-  run_trace_check "$scratch/trace-index" || status=$?
+  findings="$(cd "$repo_root" && bash "$TRACE_CHECK" "$index_tree" "$base_tree" \
+    "${merge_parents[@]+"${merge_parents[@]}"}" 2> "$scratch/trace.err")" || status=$?
   [ "$status" -ne 0 ] || return 0
   # Exit 1 always comes with findings; without any it's an error, not a pass.
-  if [ "$status" -ne 1 ] || ! grep -q . "$scratch/trace-index.out"; then
-    deny "Drift check can't run the trace check on the staged files ($(cat "$scratch/trace-index.err")). Fix the cause and stage it again."
+  if [ "$status" -ne 1 ] || [ -z "$findings" ]; then
+    deny "Drift check can't run the trace check on the staged files ($(cat "$scratch/trace.err")). Fix the cause and stage it again."
   fi
 
-  declare -A base_finding=()
-  local line list=""
-  for base in "$base_tree" "${merge_parents[@]+"${merge_parents[@]}"}"; do
-    b=$((b + 1)) status=0
-    checkout_tree "$base" "$scratch/trace-base-$b" 2>/dev/null || continue
-    run_trace_check "$scratch/trace-base-$b" || status=$?
-    [ "$status" -eq 1 ] || continue
-    while IFS= read -r line; do
-      base_finding["$line"]=1
-    done < "$scratch/trace-base-$b.out"
-  done
   while IFS= read -r line; do
-    [ -n "$line" ] && [ -z "${base_finding["$line"]+set}" ] || continue
     [ -z "$list" ] || list+="; "
     list+="$line"
-  done < "$scratch/trace-index.out"
-  [ -n "$list" ] || return 0
+  done <<< "$findings"
   deny "Drift check: this commit breaks a trace between docs/requirements/ and the tests ($list). Fix each one in this same commit: point the Verification at the test's current path and name, cite a live Requirement ID, or give an implemented requirement a test. No trailer overrides this."
 }
 
@@ -978,47 +932,12 @@ trap 'rm -rf "$scratch"' EXIT
 
 # The test-file patterns live in lib/test-patterns.gitignore, shared with the
 # trace check; a missing or unreadable file denies rather than dropping the
-# exemption or the trace check silently.
-TEST_PATTERNS_FILE="$(dirname "${BASH_SOURCE[0]}")/../lib/test-patterns.gitignore"
-if ! test_patterns="$(cat -- "$TEST_PATTERNS_FILE" 2>/dev/null)" || [ -z "$test_patterns" ]; then
+# exemption silently.
+if ! test_patterns="$(read_test_patterns)"; then
   deny "Drift check can't read its test-file patterns (lib/test-patterns.gitignore in the plugin). Reinstall the plugin."
 fi
-test_patterns="${test_patterns//$'\r'/}"   # a CRLF checkout must match the same files
 
-# git's own gitignore matcher, in an empty scratch repo so that the checked
-# repo's .gitignore files and exclude settings play no part.
-git init -q --template= "$scratch"   # no sample hooks to copy
-mkdir -p "$scratch/.git/info"
-
-# Prints, NUL-terminated, the paths given NUL-terminated on stdin that match
-# the gitignore patterns in $1.
-matching_paths() {
-  printf '%s\n' "$1" > "$scratch/.git/info/exclude" || return 2
-  local status=0
-  git -C "$scratch" -c core.excludesFile= -c core.ignoreCase=false \
-    check-ignore --no-index --stdin -z || status=$?
-  [ "$status" -le 1 ]   # 1 just means nothing matched
-}
-
-# Whether the commit stages a file a trace reads: an area file, the
-# requirements README (its Areas table maps codes to area files) or a test
-# file, added, changed, renamed or deleted (renames as a delete plus an add, so
-# both names count).
-stages_trace_input() {
-  local path found=1 staged=()
-  [ "${#staged_areas[@]}" -eq 0 ] || return 0
-  while IFS= read -r -d '' path; do
-    [ "$path" != docs/requirements/README.md ] || return 0
-    staged+=("$path")
-  done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z --no-renames "${diff_base[@]+"${diff_base[@]}"}" --)
-  wait $! || exit 1   # a diff failure must fail the hook, not read as "no trace input"
-  [ "${#staged[@]}" -gt 0 ] || return 1
-  while IFS= read -r -d '' path; do
-    found=0
-  done < <(printf '%s\0' "${staged[@]}" | matching_paths "$test_patterns")
-  wait $! || exit 1   # so must a matcher failure
-  return "$found"
-}
+new_matcher "$scratch"
 
 # Which sources need answering, and which area files answer for them: the staged
 # ones, or, when the resolution of a merge was found, only what it wrote. The
@@ -1035,7 +954,7 @@ else
 fi
 
 if [ "${#staged_areas[@]}" -gt 0 ]; then check_shalls; fi
-if stages_trace_input; then check_traces; fi
+check_traces
 if [ "${#answering[@]}" -gt 0 ]; then exit 0; fi
 [ "${#sources[@]}" -gt 0 ] || exit 0
 
@@ -1070,7 +989,7 @@ LICENSE*'
 
 # Prints, NUL-terminated, the sources that match the gitignore patterns in $1.
 matching_sources() {
-  printf '%s\0' "${sources[@]}" | matching_paths "$1"
+  printf '%s\0' "${sources[@]}" | matching_paths "$scratch" "$1"
 }
 
 declare -A exempt=()

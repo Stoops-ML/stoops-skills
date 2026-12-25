@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: hooks/board-refresh.sh skills/ticket-board/board.sh lib/tickets.sh lib/trace-check.sh lib/req-check.sh lib/test-patterns.gitignore
+# Covers: hooks/board-refresh.sh skills/ticket-board/board.sh lib/tickets.sh lib/trace-check.sh lib/paths.sh lib/req-check.sh lib/test-patterns.gitignore
 # Process-count guard for the ticket board (skills/ticket-board/board.sh) and the hook
 # that rewrites its page (hooks/board-refresh.sh). A process start costs about 80 ms
 # on Windows, so the board reads tickets with bash builtins (lib/tickets.sh) and starts a

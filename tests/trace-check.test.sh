@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: lib/trace-check.sh lib/req-check.sh lib/test-patterns.gitignore templates/claude-md-section.md templates/requirements-readme.md
+# Covers: lib/trace-check.sh lib/paths.sh lib/req-check.sh lib/test-patterns.gitignore templates/claude-md-section.md templates/requirements-readme.md
 # Tests lib/trace-check.sh at its command line: each case builds a throwaway
 # git repo, runs the check from its root, and compares stdout and the exit code
 # (and stderr for errors).
@@ -377,6 +377,133 @@ docs/requirements/authentication.md: req-aut-004: implemented with test: TBD
 tests/auth.test.sh: req-aut-002: retired
 tests/auth.test.sh: req-aut-404: undefined'
 done
+
+# --- Git trees ---
+
+# With a tree argument the check reads that tree, never the working tree; with
+# base trees too it prints only the findings no base has, and only when a file
+# that can change a trace differs between the tree and the first base.
+
+# snapshot: the index as a tree id.
+snapshot() { git write-tree; }
+commit() { git commit -q -m c; }
+# expect_tree <name> <exit-code> <stdout> <tree>...: as expect, with trees.
+expect_tree() {
+  local name="$1" want_code="$2" want_out="$3"; shift 3
+  out="$(bash "$CHECK" "$@" 2>"$tmp/err")"; code=$?; err="$(cat "$tmp/err")"
+  if [ "$code" = "$want_code" ] && [ "$out" = "$want_out" ]; then
+    echo "ok   - $name"
+  else
+    echo "FAIL - $name: exit $code, want $want_code; stdout: [$out], want [$want_out]; stderr: $err"; failed=1
+  fi
+}
+
+new_repo tree
+file tests/a.test.sh 'test "req-aut-001 a"'
+file src/a.py '# req-aut-001'
+req authentication.md req-aut-001 implemented 'test: tests/a.test.sh "req-aut-001 a"'
+git add -A; tree="$(snapshot)"
+printf 'test "renamed" "req-aut-404"\n' > tests/a.test.sh
+printf '# req-aut-405\n' > src/a.py
+rm docs/requirements/README.md
+check "tree: the working tree differs from the tree" eval '! git diff --quiet'
+expect_tree "tree: the tree is read, not the working tree" 0 '' "$tree"
+
+new_repo treeall
+file tests/a.test.sh 'test "req-aut-404"'
+file src/a.py '# req-aut-405'
+file 'src/sp ace.py' '# req-aut-406'
+req authentication.md req-aut-001 implemented 'test: tests/a.test.sh "gone"'
+git add -A
+expect_tree "tree: without a base every finding in every direction" 1 \
+'docs/requirements/authentication.md: req-aut-001: no test "gone" in tests/a.test.sh
+tests/a.test.sh: req-aut-404: undefined
+src/a.py: req-aut-405: undefined
+src/sp ace.py: req-aut-406: undefined' "$(snapshot)"
+
+# A Verification naming a file that matches no test pattern.
+new_repo named
+file src/AuthTest.java 'void req_aut_001() {}'
+file src/other.py 'x = 1'
+req authentication.md req-aut-001 implemented 'test: src/AuthTest.java "req_aut_001"'
+git add -A; commit; base="$(snapshot)"
+git rm -q src/AuthTest.java
+expect_tree "tree: removing a file only a Verification marks as a test is found" 1 \
+'docs/requirements/authentication.md: req-aut-001: src/AuthTest.java is not a tracked file' "$(snapshot)" "$base"
+git reset -q --hard
+git mv src/AuthTest.java src/LoginTest.java
+expect_tree "tree: so is renaming it" 1 \
+'docs/requirements/authentication.md: req-aut-001: src/AuthTest.java is not a tracked file' "$(snapshot)" "$base"
+git reset -q --hard
+file src/AuthTest.java 'void renamed() {}'
+expect_tree "tree: so is renaming the test inside it" 1 \
+'docs/requirements/authentication.md: req-aut-001: no test "req_aut_001" in src/AuthTest.java' "$(snapshot)" "$base"
+
+new_repo relevance
+file src/a.py 'x = 1'
+req authentication.md req-aut-001 implemented 'inspection: read it'
+git add -A; commit; base="$(snapshot)"
+file src/a.py '# req-aut-404'
+check "relevance: the tree holds a stale Citation" eval 'git show "$(snapshot):src/a.py" | grep -q req-aut-404'
+expect_tree "tree: a change that touches no area file, README, test or named file isn't checked" 0 '' "$(snapshot)" "$base"
+file tests/a.test.sh 'test "req-aut-001"'
+expect_tree "tree: once a test changes, the whole tree is checked" 1 'src/a.py: req-aut-404: undefined' "$(snapshot)" "$base"
+
+new_repo bases
+req authentication.md req-aut-001 implemented 'inspection: read it'
+file tests/a.test.sh 'test "req-aut-404"'
+git add -A; commit; base1="$(snapshot)"
+file tests/b.test.sh 'test "req-aut-405"'
+commit; base2="$(snapshot)"
+git rm -q tests/b.test.sh
+file tests/b.test.sh 'test "req-aut-405" "req-aut-406"'
+expect_tree "tree: a finding any base has is left out" 1 'tests/b.test.sh: req-aut-406: undefined' "$(snapshot)" "$base1" "$base2"
+expect_tree "tree: with one base, both new findings" 1 \
+'tests/b.test.sh: req-aut-405: undefined
+tests/b.test.sh: req-aut-406: undefined' "$(snapshot)" "$base1"
+expect_tree "tree: a base the check can't read counts as having none" 1 \
+'tests/a.test.sh: req-aut-404: undefined
+tests/b.test.sh: req-aut-405: undefined
+tests/b.test.sh: req-aut-406: undefined' "$(snapshot)" "$(git hash-object -t tree /dev/null)"
+
+new_repo treeerr
+file tests/a.test.sh 'test "x"'
+req authentication.md req-aut-001 implemented 'inspection: read it'
+printf '### req-aut-002 No colon\n' >> docs/requirements/authentication.md
+git add -A
+expect_tree "tree: an area file req-check can't parse exits 2" 2 '' "$(snapshot)"
+check "  with a reason naming the file on stderr" eval 'case "$err" in *"docs/requirements/authentication.md:"*"cannot parse requirement heading"*) true ;; *) false ;; esac'
+git rm -q --cached docs/requirements/README.md
+expect_tree "tree: no README in the tree exits 2" 2 '' "$(snapshot)"
+check "  with a reason on stderr" eval 'case "$err" in *"no docs/requirements/README.md"*) true ;; *) false ;; esac'
+expect_tree "tree: an argument that is no tree exits 2" 2 '' 0000000000000000000000000000000000000000
+
+# .drift-ignore comes from HEAD, so the tree being checked can't exempt itself.
+new_repo ignorehead
+req authentication.md req-aut-001 implemented 'inspection: read it'
+file docs/requirements/.drift-ignore 'src/old.py'
+git add -A; commit
+file src/old.py '# req-aut-404'
+file src/new.py '# req-aut-405'
+file docs/requirements/.drift-ignore 'src/new.py'
+expect_tree "tree: .drift-ignore is read from HEAD, not from the tree or the working tree" 1 \
+'src/new.py: req-aut-405: undefined' "$(snapshot)"
+
+# CRLF blobs and .gitattributes give the findings the LF blobs do.
+new_repo treecrlf
+req authentication.md req-aut-001 implemented 'test: tests/a.test.sh "req-aut-001 a"'
+req authentication.md req-aut-002 implemented 'test: TBD'
+printf '* text eol=crlf\n*.py binary\n' > .gitattributes
+printf 'test "req-aut-001 a"\r\n# req-aut-404\r\n' > tests.tmp; mkdir tests; mv tests.tmp tests/a.test.sh
+printf '# req-aut-405\r\n' > a.py
+sed -i 's/$/\r/' docs/requirements/README.md docs/requirements/authentication.md
+git add -A 2>/dev/null   # git warns that eol=crlf will rewrite the LF files
+tree="$(snapshot)"
+check "treecrlf: the tree's blobs are what was written" eval 'git cat-file blob "$tree:a.py" | grep -q req-aut-405'
+expect_tree "tree: CRLF files and .gitattributes change no finding" 1 \
+'docs/requirements/authentication.md: req-aut-002: implemented with test: TBD
+tests/a.test.sh: req-aut-404: undefined
+a.py: req-aut-405: undefined' "$tree"
 
 [ "$failed" = 0 ] && echo "all passed"
 exit "$failed"
