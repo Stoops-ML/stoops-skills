@@ -298,6 +298,19 @@ conflicted_merge() {
   if [ -z "$(git ls-files -u -- src/app.ts)" ]; then fail "src/app.ts should conflict"; fi
 }
 
+run_hook_with_git() {
+  # A `git` ahead of the real one on the hook's PATH: $1 is bash that runs
+  # first, with git's arguments, and may answer or fail in git's place. $2 is
+  # the commit command.
+  local shim="$REPO.shim" path="$PATH"
+  mkdir -p "$shim"
+  printf '#!/usr/bin/env bash\n%s\nexec "%s" "$@"\n' "$1" "$(command -v git)" > "$shim/git"
+  chmod +x "$shim/git"
+  PATH="$shim:$PATH"
+  run_hook Bash "$2"
+  PATH="$path"
+}
+
 # Run the hook as Claude Code would for tool $1 with command $2.
 # Sets HOOK_STATUS, HOOK_STDOUT, DECISION (allow|deny) and REASON.
 run_hook() {
@@ -335,6 +348,11 @@ decode_output() {
     DECISION="${decoded%%$'\n'*}"
     REASON="${decoded#*$'\n'}"
   fi
+}
+
+# The hook failed, so onFailure: "block" stops the commit.
+assert_failed() {
+  if [ "$HOOK_STATUS" -eq 0 ]; then fail "expected the hook to exit non-zero, got $DECISION with status 0"; fi
 }
 
 assert_allow() {
@@ -1511,6 +1529,214 @@ if case_start "merge: a trace the resolution breaks is denied" traced; then
   git mv tests/auth.test.sh tests/login.test.sh
   run_hook Bash 'git commit --no-edit'
   assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: tests/auth.test.sh is not a tracked file')"
+  case_end
+fi
+
+# A clean merge of "feature", which alone changes src/app.ts.
+incoming_app() {
+  write_and_stage src/app.ts base
+  commit_side 'Add app'
+  branch_feature
+  write_and_stage src/app.ts theirs
+  leave_feature
+  start_merge
+}
+
+if case_start "merge: putting back our version over the other branch's change is denied" adopted; then
+  incoming_app
+  git checkout -q HEAD -- src/app.ts
+  if ! git diff --cached --quiet -- src/app.ts; then fail "our version should be staged"; fi
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_merge 'src/app.ts')"
+  run_hook Bash "git commit -m Merge -m \"$TRAILER\""
+  assert_allow
+  case_end
+fi
+
+if case_start "merge: a conflict resolved wholly to our version is denied" adopted; then
+  conflicted_merge
+  git checkout -q HEAD -- src/app.ts
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_merge 'src/app.ts')"
+  case_end
+fi
+
+# The same fixture in a SHA-256 repository.
+sha256_repo() {
+  rm -rf .git seed.txt docs tests
+  git init -q --object-format=sha256
+  git config user.email test@example.com
+  git config user.name Test
+  git config commit.gpgsign false
+  git config core.autocrlf false
+  echo seed > seed.txt
+  git add seed.txt
+  git commit -q -m seed
+}
+
+if case_start "merge: a SHA-256 repository gets the same check" adopted; then
+  sha256_repo
+  adopt
+  conflicted_merge
+  write_and_stage src/app.ts theirs
+  run_hook Bash 'git commit --no-edit'
+  assert_allow
+  write_and_stage src/app.ts resolved
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_merge 'src/app.ts')"
+  case_end
+fi
+
+if case_start "a SHA-256 repository gets the trace check" adopted; then
+  sha256_repo
+  adopt
+  trace_repo
+  git mv tests/auth.test.sh tests/login.test.sh
+  run_hook Bash 'git commit -m "Rename test"'
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: tests/auth.test.sh is not a tracked file')"
+  case_end
+fi
+
+# An error while working out the merge must not fall back to the looser
+# ordinary check: here that check would pass, on the other branch's area file.
+for FAILURE in 'exit 128' 'exit 1' 'exit 0'; do
+  if case_start "merge: a merge-tree that ends with \`$FAILURE\` and no tree fails the hook" adopted; then
+    branch_feature
+    write_and_stage docs/requirements/auth.md '# Auth'
+    leave_feature
+    start_merge
+    write_and_stage src/new.ts added
+    run_hook_with_git "case \" \$* \" in *' merge-tree '*) $FAILURE ;; esac" 'git commit --no-edit'
+    assert_failed
+    case_end
+  fi
+done
+
+for BROKEN in merge-base write-tree version; do
+  if case_start "merge: a failing \`git $BROKEN\` fails the hook" adopted; then
+    incoming_app
+    run_hook_with_git "case \" \$* \" in *' $BROKEN '*) exit 128 ;; esac" 'git commit --no-edit'
+    assert_failed
+    case_end
+  fi
+done
+
+# git before 2.38 has no `merge-tree --write-tree`.
+OLD_GIT='case " $* " in
+  *" version "*) echo "git version 2.37.1"; exit 0 ;;
+  *" merge-tree "*) exit 129 ;;
+esac'
+
+if case_start "merge: a git without \`merge-tree --write-tree\` gets the ordinary check" adopted; then
+  incoming_app
+  run_hook_with_git "$OLD_GIT" 'git commit --no-edit'
+  assert_deny "$(deny_1 'src/app.ts')"
+  case_end
+fi
+
+# Under the ordinary check, findings another parent already has still don't count.
+if case_start "merge: the ordinary check ignores a two-\"shall\" requirement the other branch has" adopted; then
+  branch_feature
+  area docs/requirements/auth.md "$TWO"
+  git add docs/requirements/auth.md
+  leave_feature
+  start_merge
+  run_hook_with_git "$OLD_GIT" 'git commit --no-edit'
+  assert_allow
+  case_end
+fi
+
+if case_start "merge: the ordinary check ignores a broken trace the other branch has" traced; then
+  branch_feature
+  git mv tests/auth.test.sh tests/login.test.sh
+  leave_feature
+  start_merge
+  run_hook_with_git "$OLD_GIT" 'git commit --no-edit'
+  assert_allow
+  case_end
+fi
+
+if case_start "merge: an octopus merge's parents' \"shall\" findings don't count" adopted; then
+  MAIN="$(git symbolic-ref --short HEAD)"
+  git checkout -q -b one
+  write_and_stage src/one.ts one
+  commit_side 'Change on one'
+  git checkout -q -b two "$MAIN"
+  area docs/requirements/auth.md "$TWO"
+  git add docs/requirements/auth.md
+  commit_side 'Change on two'
+  git checkout -q "$MAIN"
+  write_and_stage src/main.ts main
+  commit_side 'Change on main'
+  start_merge one two
+  if [ "$(wc -l < .git/MERGE_HEAD)" -ne 2 ]; then fail "two branches should be merging"; fi
+  run_hook Bash 'git commit --no-edit'
+  assert_allow
+  case_end
+fi
+
+# "feature" adds an area file holding active req-aut-004, then merges cleanly;
+# the resolution adds a source file.
+incoming_requirement() {
+  branch_feature
+  write_and_stage docs/requirements/auth.md $'# Auth\n\n### req-aut-004: Lock'
+  leave_feature
+  start_merge
+  write_and_stage src/new.ts added
+}
+
+RESTORED='git commit -m Merge -m "Requirements: restored — req-aut-004"'
+DENY_NOT_ACTIVE='The restored trailer names req-aut-004, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
+
+if case_start "merge: restored may name a requirement only the other branch had" adopted; then
+  incoming_requirement
+  run_hook Bash "$RESTORED"
+  assert_allow
+  case_end
+fi
+
+if case_start "merge: restored can't name a requirement the merge result retires" restored; then
+  branch_feature
+  write_and_stage src/theirs.ts theirs
+  leave_feature
+  write_and_stage docs/requirements/auth.md $'# Auth\n\n### ~~req-aut-004~~: Lock (retired)'
+  commit_side 'Retire on main'
+  git checkout -q feature
+  start_merge "$MAIN"
+  write_and_stage src/new.ts added
+  run_hook Bash "$RESTORED"
+  assert_deny "$DENY_NOT_ACTIVE"
+  case_end
+fi
+
+# Both sides append to the same line range, which only a merge driver settles.
+both_append() {
+  write_and_stage .gitattributes "src/app.ts merge=$1"
+  write_and_stage src/app.ts base
+  commit_side 'Add app'
+  branch_feature
+  write_and_stage src/app.ts $'base\ntheirs'
+  leave_feature
+  write_and_stage src/app.ts $'base\nours'
+  commit_side 'Append on main'
+}
+
+if case_start "merge: a file merged by a built-in driver that HEAD's attributes name passes" adopted; then
+  both_append union
+  start_merge
+  if [ "$(cat src/app.ts)" != $'base\nours\ntheirs' ]; then fail "git should have merged by union"; fi
+  run_hook Bash 'git commit --no-edit'
+  assert_allow
+  case_end
+fi
+
+if case_start "merge: a custom merge driver's result is denied" adopted; then
+  git config merge.mine.driver 'echo driven > %A'
+  both_append mine
+  start_merge
+  if [ "$(cat src/app.ts)" != driven ]; then fail "the driver should have written the file"; fi
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_merge 'src/app.ts')"
   case_end
 fi
 
