@@ -497,7 +497,7 @@ printf '* text eol=crlf\n*.py binary\n' > .gitattributes
 printf 'test "req-aut-001 a"\r\n# req-aut-404\r\n' > tests.tmp; mkdir tests; mv tests.tmp tests/a.test.sh
 printf '# req-aut-405\r\n' > a.py
 sed -i 's/$/\r/' docs/requirements/README.md docs/requirements/authentication.md
-git -c core.autocrlf=false add --renormalize -A . 2>/dev/null; git add -A
+git add -A 2>/dev/null   # git warns that eol=crlf will rewrite the LF files
 tree="$(snapshot)"
 check "treecrlf: the tree's blobs are what was written" eval 'git cat-file blob "$tree:a.py" | grep -q req-aut-405'
 expect_tree "tree: CRLF files and .gitattributes change no finding" 1 \
