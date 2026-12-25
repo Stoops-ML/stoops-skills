@@ -27,20 +27,21 @@
 # 3. test → requirement. Every `req-xxx-nnn` in a test file must name a live
 #    requirement: `undefined` when xxx isn't a code in the README's Areas table
 #    or the ID isn't in that Area's file, `retired` when it is retired there.
-#    Test files are the tracked files matching lib/test-patterns.gitignore,
-#    plus every tracked file any `test:` Verification entry names (a retired
-#    requirement's too); .drift-ignore doesn't widen the set. Legacy IDs are
-#    not checked. <file> is the test file.
+#    Test files are the tracked files matching lib/test-patterns.gitignore and
+#    not matched by docs/requirements/.drift-ignore (gitignore syntax; so a
+#    fixture can hold a made-up ID), plus every tracked file any `test:`
+#    Verification entry names (a retired requirement's too), .drift-ignore or
+#    not; .drift-ignore doesn't widen the set. Legacy IDs are not checked.
+#    <file> is the test file.
 # 4. source → requirement. Every `req-xxx-nnn` in a source file (a Citation)
 #    must name a live requirement, with direction 3's findings and ID matching.
 #    Source files are the tracked files that aren't test files (direction 3's
 #    set), aren't under docs/ or .scratch/ (spec and ticket text), aren't
 #    Markdown (*.md: a Citation is a code comment, and prose such as the
-#    installed CLAUDE.md section quotes example IDs), aren't
-#    matched by the working tree's docs/requirements/.drift-ignore (gitignore
-#    syntax), and aren't binary (a NUL byte). Legacy IDs are not checked, and
-#    an `implemented` requirement nobody cites is not a finding. <file> is the
-#    source file.
+#    installed CLAUDE.md section quotes example IDs), aren't matched by
+#    .drift-ignore, and aren't binary (a NUL byte). Legacy IDs are not checked,
+#    and an `implemented` requirement nobody cites is not a finding. <file> is
+#    the source file.
 #
 # Errors: not in a git repo, no docs/requirements/README.md, or a file
 # req-check can't parse (its reason on stderr).
@@ -349,7 +350,7 @@ perl -e '
     # The files directions 3 and 4 read.
     %seen = ();
     my @tests = sort grep { $tracked{$_} && $has->($_) && !$seen{$_}++ }
-      (grep { $is_test_path{$_} } keys %tracked), @verification_paths;
+      (grep { $is_test_path{$_} && !$is_ignored{$_} } keys %tracked), @verification_paths;
     my %is_test = map { $_ => 1 } @tests;
     my @sources = sort grep { !$is_test{$_} && !$is_ignored{$_} && !m{^(?:docs|\.scratch)/|\.md\z} && $has->($_) } keys %tracked;
     @tests = grep { $view->{cites}->($_) } @tests;

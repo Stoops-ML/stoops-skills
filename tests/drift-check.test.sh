@@ -1673,6 +1673,21 @@ if case_start "trace: a commit can't hide a Citation with its own .drift-ignore:
   case_end
 fi
 
+if case_start "trace: a test fixture holding a made-up ID can be committed once .drift-ignore lists it" traced; then
+  write_and_stage tests/fixtures/sample.txt 'made-up req-aut-010'
+  run_hook Bash 'git commit -m "Add fixture"'
+  assert_deny "$(deny_trace 'tests/fixtures/sample.txt: req-aut-010: undefined')"
+  git reset -q
+  printf 'tests/fixtures/\n' > docs/requirements/.drift-ignore
+  git add docs/requirements/.drift-ignore
+  git commit -q -m 'Exempt the fixtures'
+  git add tests/fixtures/sample.txt
+  git diff --cached --quiet && fail "the fixture should be staged"
+  run_hook Bash 'git commit -m "Add fixture"'
+  assert_allow
+  case_end
+fi
+
 if case_start "exempt files are left out of the deny message" adopted; then
   stage src/app.ts tests/app.test.ts README.md
   run_hook Bash 'git commit -m "Add app"'
