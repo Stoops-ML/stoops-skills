@@ -4,7 +4,7 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] A case in `tests/drift-check.test.sh` finishes a conflicted merge with `git commit`, where the incoming side changes source under a `Requirements: unchanged` trailer, and the comments record what the check did before any fix

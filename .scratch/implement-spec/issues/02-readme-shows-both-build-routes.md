@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (the trial). If the trial finds a broken Requirements rule, this also waits for its fix.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] The flow diagram branches after `/to-tickets`: "one ticket at a time" to `/implement`, then `/code-review`; "all tickets, in parallel" to `/implement-spec`, labelled as running its own code review. Both reach `/pr or merge`
