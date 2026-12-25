@@ -426,6 +426,11 @@ printf '# req-aut-405\n' > src/a.py
 rm docs/requirements/README.md
 check "tree: the working tree differs from the tree" eval '! git diff --quiet'
 expect_tree "tree: the tree is read, not the working tree" 0 '' "$tree"
+# The other way round: a broken tree is reported though the working tree is fine.
+git checkout -q -- .
+printf '# req-aut-405\n' > src/a.py; git add -A; broken="$(snapshot)"
+printf '# req-aut-001\n' > src/a.py
+expect_tree "tree: a broken tree is reported, though the working tree is fine" 1 'src/a.py: req-aut-405: undefined' "$broken"
 
 new_repo treeall
 file tests/a.test.sh 'test "req-aut-404"'
