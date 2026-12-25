@@ -33,6 +33,20 @@ Times on the Windows laptop, measured on 2026-12-13: a full run takes 280–322 
 
 Neither `bash tests/all.sh` nor the commit hook runs it. Run it by hand whenever the page or the data `board.sh` puts in it changes, and record the result on the ticket. To try the check itself, `PAGE_CHECK_BOARD=<path to a broken copy's board.sh>` and `PAGE_CHECK_CHROME=<path>` replace the board script and the Chrome it drives; a copy needs `skills/ticket-board/` and `lib/`.
 
+## Trial of the live page
+
+The refresh hook's suite and the browser check's `live` group run the hook's command and the page, not Claude Code. Repeat this trial after a change to how the hook is registered. It needs the user's approval for the nested session.
+
+1. Make a scratch repo outside this one with three open tickets under `.scratch/<feature>/issues/`, commit them, and write its page with this branch's board script: `bash <checkout>/skills/ticket-board/board.sh --html`. Keep the page open. For the timing, copy this repo's `.scratch/` in too: with only three tickets a write takes under a second.
+2. Start `claude --setting-sources project --plugin-dir <checkout> --plugin-dir <mattpocock-skills> --debug-file <log>` in the scratch repo. The debug log's `moved to the background` lines name `board-refresh.sh` under `stoops-skills@inline`, which shows the hook is this checkout's and not the installed plugin's.
+3. Check each, watching the tab and the terminal:
+   - ask Claude to change a ticket's status and then run `sleep 20`: the tab shows the status before the turn ends;
+   - ask for the same from a subagent: the tab shows it while the subagent is still going;
+   - edit a ticket by hand while Claude is idle: the tab keeps the old text until the next prompt, then shows the edit;
+   - neither turn waits for a rewrite, and the hook leaves no line in the terminal. The spinner flashes `running PostToolUse hook` for a few hundredths of a second as each run starts, so make this check with no other hooks configured (`--setting-sources project` in the scratch repo);
+   - ask for six title changes, one at a time with `sleep 8` after each: note the time from each write to the tab showing it (3 to 5 s on the Windows laptop);
+   - delete `.scratch/.status/index.html`, then ask for a status change: the file doesn't come back.
+
 ## Trials
 
 Skills are prompts, so they are tried in a scratch repo, not unit-tested. This section covers `/conform`; the conventions trial is below it.

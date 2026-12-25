@@ -223,12 +223,12 @@ login-hardening
 - By default only open tickets are shown: anything not `resolved` or `wontfix`.
 - `--all` adds the resolved and wontfix tickets to the terminal board. It changes nothing in the page, which always has them.
 - A feature name, such as `/ticket-board ticket-board`, shows only that feature. An unknown name lists the features there are. With `--html` the page still holds every feature, and starts on the named feature's page.
-- `--html` also writes the board as a self-contained HTML page at `.scratch/.status/index.html` (gitignored), prints its path and opens it in your browser.
+- `--html` also writes the board as a self-contained HTML page at `.scratch/.status/index.html` (gitignored), prints its path and opens it in your browser. From then on the page [follows the tickets](#the-page-follows-the-tickets).
 - `--no-open`, with `--html`, writes the page without opening it.
 
 ### The page
 
-The page works offline and makes no network request. It is a snapshot, not a live view: it says when it was generated and how old that is, copies the command that refreshes it, and each run with `--html` rewrites it. It holds the full text of every ticket, Spec and map, so anyone you send the file to can read all of them.
+The page works offline and makes no network request. It says when it was generated and how old that is, and copies the command that refreshes it. It holds the full text of every ticket, Spec and map, so anyone you send the file to can read all of them.
 
 - **The board** lists tickets grouped by feature, each with its status, its type, whether it is blocked and how many of its criteria are ticked, under a status bar per feature. A sidebar gives every feature's open count and how much of it is closed. Closed tickets are hidden until you tick their statuses.
 - **Up next** gives each feature's frontier ticket and copies the command that starts it.
@@ -236,6 +236,17 @@ The page works offline and makes no network request. It is a snapshot, not a liv
 - **Filters and search.** Tick any combination of features, statuses, types and blocked or free, sort by number, title, status or progress, and search the full text of tickets, Specs and maps. The page's address keeps them, so reload, Back and bookmarks do too.
 - **Ticket and feature pages.** Click a ticket to read it, with links to its blockers, the tickets it blocks and its neighbours. A feature's page lists all its tickets and shows its Spec and map. Both give the full path, to copy or to open in VS Code.
 - **Keyboard and looks.** `/` reaches search, `j` and `k` move between tickets and Enter opens one. The page follows your system's light or dark setting, with a switch of its own.
+
+### The page follows the tickets
+
+Once a repo has a page, you don't need to run the command again. When Claude or a subagent adds, changes, renames or deletes a ticket, Spec or map, the page is rewritten, and an open tab reloads itself a few seconds later, also in the middle of a turn. You stay where you were: the same page, scroll position, filters, search, sort, collapsed features and focus. The tab waits while you type in search or have a dropdown open.
+
+- **What updates it.** The plugin ships a second hook, besides the drift check. It runs in the background after each of Claude's file edits and shell commands, when you send a prompt and when Claude finishes a turn, and rewrites the page only when something under `.scratch/` has changed. It never blocks anything: Claude doesn't wait for it, and it prints nothing.
+- **Your own edits**, and those a `git pull` or a branch switch brings in, show the next time you send a prompt or Claude acts in that repo.
+- **Only while Claude Code is in use in the repo.** With no session there nothing rewrites the page, so go by its age, or run `/ticket-board --html` again. `claude -p` stops background hooks when it exits, so the last change of such a run may show only at the next one.
+- **To turn it off**, delete `.scratch/.status/index.html`. In a repo without that file the hook writes nothing. Each worktree has its own page.
+- **"Last update failed"** beside the page's age means the last background rewrite failed, or hung and was stopped. You are reading the last page that was written. The next check tries again, and the notice goes after a write succeeds. If it stays, run `/ticket-board --html` to see the error.
+- **A tab opened before the plugin was updated** to a version with this hook needs one reload by hand.
 
 ## Matt's other skills
 
