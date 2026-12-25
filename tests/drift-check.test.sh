@@ -527,16 +527,20 @@ Requirements: unchanged — pure rename, no behaviour'"
     case_end
   fi
 
-  # --- redirections: the shell takes them, so git never sees them as paths ---
+  # --- redirections: a plain one is the shell's, and any other is unseeable ---
 
   if [ "$TOOL" = Bash ]; then
     REDIRECTIONS=('2>&1' '2>&1 | tail -5' '2>&1|tail -5' '>/dev/null' '> out.log' '>>out.log 2>&1' \
       '&>out.log' '&>> out.log' '>| out.log' '2>/dev/null >&2' '< /dev/null' '> "out $PWD.log"')
-    HIDDEN=('>$(git add .; echo out.log)' '>`git add .`' '> >(git add .)' '2>&1 src/app.ts' \
-      '> out.log src/app.ts' '"2">out.log' '<<< src/app.ts')
+    HIDDEN=('>$(git add .; echo out.log)' '>`git add .`' '> >(git add .)' '>out.log>(git add .)' \
+      '2>&1 src/app.ts' '> out.log src/app.ts' '"2">out.log' '<<< src/app.ts' '2&>out.log' \
+      $'2>\\\n&1 src/app.ts' '>{out src/app.ts' '>out} src/app.ts' "> \$'a\\'' src/app.ts" \
+      $'>\f src/app.ts' '99>out.log' '٣>out.log' '> "$(git add .)"')
   else
     REDIRECTIONS=('2>&1' '2>&1 | Select-Object -Last 5' '2>$null' '> out.log' '>>out.log' '*>out.log' '*>&1')
-    HIDDEN=('>$(git add .; echo out.log)' '2>&1 src/app.ts' '> out.log src/app.ts' '"2">out.log')
+    HIDDEN=('>$(git add .; echo out.log)' '2>&1 src/app.ts' '> out.log src/app.ts' '"2">out.log' \
+      '2>&1src/app.ts' '> "out.log"src/app.ts' "> 'out.log'src/app.ts" '> (git add -v .)' \
+      '>@(./stage.ps1)' $'> `\r\n out.log src/app.ts' '> "$(git add .)"' '> "out” src/app.ts "')
   fi
   for REDIRECTION in "${REDIRECTIONS[@]}"; do
     if case_start "$TOOL: redirection: \`git commit … $REDIRECTION\` is checked like the commit alone" adopted; then
@@ -550,7 +554,8 @@ Requirements: unchanged — pure rename, no behaviour'"
   done
 
   for COMMAND in "${HIDDEN[@]}"; do
-    if case_start "$TOOL: redirection: \`git commit … $COMMAND\` is still denied with message 2" adopted; then
+    # A case's name is one line, so a line break in the command shows as a space.
+    if case_start "$TOOL: redirection: \`git commit … ${COMMAND//[$'\r\n']/ }\` is still denied with message 2" adopted; then
       stage src/app.ts
       run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" $COMMAND"
       assert_deny "$DENY_UNSEEABLE"

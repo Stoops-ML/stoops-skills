@@ -57,30 +57,34 @@ exit 0 unless defined $command && !ref $command;
 # Split into segments at && || ; | & ( ) { } and newlines. Each segment is a
 # list of words; a word is [text, expands], where expands means the shell would
 # substitute a variable or command into it, so its text isn't what git gets.
-# A redirection and its target (2>&1, > out.log) are the shell's, not words. A
-# target that runs a command stays a word, so parse_commit_args reads it as a
-# path: that command could stage more.
 my @segments = ([]);
 my ($word, $in_word, $expands, $nesting) = ('', 0, 0, 0);
-my ($quoted, $target_next) = (0, 0);
 my $end_word = sub {
-  if ($in_word) {
-    my $is_target = $target_next && $word !~ /^[<>]$/ && !($expands && $word =~ /[(`]/);
-    push @{ $segments[-1] }, [$word, $expands] unless $is_target;
-    $target_next = 0;
-  }
-  ($word, $in_word, $expands, $nesting, $quoted) = ('', 0, 0, 0, 0);
+  push @{ $segments[-1] }, [$word, $expands] if $in_word;
+  ($word, $in_word, $expands, $nesting) = ('', 0, 0, 0);
 };
-
-# The length of the redirection operator at position $_[0], or 0. Heredocs and
-# here-strings (<<, <<<) and process substitutions (<( and >() aren't matched.
-sub redirection_at {
-  return 0 if $nesting || $word =~ /<$/;
-  my $rest = substr $command, $_[0], 3;
-  return $rest =~ /^(>>|>&|>)/ ? length $1 : 0 if $powershell;
-  return $rest =~ /^(&>>|&>|>>|>&|>\||>(?!\()|<&|<>|<(?![<(]))/ ? length $1 : 0;
-}
 my %ps_escapes = (n => "\n", t => "\t", r => "\r", 0 => "\0");
+
+# The redirections left out of a segment's words, since the shell takes them and
+# git never sees them. Each is matched whole, up to a blank or a separator, with
+# a target that is plainly one name: a path, "…" or '…', holding at most $NAME.
+# Any other redirection stays in the words, so a commit that has one is
+# unseeable: its target may run a command, or end sooner than it seems to and
+# leave a path.
+my $variable = qr/\$[A-Za-z_][A-Za-z0-9_]*/;
+my $quoted = qr/'[ -&(-~]*'|"(?:[ !#%-\[\]-_a-~]|$variable)*"/;
+my $redirection = $powershell
+  ? qr/(?:[1-6*]>&1|[1-6*]?>>?[ \t]*(?:$quoted|(?:[A-Za-z0-9_.\/\\:~-]|$variable)+))(?=[ \t\n;|]|\z)/
+  : qr/(?:[0-9]?>&[0-9]|(?:&>>?|[0-9]?(?:>>|>\||>|<))[ \t]*(?:$quoted|(?:[A-Za-z0-9_.\/:~-]|$variable)+))(?=[ \t\n;|&]|\z)/;
+
+# The length of the redirection at position $_[0], or 0. One can only start
+# where a word could.
+sub redirection_at {
+  my ($at) = @_;
+  return 0 if $in_word || $nesting;
+  pos($command) = $at;
+  return $command =~ /\G$redirection/gc ? $+[0] - $at : 0;
+}
 
 # Whether the shell would expand a `$` at position $_[0] of $_[1].
 sub expansion_at {
@@ -130,8 +134,10 @@ for (my $i = 0; $i < @c; $i++) {
     ($word, $in_word) = ($word . $body, 1);
     $expands ||= $body_expands;
     $i += $length - 1;
+  } elsif ($ch =~ /[<>&0-9*]/ && (my $redirected = redirection_at($i))) {
+    $i += $redirected - 1;
   } elsif ($ch eq "'") {
-    $in_word = $quoted = 1;
+    $in_word = 1;
     while (++$i < @c) {
       if ($c[$i] eq "'") {
         if ($powershell && $i + 1 < @c && $c[$i + 1] eq "'") { $word .= "'"; $i++; next }
@@ -140,7 +146,7 @@ for (my $i = 0; $i < @c; $i++) {
       $word .= $c[$i];
     }
   } elsif ($ch eq '"') {
-    $in_word = $quoted = 1;
+    $in_word = 1;
     while (++$i < @c) {
       my $d = $c[$i];
       last if $d eq '"' && !($powershell && $i + 1 < @c && $c[$i + 1] eq '"');
@@ -165,7 +171,7 @@ for (my $i = 0; $i < @c; $i++) {
       $word .= $d;
     }
   } elsif ((!$powershell && $ch eq '\\') || ($powershell && $ch eq '`')) {
-    $in_word = $quoted = 1;
+    $in_word = 1;
     $i++;
     $word .= $c[$i] if $i < @c && $c[$i] ne "\n";
   } elsif ($ch =~ /[({]/ && $word =~ /[\$\@]$/ || $nesting && $ch =~ /[(){}]/) {
@@ -173,16 +179,8 @@ for (my $i = 0; $i < @c; $i++) {
     $nesting += $ch =~ /[({]/ ? 1 : -1;
     $expands = 1 if $word =~ /\$$/ && $ch =~ /[({]/;
     $word .= $ch;
-  } elsif (my $operator = redirection_at($i)) {
-    # The stream number before the operator (2>, or *> in PowerShell) goes too.
-    my $stream = $powershell ? qr/^(?:\d|\*)$/ : qr/^\d+$/;
-    ($word, $in_word) = ('', 0) if !$quoted && $word =~ $stream;
-    $end_word->();
-    $target_next = 1;
-    $i += $operator - 1;
   } elsif ($ch =~ /[;&|\n(){}]/) {
     $end_word->();
-    $target_next = 0;
     $i++ if $i + 1 < @c && $c[$i + 1] eq $ch && $ch =~ /[&|]/;
     push @segments, [];
   } elsif ($ch =~ /\s/) {
