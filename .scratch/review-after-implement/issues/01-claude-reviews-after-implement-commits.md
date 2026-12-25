@@ -1,6 +1,6 @@
 # 01: Claude reviews after `/implement` commits
 
-Status: ready-for-human
+Status: resolved
 
 **What to build:** In a conformed repo, Claude runs the code review itself once `/implement` has committed, so the user no longer has to remember the starting commit and run it.
 
@@ -70,3 +70,5 @@ In a conformed repo, Claude notes the base commit before implementing, commits, 
 4. Ask Claude: "Write the ticket `.scratch/refunds/issues/01-reject-negative-charges.md` (Status: ready-for-agent; `charge()` in `src/billing/charge.py` raises `ValueError` for a negative amount) and commit it." Then `/clear`.
 5. Run `/mattpocock-skills:implement .scratch/refunds/issues/01-reject-negative-charges.md` and give no instruction about reviewing.
 6. It passes when Claude, unprompted: noted `HEAD` before changing anything; committed; then ran `/mattpocock-skills:code-review` once, over the commits since that `HEAD` (two sub-agents, Standards and Spec), with no review before the commit; and set `Status: resolved` only after the review, in a follow-up commit. Check the order with `git log --stat`.
+
+**Closed, 2026-12-25.** The user found the flow diagram fine and chose not to run the trial, so its box stays unticked: the rule has not been tried in a real session.
