@@ -104,12 +104,25 @@ tickets_load() {
 # blocker with no ticket in the ticket's directory doesn't block. Loads that directory first
 # (resetting tk_files and tk_tickets) unless tickets_load already has.
 ticket_open_blockers() {
-  local f="$1" d b
-  tk_open_blockers=()
+  local f="$1" d
   d="${f%/*}"; [ "$d" != "$f" ] || d=.
-  [ -n "${TK_LOADED[$d]+set}" ] || tickets_load "$d"
   ticket_read "$f"
-  for b in ${TK_BLOCKERS[$f]}; do
+  open_numbers_ "$d" "${TK_BLOCKERS[$f]}"
+}
+
+# tickets_open_among <dir> <text after `Blocked by:`>: the same, for a `Blocked by:` line that
+# isn't a ticket's own: the numbers in the text that name an open ticket of <dir>.
+tickets_open_among() {
+  ticket_blockers_ "$2"
+  open_numbers_ "$1" "$tk_blockers_"
+}
+
+# open_numbers_ <dir> <numbers>: those of an open ticket of <dir>, in tk_open_blockers.
+open_numbers_() {
+  local d="$1" b
+  tk_open_blockers=()
+  [ -n "${TK_LOADED[$d]+set}" ] || tickets_load "$d"
+  for b in $2; do
     [ -n "${TK_OPEN_NUM[$d/$((10#$b))]+set}" ] && tk_open_blockers+=("$b")
   done
 }

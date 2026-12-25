@@ -175,7 +175,7 @@ The `## Requirements` section of `CODING_STANDARDS.md` tells `/code-review` to:
 2. **Run `/conform` and approve the Areas.** It proposes Areas, `.drift-ignore` patterns, Legacy ID patterns and the repo's legacy requirements docs (older docs, such as those under `docs/specs/`, that the Requirements will replace), and you edit them until you approve. It then installs the conventions in one commit, which switches the drift check on. Until you review an Area, the drift check ignores its files.
 3. **Review each Area.** `/conform` drafts that Area's requirements from the code, fixes any broken trace the trace check finds in the draft (such as a mistyped test name in a Verification), shows them with the conflicts, stale docs and suspected bugs it found, and commits them once you approve. One Area per commit; you can stop and carry on in a later session.
 4. **Re-run `/conform`** to resume the next pending Area, or to upgrade the installed conventions when the plugin's format version has moved on. If nothing has changed it says so and does nothing.
-5. **Retire the legacy requirements docs.** Once every Area is reviewed, `/conform` offers this step: right after the last Area's commit, and again on each later re-run until you finish or decline it. It lists each doc's sections that no requirement covers, asks you per section for an ADR, a *proposed* requirement or discard, and commits what you keep. When there are follow-ups (the new requirements, content that fits no Area, the remaining open items), it files them in one `needs-triage` ticket. It then shows the files it would delete and waits for an explicit yes; nothing is deleted without it. The delete commit removes the docs and `.scratch/conform/progress.md` and fixes links to the docs; Legacy IDs such as `AUTH-12` stay as written. You can decline: the docs are kept, `/conform` stops offering, and you can still ask for the step later.
+5. **Retire the legacy requirements docs.** Once every Area is reviewed, `/conform` offers this step: right after the last Area's commit, and again on each later re-run until you finish or decline it. It lists each doc's sections that no requirement covers, asks you per section for an ADR, a *proposed* requirement or discard, and commits what you keep. When there are follow-ups (the new requirements, content that fits no Area, the remaining open items), it files them in one `needs-triage` ticket. It then shows the files it would delete and waits for an explicit yes; nothing is deleted without it. The delete commit removes the docs and `.scratch/conform/progress.md` and fixes links to the docs; Legacy IDs such as `AUTH-12` stay as written. If tickets must land first, add `Blocked by: NN, NN` (tickets in `.scratch/conform/issues/`) under the section's `State:` line in `progress.md`: the step isn't offered until they are `resolved` or `wontfix`, though you can still ask for it. You can decline: the docs are kept, `/conform` stops offering, and you can still ask for the step later.
 
 A repo with no source (nothing tracked outside the drift check's exempt patterns) has nothing to propose: `/conform` skips steps 2 and 3 and just installs the conventions in one commit, with an empty Area table. `/to-spec` proposes the first Area when your first idea reaches it.
 
@@ -195,7 +195,6 @@ Along the way:
 |---|---|
 | Matt's setup hasn't run | `/setup-matt-pocock-skills` |
 | The repo isn't conformed | `/conform` |
-| Every Area is reviewed, and retiring the legacy requirements docs is offered or under way | `/conform` |
 | You're describing something broken | `/diagnosing-bugs` |
 | A branch is ahead of `main` and hasn't been reviewed | `/mattpocock-skills:code-review main` |
 | Local `main` has unpushed commits (a branch merged before review) | `/mattpocock-skills:code-review origin/main` (its upstream) |
@@ -204,6 +203,7 @@ Along the way:
 | A grilling just finished | `/to-spec` |
 | A Spec has no tickets | `/to-tickets` |
 | Tickets are ready | `/clear`, then `/implement` the first one (or `/implement-spec`) |
+| Every Area is reviewed, retiring the legacy requirements docs is offered or under way, and no open ticket blocks it | `/conform` |
 | A big, foggy effort | `/wayfinder` |
 | A scoped idea | `/grill-with-docs` |
 | Nothing in flight | `/ask-matt` |

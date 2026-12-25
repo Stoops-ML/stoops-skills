@@ -146,6 +146,21 @@ legacy drafted;                                     expect "conform_retire: draf
 legacy kept;                                        expect "conform_retire: kept" conform_retire kept
 legacy drafted $'\r';                               expect "conform_retire: CRLF progress.md" conform_retire drafted
 legacy reviewed;                                    expect "conform_retire: unknown state" conform_retire none
+waits() {   # waits <state> <blockers> [eol]: the section with a `Blocked by:` line
+  local eol="${3:-}"
+  legacy "$1"
+  printf 'Blocked by: %s%s\n' "$2" "$eol" >> .scratch/conform/progress.md
+}
+ticket .scratch/conform 01 resolved; ticket .scratch/conform 02 ready-for-agent
+waits pending '01, 02';                             expect "conform_retire: blocked by an open ticket" conform_retire blocked
+waits drafted '02' $'\r';                           expect "conform_retire: drafted and blocked, CRLF" conform_retire blocked
+waits kept '02';                                    expect "conform_retire: kept is never blocked" conform_retire kept
+waits pending 'none';                               expect "conform_retire: Blocked by: none" conform_retire pending
+legacy pending; printf '\n## Open items\n\nBlocked by: 02\n' >> .scratch/conform/progress.md
+expect "conform_retire: Blocked by: outside the section" conform_retire pending
+ticket .scratch/conform 02 wontfix
+waits pending '01, 02';                             expect "conform_retire: blockers closed, pending" conform_retire pending
+waits drafted '01, 02';                             expect "conform_retire: blockers closed, drafted" conform_retire drafted
 
 new_repo claimed --setup; ticket .scratch/f 01 claimed; commit
 expect "claimed: lists the ticket" claimed '\.scratch/f/issues/01-t\.md'

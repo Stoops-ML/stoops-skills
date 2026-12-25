@@ -9,12 +9,15 @@
 #   conform_partial      yes|no                          progress.md has an Area not `reviewed`,
 #                                                        or .drift-ignore has pending-area lines
 #                                                        (same two tests as skills/conform/rerun.md)
-#   conform_retire       pending|drafted|kept|none       State: line of `## Legacy requirements docs`
+#   conform_retire       pending|drafted|blocked|kept|none
+#                                                        State: line of `## Legacy requirements docs`
 #                                                        in progress.md; none when the file or the
 #                                                        section is missing (the retire step deletes
 #                                                        progress.md with the docs, so that reads as
 #                                                        none); the states of skills/conform/SKILL.md,
-#                                                        step 9 "When to offer"
+#                                                        step 9 "When to offer". blocked: pending or
+#                                                        drafted, and the section's `Blocked by:` line
+#                                                        names an open ticket of .scratch/conform/issues/
 #   claimed              <ticket files> | none           tickets with Status: claimed
 #   dirty                yes|no                          uncommitted changes outside the claimed tickets
 #   branch               <name>
@@ -69,10 +72,19 @@ if [ -f docs/requirements/.drift-ignore ] && tr -d '\r' < docs/requirements/.dri
 echo "conform_partial=$partial"
 retire=none
 if [ -f .scratch/conform/progress.md ]; then
-  retire="$(tr -d '\r' < .scratch/conform/progress.md | awk '
+  # Two lines out: the section's State:, then its Blocked by: (empty when it has none).
+  { read -r retire; read -r waits; } < <(tr -d '\r' < .scratch/conform/progress.md | awk '
     /^## / { in_s = ($0 ~ /^## Legacy requirements docs[[:space:]]*$/); next }
-    in_s && /^State: / { sub(/^State: */, ""); sub(/[[:space:]]*$/, ""); print; exit }')"
-  case "$retire" in pending|drafted|kept) ;; *) retire=none ;; esac
+    in_s && /^State: / && state == "" { sub(/^State: */, ""); sub(/[[:space:]]*$/, ""); state = $0 }
+    in_s && /^Blocked by:/ { sub(/^Blocked by:/, ""); waits = $0 }
+    END { print state; print waits }')
+  case "$retire" in
+    pending|drafted)
+      tickets_open_among .scratch/conform/issues "$waits"
+      [ "${#tk_open_blockers[@]}" = 0 ] || retire=blocked ;;
+    kept) ;;
+    *) retire=none ;;
+  esac
 fi
 echo "conform_retire=$retire"
 

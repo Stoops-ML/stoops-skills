@@ -22,7 +22,7 @@ Recommend exactly one next step. Read the repo, read the conversation, walk the 
 - `/retro` just ran
 - what the user said is done (a ticket, a Spec)
 
-There is no review marker. After a `/clear` nothing says a review happened, so row 7 recommends the review again.
+There is no review marker. After a `/clear` nothing says a review happened, so row 6 recommends the review again.
 
 ## 2. Walk the table
 
@@ -35,15 +35,15 @@ First match wins.
 | 3 | The user is describing something broken | `/diagnosing-bugs` |
 | 4 | `claimed` isn't `none` and `dirty=yes` | `/implement <that ticket>` |
 | 5 | `conformed=no` | `/conform` |
-| 6 | `conform_partial=no` and `conform_retire` is `pending` or `drafted` | `/conform` (retire the legacy requirements docs) |
-| 7 | Implementation just finished, or there is a range in flight, and no review in this session covered it as it is now | `/mattpocock-skills:code-review <base>`, with the range's base (not the plain `/code-review`, which reads a bare `<base>` as one commit) |
-| 8 | There is a range in flight and a review in this session covered it as it is now | On a branch: if the range's ticket isn't resolved yet, first commit its `Status: resolved` on the branch, then `/pr` if `remote=yes`, else merge to main. On `main`: push `main`, then `/pr` |
-| 9 | A build just finished in this session | `/retro` |
-| 10 | `/retro` just ran in this session | `/clear` |
-| 11 | An open question needs a runnable answer | `/prototype` |
-| 12 | A grilling just finished in this session, other than one run inside `/triage` (its agent brief is already the issue's contract) | `/to-spec` |
-| 13 | `specs_without_tickets` isn't `none` | `/to-tickets` |
-| 14 | `frontier` isn't `none` | `/clear`, then `/implement <first frontier ticket>` (or `/implement-spec`) |
+| 6 | Implementation just finished, or there is a range in flight, and no review in this session covered it as it is now | `/mattpocock-skills:code-review <base>`, with the range's base (not the plain `/code-review`, which reads a bare `<base>` as one commit) |
+| 7 | There is a range in flight and a review in this session covered it as it is now | On a branch: if the range's ticket isn't resolved yet, first commit its `Status: resolved` on the branch, then `/pr` if `remote=yes`, else merge to main. On `main`: push `main`, then `/pr` |
+| 8 | A build just finished in this session | `/retro` |
+| 9 | `/retro` just ran in this session | `/clear` |
+| 10 | An open question needs a runnable answer | `/prototype` |
+| 11 | A grilling just finished in this session, other than one run inside `/triage` (its agent brief is already the issue's contract) | `/to-spec` |
+| 12 | `specs_without_tickets` isn't `none` | `/to-tickets` |
+| 13 | `frontier` isn't `none` | `/clear`, then `/implement <first frontier ticket>` (or `/implement-spec`) |
+| 14 | `conform_partial=no` and `conform_retire` is `pending` or `drafted` | `/conform` (retire the legacy requirements docs) |
 | 15 | `broken_traces` is a number, and `claimed` and `frontier` are both `none` | fix the broken traces: `bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh` lists them |
 | 16 | `maps_clear` isn't `none` | `/to-spec` from that map |
 | 17 | `maps_frontier` isn't `none` | `/wayfinder <that map>` |
@@ -55,14 +55,14 @@ First match wins.
 Notes:
 
 - **Who starts it.** Claude can start a skill only if it appears in the session's skill list for the Skill tool; one with `disable-model-invocation` doesn't, so the user types it. `/clear` is always the user's. A merge is a command Claude can run once the user agrees.
-- **Row 6.** The last step of conforming, retiring the legacy requirements docs, isn't done; a `/conform` re-run offers it (its "When to offer", step 9).
-- **Rows 7 and 8.** The range in flight depends on `branch`:
+- **Rows 6 and 7.** The range in flight depends on `branch`:
   - On a branch other than `main` (or `master`), with `ahead` above 0: `main..HEAD`, base `main`. Commits on `main` that its upstream lacks are left for when you are back on `main`.
   - On `main`, with `unpushed` above 0: `<upstream>..main`, base the `upstream` (such as `origin/main`). These are commits merged into local `main` but not pushed, often merged before review.
   - Otherwise there is none.
 
   "Covered it as it is now": a review in this session had that range, and no commit has landed on the branch since. A review of another range doesn't count, and a commit added after the review (a review fix, say) makes the range unreviewed again. A commit that only changes `Status:` lines in ticket or spec files (the resolve commit) doesn't.
-- **Row 14.** The first frontier ticket is the first entry of `frontier` (space-separated): `ready-for-agent` or with no triage role, unblocked, unclaimed, first by number within a feature. Issues still at `needs-triage`, `needs-info` or `ready-for-human` are not frontier; triaged `/conform` issues are. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
+- **Row 13.** The first frontier ticket is the first entry of `frontier` (space-separated): `ready-for-agent` or with no triage role, unblocked, unclaimed, first by number within a feature. Issues still at `needs-triage`, `needs-info` or `ready-for-human` are not frontier; triaged `/conform` issues are. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
+- **Row 14.** The last step of conforming, retiring the legacy requirements docs, isn't done; a `/conform` re-run offers it (its "When to offer", step 9). It comes after the work in hand and the ready tickets, since retiring docs is rarely urgent. `conform_retire=blocked` means tickets must land first, so the row doesn't match.
 - **The traces note.** Traces already broken shouldn't derail the work in hand. When `broken_traces` isn't `none` and a row other than 15 wins, add a `Note:` line to the answer (section 4): `Note: <n> broken traces` for a number, `Note: the trace check failed: <reason>` for an `error (<reason>)` value. Show an error value only as that note.
 - **Row 19 vs row 20.** A foggy effort is too big for one session; a scoped idea fits in one.
 
