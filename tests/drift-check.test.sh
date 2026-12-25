@@ -527,6 +527,51 @@ Requirements: unchanged — pure rename, no behaviour'"
     case_end
   fi
 
+  # --- redirections: the shell takes them, so git never sees them as paths ---
+
+  if [ "$TOOL" = Bash ]; then
+    REDIRECTIONS=('2>&1' '2>&1 | tail -5' '2>&1|tail -5' '>/dev/null' '> out.log' '>>out.log 2>&1' \
+      '&>out.log' '&>> out.log' '>| out.log' '2>/dev/null >&2' '< /dev/null' '> "out $PWD.log"')
+    HIDDEN=('>$(git add .; echo out.log)' '>`git add .`' '> >(git add .)' '2>&1 src/app.ts' \
+      '> out.log src/app.ts' '"2">out.log' '<<< src/app.ts')
+  else
+    REDIRECTIONS=('2>&1' '2>&1 | Select-Object -Last 5' '2>$null' '> out.log' '>>out.log' '*>out.log' '*>&1')
+    HIDDEN=('>$(git add .; echo out.log)' '2>&1 src/app.ts' '> out.log src/app.ts' '"2">out.log')
+  fi
+  for REDIRECTION in "${REDIRECTIONS[@]}"; do
+    if case_start "$TOOL: redirection: \`git commit … $REDIRECTION\` is checked like the commit alone" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "git commit -m \"Add app\" $REDIRECTION"
+      assert_deny "$(deny_1 'src/app.ts')"
+      run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" $REDIRECTION"
+      assert_allow
+      case_end
+    fi
+  done
+
+  for COMMAND in "${HIDDEN[@]}"; do
+    if case_start "$TOOL: redirection: \`git commit … $COMMAND\` is still denied with message 2" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" $COMMAND"
+      assert_deny "$DENY_UNSEEABLE"
+      case_end
+    fi
+  done
+
+  if case_start "smoke: $TOOL: redirection: \`git commit … 2>&1 | tail\` with a trailer passes" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" 2>&1 | tail -5"
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: redirection: < and > in a quoted message stay in it" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" "git commit -m \"Map a -> b, 2>&1\" -m \"Requirements: unchanged — a -> b is a pure rename\""
+    assert_allow
+    case_end
+  fi
+
   if case_start "$TOOL: unseeable: option values aren't taken for paths" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit --author "A U Thor <a@example.com>" --date now --cleanup strip -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour"'
@@ -1746,12 +1791,13 @@ if case_start "hooks.json registers the hook for Bash|PowerShell and blocks on f
     for my $m (@{ $j->{hooks}{PreToolUse} || [] }) {
       for my $h (@{ $m->{hooks} || [] }) {
         next unless ($h->{command} // "") =~ /drift-check\.sh/;
-        print join "|", $m->{matcher}, $h->{type}, $h->{onFailure} // "";
+        print join "|", $m->{matcher}, $h->{type}, $h->{onFailure} // "", $h->{timeout} // "";
       }
     }
   ' "$HOOKS_JSON")"
-  if [ "$HOOK_ENTRY" != "Bash|PowerShell|command|block" ]; then
-    fail "expected matcher Bash|PowerShell, type command, onFailure block; got: $HOOK_ENTRY"
+  # A timeout blocks the commit too, so it leaves room for a machine at full load.
+  if [ "$HOOK_ENTRY" != "Bash|PowerShell|command|block|120" ]; then
+    fail "expected matcher Bash|PowerShell, type command, onFailure block, timeout 120; got: $HOOK_ENTRY"
   fi
   case_end
 fi
