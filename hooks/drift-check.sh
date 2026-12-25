@@ -13,6 +13,8 @@
 # A commit that stages an area file, the requirements README or a test file is
 # denied when the index has a broken trace that the base doesn't
 # (lib/trace-check.sh); no trailer overrides it.
+# A commit that finishes a merge is held only to what the resolution wrote:
+# files matching neither the other branch nor git's own automatic merge.
 # Commits the hook can't fully see (-a, paths, staging in the same command, or
 # a message only an editor would supply) are denied with the fix.
 #
@@ -452,10 +454,80 @@ deny_unreadable_area() {
   deny "Drift check can't count \"shall\"s in the staged area files ($reason). Fix the file and stage it again."
 }
 
+# Set by find_resolution when this commit finishes a merge: the other branch's
+# commit, and the paths the resolution wrote.
+merge_theirs=""
+resolution=()
+
+# git in the scratch repo where the automatic merge is made. It reads no config
+# or attributes from the checked repo or the machine, so nothing there (a merge
+# driver, a `merge=union` attribute) can shape the result, and it's the same on
+# every OS.
+scratch_merge_git() (
+  clear_git_env
+  GIT_ATTR_NOSYSTEM=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    git -C "$scratch/merge" -c core.attributesFile=/dev/null -c core.ignoreCase=false "$@"
+)
+
+# The paths that differ between tree-ish $1 and tree $2, NUL-terminated.
+tree_paths() {
+  scratch_merge_git diff-tree -r -z --name-only --no-renames "$1" "$2"
+}
+
+# Sets merge_theirs and resolution when this commit finishes a merge of one
+# branch whose automatic merge git can compute. Otherwise (no merge, an octopus,
+# unrelated histories, a git without `merge-tree --write-tree`) leaves them
+# empty, and the commit gets the ordinary check.
+find_resolution() {
+  local file ours theirs index_tree objects auto path status=0 heads=()
+  [ "$amend" -eq 0 ] || return 0   # git refuses to amend during a merge
+  file="$(git -C "$repo_root" rev-parse --path-format=absolute --git-path MERGE_HEAD)"
+  [ -f "$file" ] || return 0
+  mapfile -t heads < "$file"
+  [ "${#heads[@]}" -eq 1 ] || return 0
+  theirs="$(git -C "$repo_root" rev-parse -q --verify "${heads[0]}^{commit}")" || return 0
+  ours="$(git -C "$repo_root" rev-parse -q --verify 'HEAD^{commit}')" || return 0
+  index_tree="$(git -C "$repo_root" write-tree 2>/dev/null)" || return 0   # unmerged entries
+  objects="$(git -C "$repo_root" rev-parse --path-format=absolute --git-path objects)"
+  (clear_git_env && git init -q --template= "$scratch/merge")
+  mkdir -p "$scratch/merge/.git/objects/info"
+  printf '%s\n' "$objects" > "$scratch/merge/.git/objects/info/alternates"
+
+  # Exit 1 is a merge with conflicts. The output is the merged tree, then each
+  # conflicted path.
+  scratch_merge_git merge-tree --write-tree -z --name-only --no-messages "$ours" "$theirs" \
+    > "$scratch/auto-merge" 2>/dev/null || status=$?
+  [ "$status" -le 1 ] || return 0
+
+  # A path in the resolution differs from HEAD, from the other branch and from
+  # the automatic merge. A conflicted path has no automatic merge to match.
+  declare -A not_theirs=() not_auto=()
+  {
+    IFS= read -r -d '' auto
+    while IFS= read -r -d '' path; do not_auto["$path"]=1; done
+  } < "$scratch/auto-merge"
+  [ -n "$auto" ] || return 0
+  while IFS= read -r -d '' path; do
+    not_theirs["$path"]=1
+  done < <(tree_paths "$theirs" "$index_tree")
+  wait $!
+  while IFS= read -r -d '' path; do
+    not_auto["$path"]=1
+  done < <(tree_paths "$auto" "$index_tree")
+  wait $!
+  while IFS= read -r -d '' path; do
+    [ -n "${not_theirs["$path"]+set}" ] && [ -n "${not_auto["$path"]+set}" ] || continue
+    resolution+=("$path")
+  done < <(tree_paths "$ours" "$index_tree")
+  wait $!
+  merge_theirs="$theirs"
+}
+
 # Denies the commit when a requirement in a staged area file has more than one
 # "shall", counted by lib/req-check.sh on the staged blob, unless the same ID
-# has the same Statement in an area file at the base (HEAD, or HEAD's parent
-# when amending): old violations the commit doesn't touch don't block it.
+# has the same Statement in an area file at a base (HEAD, or HEAD's parent when
+# amending, plus the other branch when finishing a merge): old violations the
+# commit doesn't write don't block it.
 check_shalls() {
   local path file id n=0 status=0 findings
   declare -A deleted=()
@@ -487,32 +559,33 @@ check_shalls() {
   done < <(bash "$REQ_CHECK" --statements "${staged[@]}" 2>"$scratch/req-check.err")
   wait $! || deny_unreadable_area
 
-  # Every Statement in the base's area files, by ID and text, so a requirement
+  # Every Statement in the bases' area files, by ID and text, so a requirement
   # moved unchanged between files isn't a change. A base whose area files
   # can't be read counts as having none: stricter, never looser.
-  local base="" mode type object k=0 base_files=()
+  local base bases=() mode type object k=0 b=0 base_files=()
   declare -A base_statement=()
   if [ "$amend" -eq 1 ]; then
-    base="${diff_base[0]}"
+    bases=("${diff_base[0]}")
   elif git -C "$repo_root" rev-parse -q --verify 'HEAD^{commit}' >/dev/null; then
-    base=HEAD
+    bases=(HEAD)
   fi
-  if [ -n "$base" ]; then
-    mkdir "$scratch/base"
+  [ -z "$merge_theirs" ] || bases+=("$merge_theirs")
+  for base in "${bases[@]+"${bases[@]}"}"; do
+    b=$((b + 1)) k=0 base_files=()
+    mkdir "$scratch/base-$b"
     while IFS=$' \t' read -r -d '' mode type object path; do
       is_area_file "$path" && [ "$type" = blob ] || continue
       k=$((k + 1))
-      git -C "$repo_root" cat-file blob "$object" > "$scratch/base/$k"
-      base_files+=("$scratch/base/$k")
+      git -C "$repo_root" cat-file blob "$object" > "$scratch/base-$b/$k"
+      base_files+=("$scratch/base-$b/$k")
     done < <(git -C "$repo_root" -c core.quotePath=false ls-tree -z "$base" -- docs/requirements/)
     wait $!
-  fi
-  if [ "${#base_files[@]}" -gt 0 ]; then
+    [ "${#base_files[@]}" -gt 0 ] || continue
+    bash "$REQ_CHECK" --statements "${base_files[@]}" > "$scratch/base-$b.statements" 2>/dev/null || continue
     while IFS= read -r -d '' file && IFS= read -r -d '' id && IFS= read -r -d '' statement; do
       base_statement["$id"$'\n'"$statement"]=1
-    done < <(bash "$REQ_CHECK" --statements "${base_files[@]}" 2>/dev/null)
-    wait $! || base_statement=()
-  fi
+    done < "$scratch/base-$b.statements"
+  done
 
   local list="" line count
   while IFS= read -r line; do
@@ -560,12 +633,12 @@ run_trace_check() (
 )
 
 # Denies the commit when the index has a broken trace (lib/trace-check.sh)
-# that the base (HEAD, or HEAD's parent when amending) doesn't: old breakage
-# the commit doesn't add to doesn't block it. A trace check error on the
-# index denies; one on the base counts as no findings there: stricter, never
-# looser.
+# that no base has (HEAD, or HEAD's parent when amending, plus the other branch
+# when finishing a merge): breakage the commit doesn't add doesn't block it. A
+# trace check error on the index denies; one on a base counts as no findings
+# there: stricter, never looser.
 check_traces() {
-  local objects index_tree base_tree status=0
+  local objects index_tree base_tree base b=0 status=0
   objects="$(git -C "$repo_root" rev-parse --path-format=absolute --git-path objects)"
   index_tree="$(git -C "$repo_root" write-tree)"
   if [ "$amend" -eq 1 ]; then
@@ -584,15 +657,15 @@ check_traces() {
 
   declare -A base_finding=()
   local line list=""
-  status=0
-  if checkout_tree "$base_tree" "$scratch/trace-base" "$objects" 2>/dev/null; then
-    run_trace_check "$scratch/trace-base" || status=$?
-    if [ "$status" -eq 1 ]; then
-      while IFS= read -r line; do
-        base_finding["$line"]=1
-      done < "$scratch/trace-base.out"
-    fi
-  fi
+  for base in "$base_tree" ${merge_theirs:+"$merge_theirs"}; do
+    b=$((b + 1)) status=0
+    checkout_tree "$base" "$scratch/trace-base-$b" "$objects" 2>/dev/null || continue
+    run_trace_check "$scratch/trace-base-$b" || status=$?
+    [ "$status" -eq 1 ] || continue
+    while IFS= read -r line; do
+      base_finding["$line"]=1
+    done < "$scratch/trace-base-$b.out"
+  done
   while IFS= read -r line; do
     [ -n "$line" ] && [ -z "${base_finding["$line"]+set}" ] || continue
     [ -z "$list" ] || list+="; "
@@ -657,9 +730,23 @@ stages_trace_input() {
   return "$found"
 }
 
+# The area files that answer for the sources: every staged one, or, finishing a
+# merge, only those the resolution wrote, checked against its sources alone.
+find_resolution
+answering=("${area_files[@]+"${area_files[@]}"}")
+subject="this commit"
+if [ -n "$merge_theirs" ]; then
+  subject="this merge's resolution"
+  answering=()
+  sources=()
+  for path in "${resolution[@]+"${resolution[@]}"}"; do
+    if is_area_file "$path"; then answering+=("$path"); else sources+=("$path"); fi
+  done
+fi
+
 if [ "${#area_files[@]}" -gt 0 ]; then check_shalls; fi
 if stages_trace_input; then check_traces; fi
-if [ "${#area_files[@]}" -gt 0 ]; then exit 0; fi
+if [ "${#answering[@]}" -gt 0 ]; then exit 0; fi
 [ "${#sources[@]}" -gt 0 ] || exit 0
 
 # Drop exempt files: ones that can't change behaviour.
@@ -735,4 +822,4 @@ source_summary="${checked_sources[0]}"
 if [ "${#checked_sources[@]}" -ge 2 ]; then source_summary+=", ${checked_sources[1]}"; fi
 if [ "${#checked_sources[@]}" -gt 2 ]; then source_summary+=", +$((${#checked_sources[@]} - 2)) more"; fi
 
-deny "Drift check: this commit changes source files ($source_summary) but no Requirements area file in docs/requirements/. Update the affected requirement in this same commit, or, if observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged — <reason>\"; if it fixes code to match an existing requirement, \"Requirements: restored — req-xxx-nnn\"."
+deny "Drift check: $subject changes source files ($source_summary) but no Requirements area file in docs/requirements/. Update the affected requirement in this same commit, or, if observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged — <reason>\"; if it fixes code to match an existing requirement, \"Requirements: restored — req-xxx-nnn\"."

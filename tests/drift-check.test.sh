@@ -245,6 +245,59 @@ stage() {
   done
 }
 
+# Write a file and stage it.
+write_and_stage() {
+  mkdir -p "$(dirname "$1")"
+  printf '%s\n' "$2" > "$1"
+  git add -- "$1"
+}
+
+TRAILER='Requirements: unchanged — pure rename, no behaviour'
+
+# Commit what's staged under the trailer.
+commit_side() {
+  git commit -q -m "$1" -m "$TRAILER"
+}
+
+# Branch "feature" off here; MAIN keeps the branch to come back to.
+branch_feature() {
+  MAIN="$(git symbolic-ref --short HEAD)"
+  git checkout -q -b feature
+}
+
+# Commit what's staged on "feature", go back and commit a change to
+# src/main.ts, so the two have diverged.
+leave_feature() {
+  commit_side 'Change on feature'
+  git checkout -q "$MAIN"
+  write_and_stage src/main.ts main
+  commit_side 'Change on main'
+}
+
+# Merge the branches given (default: feature) and stop before the commit,
+# whether or not there are conflicts.
+start_merge() {
+  git merge -q --no-commit "${@:-feature}" >/dev/null 2>&1
+  if ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then fail "a merge should be in progress"; fi
+}
+
+# A conflicted merge of "feature": both sides change src/app.ts, and feature
+# alone changes src/other.ts. Nothing is resolved yet.
+conflicted_merge() {
+  write_and_stage src/app.ts base
+  write_and_stage src/other.ts base
+  commit_side 'Add app'
+  branch_feature
+  write_and_stage src/app.ts theirs
+  write_and_stage src/other.ts theirs
+  commit_side 'Change on feature'
+  git checkout -q "$MAIN"
+  write_and_stage src/app.ts ours
+  commit_side 'Change on main'
+  start_merge
+  if [ -z "$(git ls-files -u -- src/app.ts)" ]; then fail "src/app.ts should conflict"; fi
+}
+
 # Run the hook as Claude Code would for tool $1 with command $2.
 # Sets HOOK_STATUS, HOOK_STDOUT, DECISION (allow|deny) and REASON.
 run_hook() {
@@ -307,6 +360,13 @@ DENY_UNSEEABLE='Drift check can'\''t see what this commit will include. Stage fi
 DENY_NO_MESSAGE='Drift check needs the commit message up front. Pass it with -m or -F (or -C / --no-edit).'
 DENY_TRAILER='The Requirements trailer must be in the message'\''s final trailer block and give a reason of at least three words: "Requirements: unchanged — <reason>".'
 
+# Message 1 as worded for a commit that finishes a merge.
+deny_merge() {
+  local message
+  message="$(deny_1 "$1")"
+  echo "${message/this commit changes/this merge\'s resolution changes}"
+}
+
 # Write docs/requirements/.drift-ignore with the lines given, and commit it.
 drift_ignore() {
   printf '%s\n' "$@" > docs/requirements/.drift-ignore
@@ -362,7 +422,19 @@ Requirements: unchanged — pure rename, no behaviour'"
     case_end
   fi
 
-  for COMMAND in 'git merge feature' 'git rebase main' 'git cherry-pick abc123' 'git revert HEAD' 'git status' 'ls -la' 'echo git commit'; do
+  if case_start "$TOOL: merge: a hand-resolved conflict is denied, naming only the file the resolution wrote" adopted; then
+    conflicted_merge
+    write_and_stage src/app.ts resolved
+    run_hook "$TOOL" 'git commit --no-edit'
+    assert_deny "$(deny_merge 'src/app.ts')"
+    run_hook "$TOOL" "git commit -m \"Merge branch 'feature'\""
+    assert_deny "$(deny_merge 'src/app.ts')"
+    run_hook "$TOOL" "git commit -m \"Merge branch 'feature'\" -m \"$TRAILER\""
+    assert_allow
+    case_end
+  fi
+
+  for COMMAND in 'git merge --continue' 'git merge feature' 'git rebase main' 'git cherry-pick abc123' 'git revert HEAD' 'git status' 'ls -la' 'echo git commit'; do
     if case_start "$TOOL: \`$COMMAND\` passes" adopted; then
       stage src/app.ts
       run_hook "$TOOL" "$COMMAND"
@@ -1026,13 +1098,6 @@ deny_trace() {
   echo "Drift check: this commit breaks a trace between docs/requirements/ and the tests ($1). Fix each one in this same commit: point the Verification at the test's current path and name, cite a live Requirement ID, or give an implemented requirement a test. No trailer overrides this."
 }
 
-# write_and_stage <path> <content>: write a file and stage it.
-write_and_stage() {
-  mkdir -p "$(dirname "$1")"
-  printf '%s\n' "$2" > "$1"
-  git add -- "$1"
-}
-
 if case_start "trace: renaming a test named in an untouched area file's Verification is denied, naming the area file and ID" traced; then
   git mv tests/auth.test.sh tests/login.test.sh
   git diff --cached --quiet -- docs/requirements || fail "the area file should be untouched"
@@ -1252,6 +1317,200 @@ if case_start "exempt patterns match case-sensitively on every OS" adopted; then
   stage Tests/a.py license.ts src/NOTES.MD
   run_hook Bash 'git commit -m "Add handler"'
   assert_deny "$(deny_1 'Tests/a.py, license.ts, +1 more')"
+  case_end
+fi
+
+# merge: a commit that finishes a merge of one branch answers only for what the
+# resolution wrote, meaning files that match neither the other branch nor git's
+# automatic merge.
+if case_start "merge: a source change that only the other branch made passes, with no trailer" adopted; then
+  branch_feature
+  write_and_stage src/app.ts theirs
+  leave_feature
+  start_merge
+  if git diff --cached --quiet -- src/app.ts; then fail "the incoming change should be staged"; fi
+  run_hook Bash 'git commit --no-edit'
+  assert_allow
+  case_end
+fi
+
+if case_start "merge: a conflict resolved to the other branch's version passes" adopted; then
+  conflicted_merge
+  write_and_stage src/app.ts theirs
+  if git diff --cached --quiet -- src/app.ts; then fail "their version should be staged"; fi
+  run_hook Bash 'git commit --no-edit'
+  assert_allow
+  case_end
+fi
+
+# A file both sides change in separate places: git merges it without a conflict,
+# into a version neither side has.
+both_change_app() {
+  write_and_stage src/app.ts $'one\ntwo\nthree\nfour\nfive'
+  commit_side 'Add app'
+  branch_feature
+  write_and_stage src/app.ts $'ONE\ntwo\nthree\nfour\nfive'
+  commit_side 'Change on feature'
+  git checkout -q "$MAIN"
+  write_and_stage src/app.ts $'one\ntwo\nthree\nfour\nFIVE'
+  commit_side 'Change on main'
+  start_merge
+}
+
+if case_start "merge: git's clean merge of a file both sides changed passes" adopted; then
+  both_change_app
+  if [ "$(cat src/app.ts)" != $'ONE\ntwo\nthree\nfour\nFIVE' ]; then fail "git should have merged both changes"; fi
+  run_hook Bash 'git commit --no-edit'
+  assert_allow
+  case_end
+fi
+
+if case_start "merge: an edit on top of git's clean merge is denied" adopted; then
+  both_change_app
+  write_and_stage src/app.ts $'ONE\ntwo\nextra\nfour\nFIVE'
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_merge 'src/app.ts')"
+  case_end
+fi
+
+if case_start "merge: conflict markers staged as git's own merge wrote them are denied" adopted; then
+  conflicted_merge
+  TREE="$(git merge-tree --write-tree "$(git rev-parse HEAD)" "$(git rev-parse MERGE_HEAD)" | head -n 1)"
+  git cat-file blob "$TREE:src/app.ts" > src/app.ts
+  git add src/app.ts
+  if ! grep -q '^<<<<<<<' src/app.ts; then fail "the staged file should hold conflict markers"; fi
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_merge 'src/app.ts')"
+  case_end
+fi
+
+if case_start "merge: a source file the resolution adds is denied, though the other branch brought an area file" adopted; then
+  branch_feature
+  write_and_stage docs/requirements/auth.md '# Auth'
+  leave_feature
+  start_merge
+  write_and_stage src/new.ts added
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_merge 'src/new.ts')"
+  case_end
+fi
+
+if case_start "merge: an area file changed in the resolution answers for its source changes" adopted; then
+  conflicted_merge
+  write_and_stage src/app.ts resolved
+  write_and_stage docs/requirements/auth.md '# Auth'
+  run_hook Bash 'git commit --no-edit'
+  assert_allow
+  case_end
+fi
+
+if case_start "merge: a deletion the other branch made passes" adopted; then
+  write_and_stage src/app.ts base
+  commit_side 'Add app'
+  branch_feature
+  git rm -q src/app.ts
+  leave_feature
+  start_merge
+  if [ -e src/app.ts ]; then fail "the incoming deletion should be staged"; fi
+  run_hook Bash 'git commit --no-edit'
+  assert_allow
+  case_end
+fi
+
+if case_start "merge: a deletion only the resolution makes is denied" adopted; then
+  write_and_stage src/app.ts base
+  commit_side 'Add app'
+  branch_feature
+  write_and_stage src/theirs.ts theirs
+  leave_feature
+  start_merge
+  git rm -q src/app.ts
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_merge 'src/app.ts')"
+  case_end
+fi
+
+if case_start "merge: a merge=union attribute added in the resolution can't pass a conflict off as git's merge" adopted; then
+  conflicted_merge
+  write_and_stage .gitattributes 'src/app.ts merge=union'
+  write_and_stage src/app.ts $'ours\ntheirs'
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_merge 'src/app.ts')"
+  case_end
+fi
+
+# Where git can't compute the automatic merge, the ordinary check applies.
+if case_start "merge: an octopus merge gets the ordinary check" adopted; then
+  MAIN="$(git symbolic-ref --short HEAD)"
+  for BRANCH in one two; do
+    git checkout -q -b "$BRANCH" "$MAIN"
+    write_and_stage "src/$BRANCH.ts" "$BRANCH"
+    commit_side "Change on $BRANCH"
+  done
+  git checkout -q "$MAIN"
+  write_and_stage src/main.ts main
+  commit_side 'Change on main'
+  start_merge one two
+  if [ "$(wc -l < .git/MERGE_HEAD)" -ne 2 ]; then fail "two branches should be merging"; fi
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_1 'src/one.ts, src/two.ts')"
+  case_end
+fi
+
+if case_start "merge: a merge of unrelated histories gets the ordinary check" adopted; then
+  MAIN="$(git symbolic-ref --short HEAD)"
+  git checkout -q --orphan feature
+  git rm -q -rf .
+  write_and_stage src/theirs.ts theirs
+  commit_side 'Unrelated root'
+  git checkout -q "$MAIN"
+  start_merge --allow-unrelated-histories feature
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_1 'src/theirs.ts')"
+  case_end
+fi
+
+if case_start "merge: a two-\"shall\" requirement the other branch already has passes" adopted; then
+  branch_feature
+  area docs/requirements/auth.md "$TWO"
+  git add docs/requirements/auth.md
+  leave_feature
+  start_merge
+  if git diff --cached --quiet -- docs/requirements; then fail "the incoming area file should be staged"; fi
+  run_hook Bash 'git commit --no-edit'
+  assert_allow
+  case_end
+fi
+
+if case_start "merge: a two-\"shall\" requirement the resolution writes is denied" adopted; then
+  conflicted_merge
+  write_and_stage src/app.ts theirs
+  area docs/requirements/auth.md "$TWO"
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_shall 'docs/requirements/auth.md: req-aut-002: 2 "shall"s')"
+  case_end
+fi
+
+if case_start "merge: a broken trace the other branch already has passes" traced; then
+  branch_feature
+  git mv tests/auth.test.sh tests/login.test.sh
+  leave_feature
+  start_merge
+  if [ -e tests/auth.test.sh ]; then fail "the incoming rename should be staged"; fi
+  run_hook Bash 'git commit --no-edit'
+  assert_allow
+  case_end
+fi
+
+if case_start "merge: a trace the resolution breaks is denied" traced; then
+  branch_feature
+  write_and_stage src/theirs.ts theirs
+  leave_feature
+  start_merge
+  git mv tests/auth.test.sh tests/login.test.sh
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: tests/auth.test.sh is not a tracked file')"
   case_end
 fi
 
