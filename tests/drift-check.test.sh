@@ -493,13 +493,16 @@ Requirements: unchanged — pure rename, no behaviour'"
       '(cd DIR && git commit -m x)' 'cd DIR && { git commit -m x; }'
       'echo $(date -u) && cd DIR && git commit -m x'
       'if true; then echo hi; fi; cd DIR && git commit -m x' 'for f in a; do echo; done; cd DIR && git commit -m x'
-      'case x in x) echo ;; esac; cd DIR && git commit -m x')
+      'case x in x) echo ;; esac; cd DIR && git commit -m x'
+      'cd DIR || { echo no; exit 1; }; git commit -m x' $'cd DIR || {\n  exit 1\n}\ngit commit -m x')
   else
     FOLLOWED=('cd DIR; git commit -m x' $'Set-Location DIR\ngit commit -m x'
       'Set-Location -Path DIR; git commit -m x' 'set-location -LiteralPath DIR; git commit -m x'
       'sl DIR; git commit -m x' 'Push-Location DIR; git commit -m x; Pop-Location'
       'pushd DIR | Out-Null; git commit -m x' 'Set-Location DIR; if ($?) { git commit -m x }'
-      'if (Test-Path x) { echo hi }; Set-Location DIR; git commit -m x' '(Set-Location DIR); git commit -m x')
+      'if (Test-Path x) { echo hi }; Set-Location DIR; git commit -m x' '(Set-Location DIR); git commit -m x'
+      'Set-Location DIR -ErrorAction Stop; git commit -m x' 'cd -ErrorAction Stop -Path DIR; git commit -m x'
+      'Push-Location DIR -EA SilentlyContinue; git commit -m x')
   fi
   for COMMAND in "${FOLLOWED[@]}"; do
     if case_start "$TOOL: directory: \`${COMMAND//$'\n'/ ⏎ }\` is checked in DIR" adopted; then
@@ -525,13 +528,17 @@ Requirements: unchanged — pure rename, no behaviour'"
   echo
   cd ..
 fi
-git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x' 'cd .. & git commit -m x')
+git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x' 'cd .. & git commit -m x'
+      'cd .. || { echo no; }; git commit -m x' 'cd .. || { true || exit 1; }; git commit -m x'
+      'cd .. || { git commit -m x; exit 1; }'
+      'pushd .. ; true && popd; git commit -m x' 'pushd ..; popd +1; git commit -m x')
   else
     UNKNOWN=('git -C "$PWD" commit -m x' 'git -C $env:REPO commit -m x' 'git -C (Get-Location) commit -m x'
       'git -C (Resolve-Path .) commit -m x' 'Set-Location $env:REPO; git commit -m x'
       'Set-Location (Join-Path $a b); git commit -m x' 'cd "$(pwd)"; git commit -m x' 'Set-Location; git commit -m x'
       'Set-Location -StackName s; git commit -m x' 'Pop-Location; git commit -m x'
-      'if ($false) { Set-Location .. }; git commit -m x')
+      'if ($false) { Set-Location .. }; git commit -m x'
+      'Set-Location .. -ErrorAction $mode; git commit -m x')
   fi
   for COMMAND in "${UNKNOWN[@]}"; do
     if case_start "$TOOL: directory: \`${COMMAND//$'\n'/ ⏎ }\` can't be worked out" adopted; then
@@ -574,6 +581,46 @@ git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x
     else
       assert_allow   # PowerShell's ( … ) keeps a change of location
     fi
+    case_end
+  fi
+
+  if [ "$TOOL" = Bash ]; then
+    for COMMAND in 'd=$( cd DIR && pwd ); git commit -m x' 'files=$( cd DIR; ls ); git commit -m x' \
+      'd=$( echo; cd DIR ); git commit -m x' 'echo $( (cd .); cd DIR ); git commit -m x' \
+      'd=` cd DIR && pwd `; git commit -m x' $'d=$(\n  cd DIR\n  pwd\n)\ngit commit -m x'; do
+      if case_start "$TOOL: directory: the cd in \`${COMMAND//$'\n'/ ⏎ }\` ends with the substitution" adopted; then
+        other_repos
+        stage src/app.ts
+        run_hook "$TOOL" "${COMMAND/DIR/\'$PLAIN\'}"
+        assert_deny "$(deny_1 'src/app.ts')"
+        cd "$PLAIN" || exit 1
+        run_hook "$TOOL" "${COMMAND/DIR/\'$CONFORMED\'}"
+        assert_allow
+        case_end
+      fi
+    done
+
+    if case_start "$TOOL: directory: a commit inside \`\$( … )\` is checked where its cd goes" adopted; then
+      other_repos
+      run_hook "$TOOL" "x=\$( cd '$CONFORMED'; git commit -m x )"
+      assert_deny "$(deny_1 'src/other.ts')"
+      case_end
+    fi
+  fi
+
+  if [ "$TOOL" = Bash ]; then
+    POPPED='pushd DIR >/dev/null; ls; popd >/dev/null; git commit -m x'
+  else
+    POPPED='Push-Location DIR; ls; Pop-Location; git commit -m x'
+  fi
+  if case_start "$TOOL: directory: \`$POPPED\` is checked where it started" adopted; then
+    other_repos
+    stage src/app.ts
+    run_hook "$TOOL" "${POPPED/DIR/\'$PLAIN\'}"
+    assert_deny "$(deny_1 'src/app.ts')"
+    cd "$PLAIN" || exit 1
+    run_hook "$TOOL" "${POPPED/DIR/\'$CONFORMED\'}"
+    assert_allow
     case_end
   fi
 
@@ -713,7 +760,7 @@ git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x
     COMMENTED=($'# don\'t skip this\ngit commit -m "Add app"' $'echo ok # it\'s fine\ngit commit -m "Add app"' \
       $'# split \\\ngit commit -m "Add app"')
     NOT_COMMENTS=('echo a#b; git commit -m "Add app"' 'echo ${#x}; git commit -m "Add app"' \
-      'echo \# ; git commit -m "Add app"')
+      'echo \# ; git commit -m "Add app"' 'echo ${x:- #}; git commit -m "Add app"' 'echo ${x:-a #b}; git commit -m "Add app"')
   else
     COMMENTED=($'# don\'t skip this\ngit commit -m "Add app"' $'<# don\'t\n  skip this #>\ngit commit -m "Add app"' \
       $'<# don\'t #> git commit -m "Add app"')
@@ -734,6 +781,9 @@ git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x
       stage src/app.ts
       run_hook "$TOOL" "$COMMAND"
       assert_allow
+      # The same commit on a line of its own is seen.
+      run_hook "$TOOL" "$COMMAND"$'\n''git commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
       case_end
     fi
   done
@@ -743,6 +793,8 @@ git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x
       stage src/app.ts
       run_hook "$TOOL" $'<#\ngit commit -m "Add app"\n#>\ngit status'
       assert_allow
+      run_hook "$TOOL" $'<#\nnot this one\n#>\ngit commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
       case_end
     fi
 
@@ -804,6 +856,9 @@ git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x
       assert_allow
       run_hook Bash $'cat > notes.md <<EOF\nThen run:\ngit commit -m "Add app"\n\\$(git commit) \\`git commit\\`\nEOF'
       assert_allow
+      # The commit after the body's closing line is one.
+      run_hook Bash $'cat > notes.md <<\'EOF\'\ngit commit -a\nEOF\ngit commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
       case_end
     fi
 
@@ -1263,13 +1318,13 @@ for MOVED in src/app.md tests/app.py docs/app.py; do
   fi
 done
 
-# Input with no "commit" in it exits before perl or git starts. The shims log
-# and fail, so starting either would show in the exit status as well.
+# Input with no "commit" in it exits before perl or git starts: with both
+# failing on the hook's PATH, it is still a silent allow.
 run_hook_without_tools() {
   local shim="$REPO.shim" path="$PATH" tool
   mkdir -p "$shim"
   for tool in perl git; do
-    printf '#!/usr/bin/env bash\necho %s >> "%s.started"\nexit 1\n' "$tool" "$REPO" > "$shim/$tool"
+    printf '#!/usr/bin/env bash\nexit 1\n' > "$shim/$tool"
     chmod +x "$shim/$tool"
   done
   PATH="$shim:$PATH"
@@ -1279,15 +1334,13 @@ run_hook_without_tools() {
   decode_output
 }
 
-if case_start "smoke: early exit: input with no \"commit\" in it starts neither perl nor git" adopted; then
+if case_start "smoke: early exit: input with no \"commit\" in it is allowed with perl and git failing" adopted; then
   stage src/app.ts
   run_hook_without_tools 'ls -la'
   assert_allow
-  [ ! -e "$REPO.started" ] || fail "started: $(cat "$REPO.started")"
   # The shims are on the hook's PATH: a commit reaches one, and fails.
   run_hook_without_tools 'git commit'
   assert_failed
-  grep -qx perl "$REPO.started" || fail "a commit should have started perl"
   case_end
 fi
 

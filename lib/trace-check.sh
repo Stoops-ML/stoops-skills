@@ -66,21 +66,31 @@
 # Runtime: bash, git, coreutils and perl, as for the drift check.
 
 set -u
-lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# This directory, as an absolute path, with no program start.
+lib="${BASH_SOURCE[0]%/*}"
+[ "$lib" != "${BASH_SOURCE[0]}" ] || lib=.
+case "$lib" in /* | [A-Za-z]:*) ;; *) lib="$PWD/$lib" ;; esac
 fail() { echo "trace-check: $*" >&2; exit 2; }
 . "$lib/paths.sh" || fail "can't read the path rules ($lib/paths.sh)"
 
 root="$(git rev-parse --show-toplevel 2>/dev/null)" && [ -n "$root" ] || fail "not in a git repository"
 cd "$root" || fail "can't enter the repo root ($root)"
 
+# One rev-parse for them all; one each only when some argument isn't a tree.
 trees=()
-for arg in "$@"; do
-  if tree="$(git rev-parse -q --verify "$arg^{tree}" 2>/dev/null)"; then
-    trees+=("$tree")
-  elif [ "${#trees[@]}" -eq 0 ]; then
-    fail "not a tree: $arg"
+if [ "$#" -gt 0 ]; then
+  if resolved="$(git rev-parse "${@/%/^\{tree\}}" 2>/dev/null)"; then
+    mapfile -t trees <<< "$resolved"
+  else
+    for arg in "$@"; do
+      if tree="$(git rev-parse -q --verify "$arg^{tree}" 2>/dev/null)"; then
+        trees+=("$tree")
+      elif [ "${#trees[@]}" -eq 0 ]; then
+        fail "not a tree: $arg"
+      fi
+    done
   fi
-done
+fi
 if [ "$#" -eq 0 ]; then
   [ -f docs/requirements/README.md ] || fail "no docs/requirements/README.md"
 fi
@@ -115,19 +125,19 @@ stages_trace_input() {
 }
 if [ "${#trees[@]}" -gt 1 ]; then stages_trace_input || exit 0; fi
 
-# The paths that may be read, and every area file, in the working tree or in
+# The candidates to read, and every area file, in the working tree or in
 # any of the trees. In a tree only a file holding "req-" can cite a
 # requirement, so git grep picks those out and the patterns below are matched
 # against them alone: matching every path of a large repo takes seconds.
 if [ "${#trees[@]}" -eq 0 ]; then
-  git ls-files -z > "$scratch/tracked" || fail "git ls-files failed"
+  git ls-files -z > "$scratch/candidates" || fail "git ls-files failed"
   shopt -s nullglob dotglob
   for path in docs/requirements/*.md; do
     if is_area_file "$path" && [ -f "$path" ]; then printf '%s\0' "$path"; fi
   done > "$scratch/areas"
   shopt -u nullglob dotglob
 else
-  : > "$scratch/tracked"
+  : > "$scratch/candidates"
   : > "$scratch/requirements"
   status=0
   git grep -l -z -F --full-name --no-textconv --no-color --no-recurse-submodules \
@@ -135,10 +145,10 @@ else
   [ "$status" -le 1 ] || fail "git grep failed"
   while IFS= read -r -d '' path; do
     printf '%s\0' "${path#"${trees[0]}:"}"
-  done < "$scratch/grep" > "$scratch/tracked"
+  done < "$scratch/grep" > "$scratch/candidates"
   # A base can cite only in those files or in one that differs from the tree.
   for tree in "${trees[@]}"; do
-    git diff-tree -r -z --name-only --no-renames "${trees[0]}" "$tree" >> "$scratch/tracked" &&
+    git diff-tree -r -z --name-only --no-renames "${trees[0]}" "$tree" >> "$scratch/candidates" &&
       git ls-tree -z --name-only --full-tree "$tree" -- docs/requirements/ >> "$scratch/requirements" ||
       fail "can't list the files in $tree"
   done
@@ -149,7 +159,7 @@ fi
 
 # The paths matching the shared test-file patterns, and those matching the
 # repo's own .drift-ignore (CRLF line endings are read as LF).
-matching_paths "$scratch/match" "$patterns" < "$scratch/tracked" > "$scratch/tests" ||
+matching_paths "$scratch/match" "$patterns" < "$scratch/candidates" > "$scratch/tests" ||
   fail "can't match the test-file patterns"
 drift_ignore=""
 ignore_file=docs/requirements/.drift-ignore
@@ -160,7 +170,7 @@ if [ "${#trees[@]}" -eq 0 ]; then
 elif git rev-parse -q --verify "HEAD:$ignore_file" >/dev/null 2>&1; then
   drift_ignore="$(git cat-file blob "HEAD:$ignore_file")" || fail "can't read $ignore_file at HEAD"
 fi
-matching_paths "$scratch/match" "${drift_ignore//$'\r'/}" < "$scratch/tracked" > "$scratch/ignored" ||
+matching_paths "$scratch/match" "${drift_ignore//$'\r'/}" < "$scratch/candidates" > "$scratch/ignored" ||
   fail "can't match the .drift-ignore patterns"
 
 perl -e '
@@ -179,7 +189,7 @@ perl -e '
   # "cites", whether a file may hold a Requirement ID; "req_check", the path to
   # give req-check for a file.
   sub working_tree {
-    my %tracked = map { $_ => 1 } nul_list("$scratch/tracked");
+    my %tracked = map { $_ => 1 } nul_list("$scratch/candidates");
     return {
       tracked => \%tracked,
       has => sub { -f $_[0] },
@@ -230,7 +240,7 @@ perl -e '
       $tracked{$path} = 1;
       $oid{$path} = $oid if $type eq "blob";
     }
-    my %cites = map { $_ => 1 } nul_list("$scratch/tracked");
+    my %cites = map { $_ => 1 } nul_list("$scratch/candidates");
     my $load = sub { load_blobs(map { $oid{$_} // () } @_) };
     my $read = sub { $load->($_[0]); $blob{ $oid{ $_[0] } } };
     return {

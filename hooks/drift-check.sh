@@ -48,7 +48,7 @@ input="$(cat)"   # a failed read fails the hook
 # expansion, and "unseeable" when the staged files aren't the whole story (-a,
 # paths, an unknown option, another git command before the commit or a second
 # commit after it, or a redirected index).
-PARSE_INPUT=$(cat <<'PERL'
+IFS= read -r -d '' PARSE_INPUT <<'PERL' || [ -n "$PARSE_INPUT" ]   # 1 at EOF; empty fails
 use strict;
 use warnings;
 use JSON::PP;
@@ -71,12 +71,25 @@ exit 0 unless defined $command && !ref $command;
 # substitute a variable or command into it, so its text isn't what git gets.
 my @segments = ([]);
 my @separators = ('');   # what came before each segment
-my ($word, $in_word, $expands, $nesting) = ('', 0, 0, 0);
-my $unclosed = 0;   # ( and { inside words that a blank cut before they closed
+my ($word, $in_word, $expands) = ('', 0, 0);
+# The ( and { open in the word being read, and those a blank or a separator cut
+# it before they closed: [closer, whether it starts a Bash $( … )].
+my (@open, @unclosed);
+# Unquoted backticks in the word being read, and whether one is still open.
+my ($ticks, $backquoted) = (0, 0);
+# What a Bash substitution runs is a subshell: '$(' before it and '$)' after.
+my $substitution = sub { push @segments, []; push @separators, $_[0] };
 my $end_word = sub {
-  $unclosed += $nesting;
   push @{ $segments[-1] }, [$word, $expands] if $in_word;
-  ($word, $in_word, $expands, $nesting) = ('', 0, 0, 0);
+  for my $open (@open) {
+    push @unclosed, $open;
+    $substitution->('$(') if $open->[1];
+  }
+  if ($ticks % 2) {
+    $substitution->($backquoted ? '$)' : '$(');
+    $backquoted = !$backquoted;
+  }
+  ($word, $in_word, $expands, $ticks, @open) = ('', 0, 0, 0);
 };
 my %ps_escapes = (n => "\n", t => "\t", r => "\r", 0 => "\0");
 
@@ -96,7 +109,7 @@ my $redirection = $powershell
 # where a word could.
 sub redirection_at {
   my ($at) = @_;
-  return 0 if $in_word || $nesting;
+  return 0 if $in_word;
   pos($command) = $at;
   return $command =~ /\G$redirection/gc ? $+[0] - $at : 0;
 }
@@ -218,8 +231,9 @@ for (my $i = 0; $i < @c; $i++) {
     ($word, $in_word) = ($word . $body, 1);
     $expands ||= $body_expands;
     $i += $length - 1;
-  } elsif (!$in_word && $ch eq '#') {
-    # A comment, up to the line break, which still ends the command.
+  } elsif (!$in_word && $ch eq '#' && !(!$powershell && @unclosed && $unclosed[-1][0] eq '}')) {
+    # A comment, up to the line break, which still ends the command. Inside
+    # ${ … }, a # is text.
     $i++ while $i + 1 < @c && $c[$i + 1] ne "\n";
   } elsif ($powershell && !$in_word && $ch eq '<' && substr($command, $i + 1, 1) eq '#'
       && (my $end = index $command, '#>', $i + 2) >= 0) {
@@ -274,17 +288,25 @@ for (my $i = 0; $i < @c; $i++) {
     $in_word = 1;
     $i++;
     $word .= $c[$i] if $i < @c && $c[$i] ne "\n";
-  } elsif ($ch =~ /[({]/ && $word =~ /[\$\@]$/ || $nesting && $ch =~ /[(){}]/) {
+  } elsif ($ch =~ /[({]/ && $word =~ /[\$\@]$/ || @open && $ch =~ /[(){}]/) {
     # ${var}, $(cmd), HEAD@{1}: part of the word, not a separator.
-    $nesting += $ch =~ /[({]/ ? 1 : -1;
+    if ($ch =~ /[({]/) {
+      my $subshell = !$powershell && $ch eq '(' && ($word =~ /\$$/ || @open && $open[-1][1]);
+      push @open, [$ch eq '(' ? ')' : '}', $subshell];
+    } else {
+      pop @open;
+    }
     $expands = 1 if $word =~ /\$$/ && $ch =~ /[({]/;
     $word .= $ch;
   } elsif ($ch =~ /[;&|\n(){}]/) {
     $end_word->();
     my $separator = $ch;
     if ($i + 1 < @c && $c[$i + 1] eq $ch && $ch =~ /[&|]/) { $i++; $separator .= $ch }
-    # One that closes what a cut word opened isn't a subshell or a block.
-    if ($unclosed && $ch =~ /[)}]/) { $unclosed--; $separator = '' }
+    # One that closes what a cut word opened isn't a subshell or a block of
+    # its own.
+    if (@unclosed && $ch eq $unclosed[-1][0]) {
+      $separator = (pop @unclosed)->[1] ? '$)' : '';
+    }
     skip_heredocs($i, \@c) if $ch eq "\n" && @heredocs;
     push @segments, [];
     push @separators, $separator;
@@ -293,6 +315,7 @@ for (my $i = 0; $i < @c; $i++) {
   } else {
     $in_word = 1;
     $expands = 1 if ($ch eq '$' && expansion_at($i, $command)) || (!$powershell && $ch eq '`');
+    $ticks++ if !$powershell && $ch eq '`';
     $word .= $ch;
   }
 }
@@ -370,7 +393,8 @@ my %read_only = map { $_ => 1 } qw(status diff log show rev-parse ls-files
 # directory can't be worked out. A cd is followed only in the forms known to
 # take effect for what comes after it; any other is a 'nodir'.
 my @steps;
-my @subshells;   # the steps outside each open ( … )
+my @pushed;   # the steps before each pushd; undef where they can't be told
+my @subshells;   # where the shell was outside each open ( … ) or $( … )
 my $blocks = 0;   # open { }, if, loop and case
 my $joined = '';   # the && || | that leads to the next command
 # The && list being read: whether it holds a cd, whether a command other than
@@ -382,14 +406,29 @@ my $end_list = sub {
   ($list_cd, $list_other, $list_unsure, $after_cd, $joined) = (0, 0, 0, 0, '');
 };
 
+# Everything a subshell, or a block that never goes on, leaves as it was.
+sub place {
+  return [[@steps], [@pushed], $joined, $list_cd, $list_other, $list_unsure, $after_cd];
+}
+sub return_to {
+  my ($steps, $pushed);
+  ($steps, $pushed, $joined, $list_cd, $list_other, $list_unsure, $after_cd) = @{ $_[0] };
+  (@steps, @pushed) = ();
+  @steps = @$steps;
+  @pushed = @$pushed;
+}
+
 # Takes in the separator before a command.
 sub separate {
   my ($separator) = @_;
-  if ($separator eq '(' || $separator eq ')') {
+  if ($separator =~ /^\$?[()]$/) {
     # A subshell in Bash; PowerShell keeps a location changed inside.
     if ($powershell) { }
-    elsif ($separator eq '(') { push @subshells, [@steps] }
-    elsif (@subshells) { @steps = @{ pop @subshells } }
+    elsif ($separator =~ /\($/) {
+      push @subshells, place();
+      ($list_cd, $list_other, $list_unsure, $after_cd, $joined) = (0, 0, 0, 0, '');
+    }
+    elsif (@subshells) { return_to(pop @subshells) }
   }
   elsif ($separator eq '{') { $blocks++ }
   elsif ($separator eq '}') { $blocks-- if $blocks }
@@ -406,6 +445,17 @@ sub separate {
 # The step a cd with the arguments given takes.
 sub cd_step {
   my @w = @_;
+  # How PowerShell reports a failure changes nothing about where it goes.
+  for (my $i = 0; $powershell && $i < @w; ) {
+    my ($name, $value) = split /:/, $w[$i][0], 2;
+    my $count = defined $value ? 1 : 2;
+    $value //= $i + 1 < @w && !$w[$i + 1][1] ? $w[$i + 1][0] : '';
+    if ($name =~ /^-(?:erroraction|ea)$/i && !$w[$i][1] && $value =~ /^(?:stop|continue|silentlycontinue|ignore)$/i) {
+      splice @w, $i, $count;
+    } else {
+      $i++;
+    }
+  }
   my $option = $powershell ? qr/^-(?:path|literalpath|passthru)$/i : qr/^-[LPe@]+$/;
   shift @w while @w && $w[0][0] =~ $option;
   shift @w if !$powershell && @w && $w[0][0] eq '--';
@@ -424,11 +474,17 @@ sub follow {
   if ($joined eq '||' && $list_cd && $verb !~ /^(?:exit|return|throw)$/) {
     push @steps, ['nodir'];
   }
+  my $sure = !$leading_words && !$blocks && $joined ne '||' && ($powershell || $joined ne '|');
   if ($verb =~ /^(?:popd|pop-location)$/i) {
-    push @steps, ['nodir'];
+    # A plain popd that surely runs goes back to where its pushd started.
+    my $before = $sure && @w == 1 ? pop @pushed : undef;
+    if ($before) { @steps = @$before } else { push @steps, ['nodir'] }
+    $list_unsure = 1 if $list_other;
+    ($list_cd, $after_cd) = (1, 1);
   } elsif ($verb =~ $cd_verb) {
-    my $sure = !$leading_words && !$blocks && $joined ne '||' && ($powershell || $joined ne '|');
-    push @steps, $sure ? cd_step(@w[1 .. $#w]) : ['nodir'];
+    my $step = $sure ? cd_step(@w[1 .. $#w]) : ['nodir'];
+    push @pushed, $step->[0] eq 'dir' ? [@steps] : undef if $verb =~ /^(?:pushd|push-location)$/i;
+    push @steps, $step;
     $list_unsure = 1 if $list_other;
     ($list_cd, $after_cd) = (1, 1);
   } else {
@@ -437,9 +493,41 @@ sub follow {
   $joined = '';
 }
 
+# The index of the } that closes the block opening at segment $_[0], when the
+# shell never goes on past that block: its last command is a plain exit, and
+# the block isn't piped or sent to the background. 0 otherwise.
+sub exiting_block {
+  my ($from) = @_;
+  my $last;
+  for my $j ($from .. $#segments) {
+    my $separator = $j == $from ? '' : $separators[$j];
+    return 0 if $separator =~ /[({]$/;
+    if ($separator eq '}') {
+      return 0 unless defined $last && !@{ $segments[$j] };
+      return 0 if ($separators[$j + 1] // '') =~ /^[|&]$/;
+      return 0 if grep { $separators[$_] !~ /^[;\n]$/ } $last + 1 .. $j - 1;
+      return 0 unless $last == $from || $separators[$last] =~ /^[;\n]$/;
+      return $segments[$last][0][0] =~ /^(?:exit|return|throw)$/ ? $j : 0;
+    }
+    $last = $j if @{ $segments[$j] };
+  }
+  return 0;
+}
+
 my ($found, $changed_earlier) = (0, 0);
+my ($block_end, $before_block) = (0);
 for my $k (0 .. $#segments) {
+  # `cd x || { …; exit 1; }` goes on only where the cd worked. Inside the block
+  # it didn't, so a commit there has no directory to check.
+  my $failed_cd = $separators[$k] eq '{' && $joined eq '||' && $list_cd && !$block_end
+    ? exiting_block($k) : 0;
+  if ($failed_cd) { ($block_end, $before_block, $joined) = ($failed_cd, place(), '') }
   separate($separators[$k]);
+  push @steps, ['nodir'] if $failed_cd;
+  if ($block_end && $k == $block_end) {
+    return_to($before_block);
+    ($block_end, $joined) = (0, '');   # the || led to the block, not past it
+  }
   my @w = @{ $segments[$k] };
   my $leading_words = 0;
   while (@w && $leading{ $w[0][0] }) {
@@ -481,11 +569,11 @@ for my $k (0 .. $#segments) {
   out('commit', '');
   if ($found) { out('unseeable', ''); next }   # a second commit goes unchecked
   $found = 1;
-  out('unseeable', '') if $changed_earlier || $redirected;
+  # A $( … ) with blanks in it cuts the commit's arguments short.
+  out('unseeable', '') if $changed_earlier || $redirected || ($separators[$k + 1] // '') eq '$(';
   parse_commit_args(@w);
 }
 PERL
-)
 
 # Reads a commit message on stdin, adds the --trailer values given as arguments
 # the way git does, and looks for the trailer
@@ -501,7 +589,7 @@ PERL
 # unchanged" and "bad restored".) The final trailer block is the last
 # paragraph, when it isn't the subject paragraph and every line in it is
 # "Token: value" or a folded continuation of one.
-TRAILER_CHECK=$(cat <<'PERL'
+IFS= read -r -d '' TRAILER_CHECK <<'PERL' || [ -n "$TRAILER_CHECK" ]   # 1 at EOF; empty fails
 binmode STDIN;
 my $msg = do { local $/; <STDIN> };
 my (@paragraphs, $current);
@@ -535,10 +623,9 @@ exit 2 if grep { /^[ \t]*Requirements[ \t]*:[ \t]*unchanged\b/i } @lines;
 if (@restored) { print "$_\n" for @restored; exit 10 }
 exit(grep(/^[ \t]*Requirements[ \t]*:[ \t]*restored\b/i, @lines) ? 3 : 1);
 PERL
-)
 
 # Prints the PreToolUse deny JSON for the UTF-8 reason in $1.
-DENY_JSON=$(cat <<'PERL'
+IFS= read -r -d '' DENY_JSON <<'PERL' || [ -n "$DENY_JSON" ]   # 1 at EOF; empty fails
 use JSON::PP;
 use Encode qw(decode);
 binmode STDOUT;
@@ -550,7 +637,6 @@ print JSON::PP->new->utf8->canonical->encode({
   },
 });
 PERL
-)
 
 deny() {
   perl -e "$DENY_JSON" "$1"
@@ -681,10 +767,14 @@ if [ "$amend" -eq 1 ]; then
   fi
 fi
 
-REQ_CHECK="$(dirname "${BASH_SOURCE[0]}")/../lib/req-check.sh"
+# The plugin's lib/. No dirname: each program start costs on Git Bash.
+LIB="${BASH_SOURCE[0]%/*}"
+[ "$LIB" != "${BASH_SOURCE[0]}" ] || LIB=.
+LIB+=/../lib
+REQ_CHECK="$LIB/req-check.sh"
 # The rules for area files, test files and pattern matching, shared with the
 # trace check.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/paths.sh"
+. "$LIB/paths.sh"
 
 # A staged area file req-check can't read (such as a heading it can't parse):
 # the count failed, so the commit is denied with req-check's reason. Called
@@ -885,7 +975,7 @@ check_shalls() {
   deny "Drift check: a requirement this commit adds or rewrites has more than one \"shall\" ($list). Split it into requirements with one \"shall\" each; error or rejection behaviour is its own requirement."
 }
 
-TRACE_CHECK="$(dirname "${BASH_SOURCE[0]}")/../lib/trace-check.sh"
+TRACE_CHECK="$LIB/trace-check.sh"
 
 # Denies the commit when the index has a broken trace (lib/trace-check.sh)
 # that no base has (HEAD, or HEAD's parent when amending, plus the other parents
