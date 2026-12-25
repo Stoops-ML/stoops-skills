@@ -27,6 +27,13 @@
 
 set -euo pipefail
 
+# The hook runs on every shell command, so one with no "commit" in it exits
+# here, before anything else starts. Only input that looks like a whole JSON
+# object may: empty or cut-off input goes on to perl, which fails on it. A
+# command that spells the word in pieces (git com''mit) is a documented limit.
+input="$(cat)"   # a failed read fails the hook
+[[ "$input" != '{'*'}' || "$input" == *commit* ]] || exit 0
+
 # Reads the PreToolUse JSON on stdin and finds the first `git … commit` in
 # tool_input.command, tokenizing it with bash or PowerShell quoting rules.
 # Prints NUL-terminated key/value pairs: "cwd" once, then for a commit "commit"
@@ -389,7 +396,7 @@ while IFS= read -r -d '' key && IFS= read -r -d '' value; do
     unseeable) unseeable=1 ;;
     unreadable) unreadable=1 ;;
   esac
-done < <(perl -e "$PARSE_INPUT")
+done < <(perl -e "$PARSE_INPUT" <<<"$input")
 wait $!   # a parse failure must fail the hook, not read as "no commit"
 
 [ "$is_commit" -eq 1 ] || exit 0
@@ -735,12 +742,13 @@ check_traces() {
 }
 
 # The staged files (against HEAD, or HEAD's parent when amending), sorted into
-# area files and source files.
+# area files and source files. A rename counts under both names, so moving a
+# source file to an exempt path doesn't drop it from the check.
 staged_areas=()
 staged_sources=()
 while IFS= read -r -d '' path; do
   if is_area_file "$path"; then staged_areas+=("$path"); else staged_sources+=("$path"); fi
-done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z "${diff_base[@]+"${diff_base[@]}"}" --)
+done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z --no-renames "${diff_base[@]+"${diff_base[@]}"}" --)
 wait $!
 
 scratch="$(mktemp -d)"

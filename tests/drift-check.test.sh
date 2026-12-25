@@ -986,6 +986,71 @@ if case_start "exempt tests: a *.spec.* file in a nested directory passes withou
   case_end
 fi
 
+# A rename is checked under both names, so moving a source file to an exempt
+# path can't drop it from the check.
+for MOVED in src/app.md tests/app.py docs/app.py; do
+  if case_start "smoke: rename: src/app.py moved to $MOVED is denied, naming the old path" adopted; then
+    write_and_stage src/app.py 'print("app")'
+    commit_side 'Add app'
+    mkdir -p "$(dirname "$MOVED")"
+    git mv src/app.py "$MOVED"
+    # The default diff reports this as a rename, under the new name alone.
+    [ "$(git diff --cached --name-status | cut -c1)" = R ] || fail "the move should be staged as a rename"
+    run_hook Bash 'git commit -m "Move app"'
+    assert_deny "$(deny_1 'src/app.py')"
+    case_end
+  fi
+done
+
+# Input with no "commit" in it exits before perl or git starts. The shims log
+# and fail, so starting either would show in the exit status as well.
+run_hook_without_tools() {
+  local shim="$REPO.shim" path="$PATH" tool
+  mkdir -p "$shim"
+  for tool in perl git; do
+    printf '#!/usr/bin/env bash\necho %s >> "%s.started"\nexit 1\n' "$tool" "$REPO" > "$shim/$tool"
+    chmod +x "$shim/$tool"
+  done
+  PATH="$shim:$PATH"
+  HOOK_STDOUT="$(printf '{"tool_name":"Bash","cwd":".","tool_input":{"command":"%s"}}' "$1" | bash "$HOOK" 2>/dev/null)"
+  HOOK_STATUS=$?
+  PATH="$path"
+  decode_output
+}
+
+if case_start "smoke: early exit: input with no \"commit\" in it starts neither perl nor git" adopted; then
+  stage src/app.ts
+  run_hook_without_tools 'ls -la'
+  assert_allow
+  [ ! -e "$REPO.started" ] || fail "started: $(cat "$REPO.started")"
+  # The shims are on the hook's PATH: a commit reaches one, and fails.
+  run_hook_without_tools 'git commit'
+  assert_failed
+  grep -qx perl "$REPO.started" || fail "a commit should have started perl"
+  case_end
+fi
+
+# The hook can't tell such input from a commit, so it must not exit early.
+for INPUT in '' '{"tool_name":"Bash","tool_input":{"command":"git com'; do
+  if case_start "early exit: cut-off input '$INPUT' blocks" adopted; then
+    HOOK_STDOUT="$(printf '%s' "$INPUT" | bash "$HOOK" 2>/dev/null)"
+    HOOK_STATUS=$?
+    assert_failed
+    case_end
+  fi
+done
+
+# cat hands over input that looks whole, then fails.
+if case_start "early exit: a failure to read the input blocks" adopted; then
+  mkdir -p "$REPO.shim"
+  printf '#!/usr/bin/env bash\nprintf "{}"\nexit 1\n' > "$REPO.shim/cat"
+  chmod +x "$REPO.shim/cat"
+  HOOK_STDOUT="$(PATH="$REPO.shim:$PATH" bash "$HOOK" </dev/null 2>/dev/null)"
+  HOOK_STATUS=$?
+  assert_failed
+  case_end
+fi
+
 # The test-file patterns come from lib/test-patterns.gitignore. A copy of the
 # hook whose lib/ lacks a readable one must deny a source commit, not allow it.
 for BROKEN in missing unreadable; do
