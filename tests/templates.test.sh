@@ -38,9 +38,12 @@ done
 
 # Rule 7 also has Claude review the committed work before it resolves the ticket. /implement-spec
 # and its subagents read the same file, and review once on their integration branch.
-for w in '`/implement` or `/diagnosing-bugs`' 'note the base commit' 'Skip the review `/implement` asks for before its commit' 'once, after committing' '`/mattpocock-skills:code-review`' 'everything in `<base>..HEAD`' 'not `<base>` itself' 'mandatory' 'two sub-agents (Standards and Spec) are authorised' 'fix what it finds in a follow-up commit' 'only then resolve the ticket' '`/implement-spec` and its implementer subagents' 'reviews once, on the integration branch'; do
+for w in '`/implement` or `/diagnosing-bugs`' 'note the base commit' 'Skip the review `/implement` asks for before its commit' 'once, after committing' '`/mattpocock-skills:code-review`' 'everything in `<base>..HEAD`' 'not `<base>` itself' 'mandatory' 'two sub-agents (Standards and Spec) are authorised' 'fix what it finds in a follow-up commit' 'only then resolve the ticket' '`/implement-spec` and its implementer subagents skip both this review and the one `/implement` asks for before its commit' 'To resolve a ticket once its work is committed' 'reviews once, on the integration branch'; do
   echo "$rule7" | grep -q -F -- "$w" && ok "review rule mentions '$w'" || fail "review rule (rule 7) must mention '$w'"
 done
+
+# The exclusion is stated once, so the resolve condition can't restate or contradict it.
+[ "$(echo "$rule7" | grep -o -F '`/implement-spec`' | grep -c '')" -eq 1 ] && ok "review rule names /implement-spec once" || fail "rule 7 must name /implement-spec exactly once"
 
 readme="$T/requirements-readme.md"
 lines "$readme" | grep -q -E '^<!-- stoops-skills:format v[0-9]+ -->$' && ok "README has a versioned format marker" || fail "README format marker"
@@ -157,14 +160,14 @@ want="Install|The flow, idea to ship|The requirements-first step|Conforming an e
 got="$(lines "$readme_md" | grep -E '^## ' | sed 's/^## //' | paste -sd'|' -)"
 [ "$got" = "$want" ] && ok "README has the guide sections in order" || fail "README sections are '$got', want '$want'"
 # The review after /implement is mandatory, and Claude runs it, so the diagram has no step for it.
-[ -s "$section" ] && [ -s "$readme_md" ] && ! grep -q -i -F 'if you review'"$section" "$readme_md" && ok "no 'if you review' wording in the installed rules or the README" || fail "'if you review' wording in the installed rules or the README"
+[ -s "$section" ] && [ -s "$readme_md" ] && ! grep -q -i -F 'if you review' "$section" "$readme_md" && ok "no 'if you review' wording in the installed rules or the README" || fail "'if you review' wording in the installed rules or the README"
 flow="$(lines "$readme_md" | sed -n '/^## The flow, idea to ship$/,/^Walking through it:$/p')"
 echo "$flow" | grep -q -F 'impl -- "next ticket, after /clear" --> impl' && echo "$flow" | grep -q -F 'impl --> ship' && ok "flow diagram leads /implement to the next ticket or /pr" || fail "flow diagram must lead /implement to the next ticket and to /pr"
 echo "$flow" | grep -q -F 'diag --> ship' && ! echo "$flow" | grep -q -F 'code-review' && ok "flow diagram has no review step for the user" || fail "flow diagram must lead /diagnosing-bugs to /pr with no /code-review step"
 step5="$(lines "$readme_md" | grep -E '^5\. \*\*Review and ship\.')"
 echo "$step5" | grep -q -F 'Claude reviews' && echo "$step5" | grep -q -F '/mattpocock-skills:code-review' && ! echo "$step5" | grep -q -F 'yourself. ' && ok "README step 5 says Claude runs the review" || fail "README step 5 must say Claude runs /mattpocock-skills:code-review"
 
-matt="$(ls -d"$HOME"/.claude/plugins/cache/*/mattpocock-skills/*/skills/*/* 2>/dev/null | xargs -n1 basename 2>/dev/null)"
+matt="$(ls -d "$HOME"/.claude/plugins/cache/*/mattpocock-skills/*/skills/*/* 2>/dev/null | xargs -n1 basename 2>/dev/null)"
 if [ -z "$matt" ]; then
   ok "mattpocock-skills not installed; skipping README skill-name check"
 else

@@ -55,6 +55,7 @@ In a conformed repo, Claude notes the base commit before implementing, commits, 
 **Implementation notes, 2026-12-25.**
 
 - The review went into rule 7 of `templates/claude-md-section.md`, ahead of the resolve procedure, so the section keeps its seven rules and its 15-line cap.
+- `/implement-spec` and its subagents skip both the new review and the one `/implement` asks for before its commit. The resolve procedure asks only for committed work; the review condition is stated once, in the review part of the rule.
 - The range is given to `/code-review` in words as well as `<base>`, so it isn't read as "review the base commit".
 - Format version v10 → v11 (requirements README template, `conform`'s progress example, `tests/templates.test.sh`). No new frozen fixtures: the trial fixtures stay at v1.
 - README: with the review automatic, the diagram has no `/code-review` node at all, so `/diagnosing-bugs` leads to `/pr` too.
