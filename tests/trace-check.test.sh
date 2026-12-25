@@ -290,6 +290,24 @@ expect "d4: a CRLF source file and a CRLF .drift-ignore give the right result" 1
 'src/a.py: req-aut-404: undefined
 src/a.py: req-aut-405: undefined'
 
+# A test file .drift-ignore matches (a fixture) is not scanned for IDs.
+new_repo d3ignored
+file tests/fixtures/sample.txt 'made-up req-aut-404'
+file tests/a.test.sh 'test "req-aut-405"'
+file docs/requirements/.drift-ignore 'tests/fixtures/'
+git add -A docs/requirements
+check "d3ignored: the fixture is tracked and holds an undefined ID" eval 'git ls-files --error-unmatch tests/fixtures/sample.txt >/dev/null && grep -q req-aut-404 tests/fixtures/sample.txt'
+expect "d3: a test file .drift-ignore matches is not scanned, and the others still are" 1 \
+'tests/a.test.sh: req-aut-405: undefined'
+
+new_repo d3ignorednamed
+req authentication.md req-aut-001 implemented 'test: tests/a.test.sh "a"'
+file tests/a.test.sh 'test "a" "req-aut-404"'
+file docs/requirements/.drift-ignore 'tests/'
+git add -A docs/requirements
+expect "d3: a file a Verification names is scanned even when .drift-ignore matches it" 1 \
+'tests/a.test.sh: req-aut-404: undefined'
+
 # --- Whole repo ---
 
 new_repo clean
@@ -488,6 +506,18 @@ file src/new.py '# req-aut-405'
 file docs/requirements/.drift-ignore 'src/new.py'
 expect_tree "tree: .drift-ignore is read from HEAD, not from the tree or the working tree" 1 \
 'src/new.py: req-aut-405: undefined' "$(snapshot)"
+
+# The same for test files: a fixture is exempt once HEAD's .drift-ignore says so.
+new_repo ignoretest
+req authentication.md req-aut-001 implemented 'inspection: read it'
+file docs/requirements/.drift-ignore 'tests/fixtures/'
+git add -A; commit; base="$(snapshot)"
+file tests/fixtures/sample.txt 'made-up req-aut-404'
+expect_tree "tree: a test file HEAD's .drift-ignore matches is not scanned" 0 '' "$(snapshot)" "$base"
+file tests/new.test.sh 'test "req-aut-405"'
+file docs/requirements/.drift-ignore 'tests/'
+expect_tree "tree: the tree being checked can't exempt its own test files" 1 \
+'tests/new.test.sh: req-aut-405: undefined' "$(snapshot)" "$base"
 
 # CRLF blobs and .gitattributes give the findings the LF blobs do.
 new_repo treecrlf
