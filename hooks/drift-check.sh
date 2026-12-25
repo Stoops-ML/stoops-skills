@@ -134,13 +134,70 @@ sub indexes {
   return @at;
 }
 
+# A heredoc opener: <<WORD, <<'WORD', <<"WORD" or <<\WORD, with or without the
+# dash. <<< is a here-string, and a delimiter starting with a digit is a shift.
+my $heredoc = qr/<<(?!<)(-?)[ \t]*(?:'([^'\n]*)'|"([^"\\\$`\n]*)"|(\\?)([A-Za-z_][A-Za-z0-9_.-]*))(?=[ \t\r\n;&|<>()]|\z)/;
+my @heredocs;   # opened on this line: [delimiter, strips tabs, quoted]
+
+# Queues the heredoc opened at position $_[0], if one is. The opener stays in
+# the words, so a command that has one is still read as unrecognised.
+sub open_heredoc {
+  my ($at) = @_;
+  return if $at > 0 && substr($command, $at - 1, 1) eq '<';
+  pos($command) = $at;
+  return unless $command =~ /\G$heredoc/gc;
+  push @heredocs, [$2 // $3 // $5, $1 eq '-', !defined $5 || $4 ne ''];
+}
+
+# What the shell runs from an unquoted heredoc's body: the commands in its
+# $(…) and `…`, one per line. Undef when they can't all be told apart.
+sub substitutions {
+  my ($body) = @_;
+  $body =~ s/\\[\\\$`]//g;
+  my $commands = '';
+  while ($body =~ s/\$(\((?:[^()]++|(?-1))*\))|`([^`]*)`//) {
+    my $inner = defined $1 ? substr($1, 1, -1) : $2;
+    (my $unquoted = $inner) =~ s/"(?:\\.|[^"\\])*"|'[^']*'//g;
+    return undef if $unquoted =~ /["']/;
+    $commands .= "$inner\n";
+  }
+  return $body =~ /\$\(|`/ ? undef : $commands;
+}
+
+# At the line break at position $_[0], replaces the bodies of the heredocs
+# opened on that line with what the shell runs from them. A body with no
+# closing delimiter, or whose commands can't be told apart, stays.
+sub skip_heredocs {
+  my ($from, $chars) = ($_[0] + 1, $_[1]);
+  while (my $open = shift @heredocs) {
+    my ($delimiter, $strip, $quoted) = @$open;
+    my $tabs = $strip ? qr/\t*/ : qr//;
+    pos($command) = $from;
+    last unless $command =~ /^$tabs\Q$delimiter\E\r?(?:\n|\z)/mgc;
+    my ($start, $end) = ($-[0], $+[0]);
+    my $run = $quoted ? '' : substitutions(substr $command, $from, $start - $from);
+    if (!defined $run) { $from = $end; next }
+    substr($command, $from, $end - $from) = $run;
+    splice @$chars, $from, $end - $from, split //, $run;
+    $from += length $run;
+  }
+  @heredocs = ();
+}
+
 my @c = split //, $command;
 for (my $i = 0; $i < @c; $i++) {
   my $ch = $c[$i];
+  open_heredoc($i) if !$powershell && $ch eq '<';
   if ($powershell && $ch eq '@' and my ($body, $length, $body_expands) = multiline_message($i)) {
     ($word, $in_word) = ($word . $body, 1);
     $expands ||= $body_expands;
     $i += $length - 1;
+  } elsif (!$in_word && $ch eq '#') {
+    # A comment, up to the line break, which still ends the command.
+    $i++ while $i + 1 < @c && $c[$i + 1] ne "\n";
+  } elsif ($powershell && !$in_word && $ch eq '<' && substr($command, $i + 1, 1) eq '#'
+      && (my $end = index $command, '#>', $i + 2) >= 0) {
+    $i = $end + 1;   # a block comment; one that never closes stays in the words
   } elsif ($ch =~ /[<>&0-9*]/ && (my $redirected = redirection_at($i))) {
     $i += $redirected - 1;
   } elsif ($ch eq "'") {
@@ -177,6 +234,10 @@ for (my $i = 0; $i < @c; $i++) {
       }
       $word .= $d;
     }
+  } elsif (!$powershell && $ch eq '\\' && substr($command, $i + 1, 1) eq "\n") {
+    $i++;   # a continuation: the shell joins the lines, even inside a word
+  } elsif ($powershell && !$in_word && $ch eq '`' && substr($command, $i + 1, 2) =~ /^(\r?\n)/) {
+    $i += length $1;
   } elsif ((!$powershell && $ch eq '\\') || ($powershell && $ch eq '`')) {
     $in_word = 1;
     $i++;
@@ -189,6 +250,7 @@ for (my $i = 0; $i < @c; $i++) {
   } elsif ($ch =~ /[;&|\n(){}]/) {
     $end_word->();
     $i++ if $i + 1 < @c && $c[$i + 1] eq $ch && $ch =~ /[&|]/;
+    skip_heredocs($i, \@c) if $ch eq "\n" && @heredocs;
     push @segments, [];
   } elsif ($ch =~ /\s/) {
     $end_word->();

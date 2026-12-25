@@ -577,6 +577,148 @@ Requirements: unchanged — pure rename, no behaviour'"
     case_end
   fi
 
+  # --- comments: the shell drops them, so nothing in one counts ---
+
+  if case_start "smoke: $TOOL: comment: \`git commit … # comment\` is checked like the commit alone" adopted; then
+    stage src/app.ts
+    for TAIL in "# it's done" "2>&1 # it's done" ";# it's done"; do
+      run_hook "$TOOL" "git commit -m \"Add app\" $TAIL"
+      assert_deny "$(deny_1 'src/app.ts')"
+      run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" $TAIL"
+      assert_allow
+    done
+    case_end
+  fi
+
+  if [ "$TOOL" = Bash ]; then
+    COMMENTED=($'# don\'t skip this\ngit commit -m "Add app"' $'echo ok # it\'s fine\ngit commit -m "Add app"' \
+      $'# split \\\ngit commit -m "Add app"')
+    NOT_COMMENTS=('echo a#b; git commit -m "Add app"' 'echo ${#x}; git commit -m "Add app"' \
+      'echo \# ; git commit -m "Add app"')
+  else
+    COMMENTED=($'# don\'t skip this\ngit commit -m "Add app"' $'<# don\'t\n  skip this #>\ngit commit -m "Add app"' \
+      $'<# don\'t #> git commit -m "Add app"')
+    NOT_COMMENTS=('echo a#b; git commit -m "Add app"' 'echo `# ; git commit -m "Add app"')
+  fi
+  for COMMAND in "${COMMENTED[@]}" "${NOT_COMMENTS[@]}"; do
+    if case_start "$TOOL: comment: the commit in \`${COMMAND//$'\n'/ ⏎ }\` is still checked" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "$COMMAND"
+      assert_deny "$(deny_1 'src/app.ts')"
+      case_end
+    fi
+  done
+
+  for COMMAND in 'echo hi # ; git commit -m "Add app"' $'# git commit -m "Add app"\ngit status' \
+    'git log -1 # then git commit -a'; do
+    if case_start "$TOOL: comment: \`${COMMAND//$'\n'/ ⏎ }\` holds no commit" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "$COMMAND"
+      assert_allow
+      case_end
+    fi
+  done
+
+  if [ "$TOOL" = PowerShell ]; then
+    if case_start "$TOOL: comment: a commit inside \`<# … #>\` isn't one" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" $'<#\ngit commit -m "Add app"\n#>\ngit status'
+      assert_allow
+      case_end
+    fi
+
+    if case_start "$TOOL: comment: a \`<#\` that never closes is still denied with message 2" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" <# src/app.ts"
+      assert_deny "$DENY_UNSEEABLE"
+      case_end
+    fi
+  fi
+
+  # --- continuations: a command split over lines is one command ---
+
+  if [ "$TOOL" = Bash ]; then CONT='\'; else CONT='`'; fi
+  if case_start "smoke: $TOOL: continuation: a commit split with \`$CONT\` is checked like the commit on one line" adopted; then
+    stage src/app.ts
+    NL=$'\n'
+    run_hook "$TOOL" "git $CONT${NL}commit $CONT${NL}  -m \"Add app\" $CONT${NL}  2>&1"
+    assert_deny "$(deny_1 'src/app.ts')"
+    run_hook "$TOOL" "git $CONT${NL}commit $CONT${NL}  -m \"Rename helper\" $CONT${NL}  -m \"$TRAILER\""
+    assert_allow
+    if [ "$TOOL" = PowerShell ]; then
+      run_hook "$TOOL" "git commit $CONT"$'\r\n'"  -m \"Rename helper\" -m \"$TRAILER\""
+      assert_allow
+    fi
+    case_end
+  fi
+
+  if case_start "$TOOL: continuation: a path on the next line is still denied with message 2" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" $CONT"$'\n'"  src/app.ts"
+    assert_deny "$DENY_UNSEEABLE"
+    case_end
+  fi
+
+  # --- heredocs: a body is text for the command, not commands ---
+
+  if [ "$TOOL" = Bash ]; then
+    if case_start "smoke: $TOOL: heredoc: an apostrophe in an earlier body doesn't hide the commit" adopted; then
+      stage src/app.ts
+      for OPENER in "<<'EOF'" '<<"EOF"' '<<\EOF' '<<EOF' '<< EOF'; do
+        run_hook Bash "cat > notes.txt $OPENER"$'\nit\'s done\nEOF\ngit commit -m "Add app"'
+        assert_deny "$(deny_1 'src/app.ts')"
+      done
+      run_hook Bash $'cat <<-EOF > notes.txt\n\tit\'s done\n\tEOF\ngit commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
+      run_hook Bash $'cat <<A <<B; echo \\\nok\nit\'s\nA\ndon\'t\nB\ngit commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
+      run_hook Bash $'cat <<\'EOF\'\r\nit\'s done\r\nEOF\r\ngit commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
+      run_hook Bash $'x=$(cat <<\'EOF\'\nit\'s done\nEOF\n)\ngit commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
+      case_end
+    fi
+
+    if case_start "$TOOL: heredoc: \`git commit\` in a body isn't a commit" adopted; then
+      stage src/app.ts
+      run_hook Bash $'cat > notes.md <<\'EOF\'\nThen run:\ngit commit -m "Add app"\n$(git commit) `git commit`\nEOF\ngit status'
+      assert_allow
+      run_hook Bash $'cat > notes.md <<EOF\nThen run:\ngit commit -m "Add app"\n\\$(git commit) \\`git commit\\`\nEOF'
+      assert_allow
+      case_end
+    fi
+
+    if case_start "$TOOL: heredoc: a commit an unquoted body runs is still checked" adopted; then
+      stage src/app.ts
+      for BODY in '$(git commit -m "Add app")' 'at `git commit -m "Add app"`' "it's \$(git commit -m \"Add app\")"; do
+        run_hook Bash $'cat <<EOF\n'"$BODY"$'\nEOF'
+        assert_deny "$(deny_1 'src/app.ts')"
+      done
+      run_hook Bash $'cat <<EOF\nit\'s $(date)\nEOF\ngit commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
+      case_end
+    fi
+
+    # Where no body can be told apart, the lines are read as commands.
+    for COMMAND in $'echo $((x << 2))\ngit commit -m "Add app"' $'cat <<EOF\ngit commit -m "Add app"' \
+      $'echo "<<EOF"\ngit commit -m "Add app"\nEOF' $'# <<EOF\ngit commit -m "Add app"\nEOF' \
+      $'cat <<<EOF\ngit commit -m "Add app"\nEOF'; do
+      if case_start "$TOOL: heredoc: the commit in \`${COMMAND//$'\n'/ ⏎ }\` is still checked" adopted; then
+        stage src/app.ts
+        run_hook Bash "$COMMAND"
+        assert_deny "$(deny_1 'src/app.ts')"
+        case_end
+      fi
+    done
+
+    if case_start "$TOOL: heredoc: a commit fed by one is still denied with message 2" adopted; then
+      stage src/app.ts
+      run_hook Bash "git commit -F - <<'EOF'"$'\nRename helper\n\n'"$TRAILER"$'\nEOF'
+      assert_deny "$DENY_UNSEEABLE"
+      case_end
+    fi
+  fi
+
   if case_start "$TOOL: unseeable: option values aren't taken for paths" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit --author "A U Thor <a@example.com>" --date now --cleanup strip -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour"'
