@@ -1791,7 +1791,7 @@ def notice(page) -> str:
     return page.locator("aside footer #failed").inner_text().strip() if page.locator("#failed:visible").count() else ""
 
 
-def notices(page) -> bool:
+def notice_comes_up(page) -> bool:
     """Whether the notice comes up by itself, about as soon as the page looks."""
     try:
         page.wait_for_function("t => document.querySelector('aside footer').innerText.includes(t)", arg=FAILED, timeout=3000)
@@ -1822,7 +1822,7 @@ def live_failed(browser) -> None:
             new MutationObserver(() => window.spoken++).observe(document.querySelector('footer [role=status]'), { childList: true, characterData: true, subtree: true }) }""")
         fail_update(repo)
         for name, tab in tabs_open.items():
-            got = notices(tab), notice(tab), tab.evaluate("window.before === true")
+            got = notice_comes_up(tab), notice(tab), tab.evaluate("window.before === true")
             check(f"live: {name} says in words that an update failed, without reloading", got == (True, FAILED, True), got)
         got = spoken.all_inner_texts()
         check("live: a screen reader is told", got == [FAILED], got)
@@ -1835,13 +1835,13 @@ def live_failed(browser) -> None:
 
         late = page.context.new_page()
         late.goto(url)
-        got = notices(late), notice(late)
+        got = notice_comes_up(late), notice(late)
         check("live: a tab opened after the failure says so too", got == (True, FAILED), got)
 
         for name, address in (("the board", "#/"), ("a ticket page", "#/ticket/login/02"), ("a Feature page", "#/feature/login")):
             late.set_viewport_size({"width": NARROW, "height": 800})
             late.goto(url + address)
-            got = notices(late), late.evaluate(SIDEWAYS)
+            got = notice_comes_up(late), late.evaluate(SIDEWAYS)
             check(f"live: with the notice {name} doesn't scroll sideways at {NARROW} px", got == (True, []), got)
 
         write_page(repo)

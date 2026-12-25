@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (a reload keeps your place), 06 (the page says when an update failed)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] In a scratch repo with the page open and the plugin loaded from this branch, with each result in the comments (manual):
@@ -42,3 +42,5 @@ Two earlier attempts ran no check: one stopped at the folder trust question, the
 **Docs.** The README needs no new Claude Code version: `async` hooks are older than the 2.1.295 the drift check already asks for (the changelog has a fix for them in 2.1.23).
 
 **Suites.** `bash tests/all.sh`: all 11 passed in 298 s (budget 300 s); `drift-check.test.sh` 198 passed. `bash tests/ticket-board.test.sh readme` passed (1 case). `bash tests/page-check.sh`: all 338 cases passed; `speed` medians: loaded in 264 ms (slowest 284, limit 300), reloaded halfway down in 204 ms, filter 33 ms, first search 46 ms, first ticket opened 33 ms, a later one 11 ms.
+
+**Review fixes**, on 2026-12-25. The README now says that only file edits and shell commands that succeed start a rewrite, and the skill's description gives the live page its own sentence. The live trial wasn't repeated, since how the hook is registered didn't change. Suite results are in ticket 06's comments; the `speed` failures there are also on the unfixed base.

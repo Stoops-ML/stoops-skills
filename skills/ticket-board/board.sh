@@ -22,10 +22,11 @@
 # rewritten and reload. Each file is replaced whole, and neither until both are written.
 # Once written, the page follows the tickets until it is deleted: hooks/board-refresh.sh
 # runs this script with --html --no-open when something under .scratch/ has changed.
-# It adds to version.js that such a rewrite failed; replacing the file clears that.
+# The hook adds to version.js that such a rewrite failed; replacing the file clears that.
 # The page's modification time is the moment this run began reading, not when it finished:
 # hooks/board-refresh.sh rewrites the page when the tickets changed after it, and a run
-# leaves a page in place whose run began reading later than it did.
+# leaves a page in place whose run began reading later than it did. A run that can't put
+# version.js beside a page in place sets that time back, so that the hook tries again.
 # A feature name is also the feature the page starts on. --no-open writes the page without
 # opening it, and does nothing without --html. The run neither waits for the opener nor
 # fails when it does, or when there is none.
@@ -145,7 +146,10 @@ write_page() {   # write_page <root> <open> <closed> <start feature or empty> <p
     # Both files are whole before either is put in place, the page first: a tab that sees the
     # new version finds the new page.
     my %whole;   # the finished file beside each one it will replace
-    END { my $code = $?; unlink values %whole; $? = $code }
+    # A run that ends with a page in place and not its version file sets the time of the page
+    # back, so that the hook takes it for behind, records the failure and tries again.
+    my $unversioned;
+    END { my $code = $?; unlink values %whole; utime 0, 0, $page if $unversioned; $? = $code }
     $SIG{TERM} = sub { exit 1 };   # so that END runs when the hook gives up on this run
     sub finish {   # finish <file> <text>
       my ($file, $text) = @_;
@@ -172,7 +176,9 @@ write_page() {   # write_page <root> <open> <closed> <start feature or empty> <p
     unless ($theirs > $began && $theirs <= Time::HiRes::time()) {
       replace($page);
       $SIG{TERM} = "IGNORE";   # with the page in place, its version has to follow
+      $unversioned = 1;
       replace($version_file);
+      $unversioned = 0;
     }
     # Another run may have replaced the page in between, and this one then put its own version over
     # the other. Whichever run writes the version file last looks after it, so the two end up the same.
@@ -180,8 +186,10 @@ write_page() {   # write_page <root> <open> <closed> <start feature or empty> <p
       open my $there, "<:raw", $page or last;
       my ($shown) = do { local $/; <$there> } =~ /,"version":"([-\d]+)"/;
       last if !defined $shown || $shown eq $written;
+      $unversioned = 1;
       finish_version($written = $shown);
       replace($version_file);
+      $unversioned = 0;
     }
   ' "$@"
 }

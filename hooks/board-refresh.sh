@@ -67,8 +67,8 @@ give_up="${BOARD_REFRESH_GIVE_UP:-60}"
 # with nothing left to rewrite there is none either, since no later check would clear it.
 rewrite() {
   perl -MFcntl=:flock -MPOSIX=:sys_wait_h -e '
-    my ($file, $version_file, $give_up, $words) = splice @ARGV, 0, 4;
-    my @find_changed = splice @ARGV, 0, $words;
+    my ($claim_file, $version_file, $give_up, $find_words) = splice @ARGV, 0, 4;
+    my @find_changed = splice @ARGV, 0, $find_words;
     my @board = @ARGV;
     sub failed {
       if (open my $version, "+>>", $version_file) {
@@ -82,7 +82,7 @@ rewrite() {
       exit 1;
     }
     setpgrp;
-    open my $claim, ">>", $file or failed();   # closed in the board script, which so never holds it
+    open my $claim, ">>", $claim_file or failed();   # closed in the board script, which so never holds it
     flock $claim, LOCK_EX | LOCK_NB or !$!{EWOULDBLOCK} or exit 1;
     defined(my $group = fork) or failed();
     if (!$group) { setpgrp; exec @board or exit 1 }

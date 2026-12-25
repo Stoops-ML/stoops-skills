@@ -277,6 +277,15 @@ echo 'package Waits;
     *CORE::GLOBAL::rename = sub { wait_here(); CORE::rename($_[0], $_[1]) };
   }
   1;' > "$tmp/lib/Waits.pm"
+# With -MRefused, the version file can't be replaced.
+echo 'package Refused;
+  sub import {
+    *CORE::GLOBAL::rename = sub {
+      if ($_[1] =~ /version\.js$/) { $! = 13; return 0 }
+      CORE::rename($_[0], $_[1]);
+    };
+  }
+  1;' > "$tmp/lib/Refused.pm"
 
 # A rewrite that fails. What the version file says of it is a script the page runs: that the
 # page understands it is for tests/page-check.sh, which has this hook fail in front of an open tab.
@@ -306,6 +315,21 @@ c_fails() {   # c_fails <name> <hook|hand>: what makes the good write that follo
   elif [ "$(marks)" != 0 ]; then fail "$1" "the good write didn't clear the failure: $(< "$VERSION_FILE")"
   else settled "$1"; fi
 }
+# The page is replaced and then the version file can't be: an open tab has to hear of that too, and
+# the next check has to try again, though nothing under .scratch/ has changed since.
+c_fails_version() {
+  local was; write_page; was="$(version "$VERSION_FILE")"
+  stand_in 'PERL5LIB="$WAITS_LIB" PERL5OPT=-MRefused bash "$REAL_BOARD" "$@"'
+  ticket .scratch/feat 01 claimed; fire PostToolUse:Edit
+  if ! status_is 01 claimed || [ "$was" != "$(version "$VERSION_FILE")" ]; then fail "$1" "setup: the page wasn't replaced alone: $said"
+  elif [ "$(marks)" != 1 ]; then fail "$1" "the failure is recorded $(marks) times, 1 expected: $(< "$VERSION_FILE")"
+  else
+    stand_in 'bash "$REAL_BOARD" "$@"'; fire Stop:
+    if [ "$(starts)" != 1 ]; then fail "$1" "the next check didn't try again"
+    elif [ "$(marks)" != 0 ] || [ "$(version "$VERSION_FILE")" != "$(version)" ]; then fail "$1" "the good write didn't mend the version file: $(< "$VERSION_FILE")"
+    else settled "$1"; fi
+  fi
+}
 # The page has every change by the time the rewrite fails, as when a run by hand overtook it. A
 # failure recorded now would stay until the next change, since nothing is left to rewrite.
 c_fails_overtaken() {
@@ -322,9 +346,14 @@ c_fails_unwritable() {
   for f in "$dir"/* "$dir/.gitignore"; do
     if (: >> "$f") 2>/dev/null; then chmod -R u+w "$dir"; fail "$1" "setup: $f can still be written"; return; fi
   done
-  fire PostToolUse:Edit
+  # The hook starts perl only to rewrite, so a perl that says it ran shows that one was tried.
+  local bin="$PWD.bin"; mkdir "$bin"
+  printf '#!/usr/bin/env bash\necho ran > %q; exec %q "$@"\n' "$bin/ran" "$(command -v perl)" > "$bin/perl"; chmod +x "$bin/perl"
+  hook_path="$bin:$PATH" fire PostToolUse:Edit
   chmod -R u+w "$dir"
-  if [ "$was" != "$(cat "$dir"/* "$dir/.gitignore" | cksum)" ]; then fail "$1" "something was written"; else rewrites "$1"; fi
+  if [ ! -e "$bin/ran" ]; then fail "$1" "no rewrite was tried: $said"
+  elif [ -n "$said" ] || [ "$was" != "$(cat "$dir"/* "$dir/.gitignore" | cksum)" ]; then fail "$1" "something was written, or: $said"
+  else rewrites "$1"; fi
 }
 
 # At most 3 rewrites for ten runs: the one that was going, one for what changed during it, and
@@ -496,6 +525,7 @@ queue "bad input: malformed, empty or no longer there, nothing happens" c_bad_in
 
 queue "failure: recorded beside the same page, tried again by the next check, cleared by a good rewrite" c_fails hook
 queue "failure: cleared by a good run by hand" c_fails hand
+queue "failure: of the version file alone, once the page is replaced" c_fails_version
 queue "failure: not recorded when the page is up to date all the same" c_fails_overtaken
 queue "failure: nothing beside the page can be written, silently" c_fails_unwritable
 queue "failure: no perl that works, silently" c_no_perl

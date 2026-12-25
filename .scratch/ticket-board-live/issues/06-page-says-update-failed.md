@@ -4,7 +4,7 @@
 
 **Blocked by:** 05 (a rewrite that hangs counts as a failure)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] A rewrite that fails, and one that hangs and is given up on, each leave the page as it was and record the failure in the version file, printing nothing and exiting 0 (the hook's suite)
@@ -29,3 +29,5 @@
 - **The browser cases** make the failure with the real hook and a board script that exits 1.
 - **The new cases catch the faults they name.** Copies of the hook that always recorded, recorded twice, or recorded when another rewrite was going each failed the matching case.
 - **Suites**, on 2026-12-25: `bash tests/all.sh --since d65f175`: 5 suites passed, 79 s (`board-refresh` 42 cases, `ticket-board` 106, `ticket-perf` 12, `req-check`, `syntax-check`). `bash tests/page-check.sh`: all 338 cases passed, 191 s, `speed` included on its first run (the board loads in 253 ms, the median of five; the limit is 300 ms).
+- **Review fixes**, on 2026-12-25. A run that replaced the page but not `version.js` left the hook with nothing to record or retry; it now sets the page's time back, so the next check sees the page as behind (new case in the hook's suite, which failed before the fix). A run killed outright between the two replacements still isn't covered. The unwritable-directory case now proves a rewrite was tried, and fails when the hook tries none. Also clearer names in the hook and `tests/page-check.py`.
+- **Suites after the fixes:** `bash tests/all.sh`: all 11 passed in 291 s (`board-refresh` 43 cases, `drift-check` 198). `bash tests/page-check.sh`: 336 of 338 cases passed; `speed` failed on the board load (330 ms, limit 300) and the first search (51 ms, limit 50). The `speed` group run against the `238dea1` board script on the same laptop failed the same two (344 and 52 ms).
