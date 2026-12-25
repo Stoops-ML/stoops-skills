@@ -18,7 +18,7 @@ Recommend exactly one next step. Read the repo, read the conversation, walk the 
 - a grilling just finished
 - an open question needs a runnable answer (a state model or a UI to poke at)
 - implementation just finished, or a build just finished (or went sideways)
-- which range each review in this session covered, and the branch tip it reviewed. `/mattpocock-skills:code-review <base>` and the built-in `/code-review <base>..HEAD` cover the range; a built-in `/code-review` of one commit does not count (given a bare commit, the built-in reviews that commit alone)
+- which range each review in this session covered, the branch tip it reviewed, whether its reviewers were shown uncommitted work, and which later commits only fix its findings. `/mattpocock-skills:code-review <base>` and the built-in `/code-review <base>..HEAD` cover the range; a built-in `/code-review` of one commit does not count (given a bare commit, the built-in reviews that commit alone)
 - `/retro` just ran
 - what the user said is done (a ticket, a Spec)
 
@@ -60,7 +60,12 @@ Notes:
   - On `main`, with `unpushed` above 0: `<upstream>..main`, base the `upstream` (such as `origin/main`). These are commits merged into local `main` but not pushed, often merged before review.
   - Otherwise there is none.
 
-  "Covered it as it is now": a review in this session had that range, and no commit has landed on the branch since. A review of another range doesn't count, and a commit added after the review (a review fix, say) makes the range unreviewed again. A commit that only changes `Status:` lines in ticket or spec files (the resolve commit) doesn't.
+  "Covered it as it is now": the range is a reviewed range (`GLOSSARY.md`). Every change in it was either shown to a review in this session or made only to fix that review's findings. A commit that only changes `Status:` lines in ticket or spec files (the resolve commit) doesn't count against it.
+
+  - **Shown to it.** What the reviewers were given counts, not which command ran. A review made before a commit counts for that commit when its reviewers saw the uncommitted work and nothing changed afterwards but fixes to its findings. One that compared only `<base>...HEAD` never saw that work.
+  - **Fixes.** Commits made only to fix a review's findings stay covered, including a subagent's fixes and the merge that brings them in (as at the end of `/implement-spec`). Findings left unfixed don't undo the review. Anything else in such a commit, or in a later one, makes the range unreviewed again.
+  - **Several reviews** of adjoining parts add up to cover the whole range. A gap between them doesn't.
+  - **In doubt** about what a review saw or what a commit changed, treat the range as unreviewed.
 - **Row 13.** The first frontier ticket is the first entry of `frontier` (space-separated): `ready-for-agent` or with no triage role, unblocked, unclaimed, first by number within a feature. Issues still at `needs-triage`, `needs-info` or `ready-for-human` are not frontier; triaged `/conform` issues are. Loose ticket sets with no `spec.md` and no `map.md` count as a Spec's tickets.
 - **Row 14.** The last step of conforming, retiring the legacy requirements docs, isn't done; a `/conform` re-run offers it (its "When to offer", step 9). It comes after the work in hand and the ready tickets, since retiring docs is rarely urgent. `conform_retire=blocked` means tickets must land first, so the row doesn't match.
 - **The traces note.** Traces already broken shouldn't derail the work in hand. When `broken_traces` isn't `none` and a row other than 15 wins, add a `Note:` line to the answer (section 4): `Note: <n> broken traces` for a number, `Note: the trace check failed: <reason>` for an `error (<reason>)` value. Show an error value only as that note.

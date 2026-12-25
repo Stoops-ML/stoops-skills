@@ -196,7 +196,7 @@ Along the way:
 | Matt's setup hasn't run | `/setup-matt-pocock-skills` |
 | The repo isn't conformed | `/conform` |
 | You're describing something broken | `/diagnosing-bugs` |
-| A branch is ahead of `main` and hasn't been reviewed | `/mattpocock-skills:code-review main` |
+| A branch is ahead of `main` and isn't reviewed (see below) | `/mattpocock-skills:code-review main` |
 | Local `main` has unpushed commits (a branch merged before review) | `/mattpocock-skills:code-review origin/main` (its upstream) |
 | It's been reviewed | `/pr`, or merge to main when there's no remote (on `main`: push it, then `/pr`) |
 | A build just finished | `/retro`, then `/clear` |
@@ -207,6 +207,8 @@ Along the way:
 | A big, foggy effort | `/wayfinder` |
 | A scoped idea | `/grill-with-docs` |
 | Nothing in flight | `/ask-matt` |
+
+A branch counts as reviewed when every change in it was either shown to a review or made only to fix that review's findings, so fix commits (such as those at the end of `/implement-spec`) don't call for another review, and nobody reviews them. Reviews of adjoining parts add up. A review that ran before the commit counts only if it was shown the uncommitted work.
 
 It forgets the conversation after `/clear`. The repo's state survives, but facts like "I just reviewed this branch" don't, so a branch ahead of `main`, or a `main` ahead of its upstream, gets a review again.
 

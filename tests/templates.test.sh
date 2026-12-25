@@ -157,6 +157,9 @@ lines "$wn" | grep -E '^\| 6 \|' | grep -q -F '`/mattpocock-skills:code-review <
 row7="$(lines "$wn" | grep -E '^\| 7 \|')"
 echo "$row7" | grep -q -E 'Status: resolved`[^|]*, then `/pr` if `remote=yes`, else merge to main' && ok "whats-next row 7 resolves the ticket before /pr or merge" || fail "whats-next row 7 must resolve the ticket on the branch before /pr or merge"
 lines "$wn" | grep -F 'Covered it as it is now' | grep -q -F 'only changes `Status:` lines' && ok "whats-next: a resolve-only commit doesn't undo a review" || fail "whats-next must say a commit that only changes Status: lines keeps the review"
+for w in 'made only to fix' 'saw the uncommitted work' 'Findings left unfixed' 'adjoining parts' 'treat the range as unreviewed'; do
+  lines "$wn" | grep -q -F "$w" || fail "whats-next's reviewed-range rule must say: $w"
+done
 lines "$wn" | grep -F 'range each' | grep -q -F 'a built-in `/code-review` of one commit does not count' && ok "whats-next does not count a one-commit built-in review" || fail "whats-next's review fact must say a built-in /code-review of one commit does not count"
 readme_rules="$(lines "$ROOT/README.md" | grep -o -E 'walks [0-9]+ rules' | grep -o -E '[0-9]+')"
 [ "$readme_rules" = "$rows" ] && ok "README gives the whats-next rule count ($rows)" || fail "README says $readme_rules whats-next rules, the table has $rows"
