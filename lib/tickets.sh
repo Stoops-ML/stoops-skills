@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Ticket parsing shared by skills/whats-next/facts.sh and the ticket board, so
-# the two never disagree about a ticket's status, blockers or the frontier.
-# Source it; it defines functions and the arrays below, and runs nothing. Paths
-# are as given, from the current directory.
+# Ticket parsing for the ticket board: a ticket's status, blockers and the
+# frontier. Source it; it defines functions and the arrays below, and runs
+# nothing. Paths are as given, from the current directory.
 #
 # Each file is read once, with bash builtins only, and cached by path in:
 #   TK_STATUS[f] TK_TYPE[f]  first word of the file's `Status:` / `Type:` line

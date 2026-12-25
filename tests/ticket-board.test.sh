@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: skills/ticket-board/ skills/whats-next/facts.sh lib/tickets.sh lib/trace-check.sh lib/req-check.sh lib/test-patterns.gitignore README.md
+# Covers: skills/ticket-board/ lib/tickets.sh lib/trace-check.sh lib/req-check.sh lib/test-patterns.gitignore README.md
 # Tests skills/ticket-board/board.sh at its command line: builds small scratch
 # repos, one per fact, runs the board from the repo root and checks the lines it
 # prints. Whitespace is squeezed before matching, so column padding doesn't
@@ -22,7 +22,6 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BOARD="$ROOT/skills/ticket-board/board.sh"
 USAGE="Usage: board.sh [--all] [--html] [--no-open] [feature]"
-FACTS="$ROOT/skills/whats-next/facts.sh"
 tmp="$(mktemp -d)"; trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$tmp"' EXIT
 FIXTURE="$tmp/fixture"
 FILTERS=()
@@ -142,16 +141,6 @@ c_first_line() {
   out="$(board)"
   if [ "$(printf '%s\n' "$out" | head -1)" = "$2" ]; then pass "$1"; else fail "$1" "got:"$'\n'"$out"; fi
 }
-# The board's frontier tickets, as feature/number, against facts.sh's `frontier` line.
-same_frontier() { queue c_same_frontier "$@"; }   # same_frontier <name>
-c_same_frontier() {
-  local expected got
-  expected="$(bash "$FACTS" | tr -d '\r' | sed -n 's/^frontier=//p' | tr ' ' '\n' | grep -v '^none$' \
-    | sed 's|^\.scratch/\([^/]*\)/issues/\([0-9]*\).*|\1/\2|' | sort)"
-  got="$(board | awk '/^[^ ]/ { feat=$0 } /^ [0-9]+ .*\[frontier\]$/ { print feat "/" $1 }' | sort)"
-  if [ -n "$expected" ] && [ "$expected" = "$got" ]; then pass "$1"; else fail "$1" "board '$got', facts '$expected'"; fi
-}
-
 t_empty() {
   new_repo empty
   exact "empty: one-line message" "No tickets under .scratch/."$'\n'"exit 0"
@@ -197,12 +186,10 @@ t_frontier() {
   new_repo frontier
   ticket .scratch/a 01 resolved; ticket .scratch/a 02 claimed; ticket .scratch/a 03 ready-for-agent "02"; ticket .scratch/a 04 ready-for-agent
   ticket .scratch/b 01 needs-triage; ticket .scratch/b 02 open
-  same_frontier "frontier: markers match facts.sh across features"
   has   "frontier: the first unblocked ready ticket is marked" ' 04 Ticket 04 \[ready-for-agent\] \[free\] \[frontier\]'
   has   "frontier: a blocked ticket is not marked" ' 03 Ticket 03 \[ready-for-agent\] \[blocked by 02\]'
   has   "frontier: a free claimed ticket is not marked" ' 02 Ticket 02 \[claimed\] \[free\]'
   ticket .scratch/a 02 resolved
-  same_frontier "frontier: moves when a blocker resolves, still matching facts.sh"
 }
 
 c_notes_unnumbered() {
@@ -210,17 +197,13 @@ c_notes_unnumbered() {
   if [ "$(printf '%s\n' "$out" | head -1)" = "Tickets: 2 open, 0 closed" ] && ! printf '%s\n' "$out" | grep -q 'Notes\|error'; then
     pass "$1"; else fail "$1" "got:"$'\n'"$out"; fi
 }
-c_notes_facts() {
-  f="$(bash "$FACTS" 2>&1 | tr -d '\r' | grep -E '^frontier=|error')"
-  if [ "$f" = "frontier=none" ]; then pass "$1"; else fail "$1" "got '$f'"; fi
-}
 t_notes() {   # files in issues/ that are not tickets
   new_repo notes; mkdir -p .scratch/f/issues
   printf '# 01: Waits\n\nBlocked by: 02\n\nStatus: ready-for-agent\n' > .scratch/f/issues/01-a.md
   printf '# 02: Asks\n\nStatus: needs-info\n' > .scratch/f/issues/02-b.md
   printf '# Notes\n\nStatus: ready-for-agent\n' > .scratch/f/issues/notes.md
   queue c_notes_unnumbered "notes: an unnumbered file is not a ticket"
-  queue c_notes_facts "notes: facts.sh finds no frontier"
+  lacks "notes: no frontier" '\[frontier\]'
 }
 
 t_fields() {   # Status and Type lines
@@ -280,10 +263,6 @@ t_feature() {   # one feature by name
   exact "feature: a second name prints the usage" "$USAGE"$'\n'"exit 2" alpha beta
 }
 
-c_kinds_map_facts() {
-  f="$(bash "$FACTS" | tr -d '\r' | sed -n 's/^maps_frontier=//p')"
-  if [ "$f" = "mapped: .scratch/mapped/issues/02-t.md" ]; then pass "$1"; else fail "$1" "facts says '$f'"; fi
-}
 t_kinds() {   # features charted with a map, and Specs with no tickets
   new_repo kinds
   mkdir -p .scratch/mapped .scratch/planned .scratch/charted
@@ -292,7 +271,6 @@ t_kinds() {   # features charted with a map, and Specs with no tickets
   echo '# Spec' > .scratch/planned/spec.md
   echo '# Map' > .scratch/charted/map.md
   order "kinds: a feature with a map is listed with its tickets" 'mapped' ' 02 Answer next \[ready-for-agent\] \[free\] \[frontier\]'
-  queue c_kinds_map_facts "kinds: the map's frontier matches facts.sh"
   order "kinds: a Spec with no tickets is listed with a note" 'planned' ' \(spec, no tickets yet\)'
   order "kinds: a map with no tickets is listed with a note" 'charted' ' \(map, no tickets yet\)'
   first_line "kinds: the summary counts only tickets" "Tickets: 1 open, 1 closed"
@@ -636,15 +614,6 @@ c_next() {   # c_next <name> <expected>
   local got; got="$(next_commands)"
   if [ "$got" = "$2" ]; then pass "$1"; else fail "$1" "$got"; fi
 }
-# Each command names the map or ticket facts.sh prints for this repo.
-c_next_facts() {
-  local got expected facts
-  facts="$(bash "$FACTS" | tr -d '\r')"
-  expected="$( { printf '%s\n' "$facts" | sed -n 's/^frontier=//p' | tr ' ' '\n' | grep -v '^none$' | sed 's|^|/implement |'
-    printf '%s\n' "$facts" | sed -n 's/^maps_frontier=//p' | tr ' ' '\n' | sed -n 's|^\(.*\):$|/wayfinder .scratch/\1/map.md|p'; } | sort)"
-  got="$(next_commands | tr ';' '\n' | sed -n 's|^ *[^:]*: \(/.*\)$|\1|p' | sort)"
-  if [ -n "$expected" ] && [ "$got" = "$expected" ]; then pass "$1"; else fail "$1" "board '$got', facts '$expected'"; fi
-}
 t_next() {   # the Up next command
   new_repo next
   ticket .scratch/both 01 ready-for-agent; printf '# S\n' > .scratch/both/spec.md; printf '# M\n' > .scratch/both/map.md
@@ -654,7 +623,6 @@ t_next() {   # the Up next command
   ticket .scratch/stuck 01 needs-info; printf '# M\n' > .scratch/stuck/map.md
   queue c_next "next: a map with no Spec is worked with /wayfinder, everything else with /implement" \
     "both: /implement .scratch/both/issues/01-t.md; charted: /wayfinder .scratch/charted/map.md; loose: /implement .scratch/loose/issues/02-t.md; specced: /implement .scratch/specced/issues/02-t.md; stuck: none; "
-  queue c_next_facts "next: its ticket or map is the one the facts script prints"
 }
 
 # Each ticket's ticked and all checkbox lines, as `<number>=<ticked>/<all>` (`-` for none).

@@ -26,7 +26,7 @@ mattpocock-skills comes from the official `claude-plugins-official` marketplace,
 /plugin install stoops-skills@stoops-skills
 ```
 
-The skills are `/conform`, `/whats-next` and `/ticket-board`. Their full names are `/stoops-skills:conform`, `/stoops-skills:whats-next` and `/stoops-skills:ticket-board`.
+The skills are `/conform` and `/ticket-board`. Their full names are `/stoops-skills:conform` and `/stoops-skills:ticket-board`.
 
 ### Developing the plugin
 
@@ -80,8 +80,6 @@ flowchart TD
 
     hook{{"drift hook on every<br/>git commit by Claude"}} -.-> REQ
 
-    whatsnext["/whats-next<br/>ask at any point"]
-
     classDef req fill:#fde68a,stroke:#b45309,color:#000
     class spec,tickets,impl,ispec req
 ```
@@ -95,7 +93,7 @@ Walking through it:
 5. **Review and ship.** `/code-review` checks the range, then `/pr` or a merge lands it. `/implement-spec` has already run the review on its integration branch, so after it go straight to `/pr` or a merge.
 6. **Close out.** `/retro`, then `/clear` for a fresh context and the next idea.
 
-Which skills you type yourself: `/setup-matt-pocock-skills`, `/conform`, `/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/implement-spec`, `/wayfinder`, `/triage`, `/retro` and `/clear` are user-only, so Claude can't start them and will tell you to type them. Claude can run `/diagnosing-bugs`, `/code-review`, `/prototype` and `/pr` itself. `/whats-next` and `/ticket-board` can be started by either of you.
+Which skills you type yourself: `/setup-matt-pocock-skills`, `/conform`, `/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/implement-spec`, `/wayfinder`, `/triage`, `/retro` and `/clear` are user-only, so Claude can't start them and will tell you to type them. Claude can run `/diagnosing-bugs`, `/code-review`, `/prototype` and `/pr` itself. `/ticket-board` can be started by either of you.
 
 ## The requirements-first step
 
@@ -152,7 +150,7 @@ The plugin ships a `PreToolUse` hook that checks each `git commit` Claude runs. 
 - To exempt more files, such as generated code or vendored libraries, list them in `docs/requirements/.drift-ignore`. It uses gitignore syntax, so a `!pattern` can't re-include a file under an excluded directory (write `vendor/*`, not `vendor/`, if you need exceptions). Its patterns add to the defaults and can't replace them: a `!pattern` there re-includes only files that the same file exempted. The hook reads the file as committed in `HEAD`, so a commit can't exempt its own files: commit a change to `.drift-ignore` before the files it exempts.
 - Patterns match case-sensitively on every OS, so `Docs/` is not `docs/`.
 - A commit that stages an area file is denied when a requirement it adds, or whose Statement it changes, has more than one "shall" (counted by `lib/req-check.sh` on the staged file). The message names the file and ID; split the requirement. A requirement is matched by its ID across all area files at `HEAD`, so moving one between files, or editing only its attributes, doesn't count as a change, and old two-"shall" requirements don't block unrelated edits.
-- A commit that stages an area file, `docs/requirements/README.md` or a test file (by the test patterns above) is denied when it adds a broken trace: a `test:` Verification whose file or test name no longer resolves, a test citing an undefined or retired Requirement ID, or an `implemented` requirement with no test (found by `lib/trace-check.sh` on the staged files and on `HEAD`). Only traces broken in the staged files but not at `HEAD` count, so old breakage doesn't block unrelated work. The message lists each one; fix it in the same commit, since no trailer overrides it. The trace check also reads source files: a Citation (a `req-xxx-nnn` in a comment) that names an undefined or retired requirement is reported when the script is run directly, by `/conform` and by `/whats-next`, but a commit that stages only source files isn't checked by the hook. Source files exclude test files, anything under `docs/` or `.scratch/`, Markdown files (`*.md`), files `.drift-ignore` matches (read from the working tree, unlike the hook, which reads `HEAD`) and binary files.
+- A commit that stages an area file, `docs/requirements/README.md` or a test file (by the test patterns above) is denied when it adds a broken trace: a `test:` Verification whose file or test name no longer resolves, a test citing an undefined or retired Requirement ID, or an `implemented` requirement with no test (found by `lib/trace-check.sh` on the staged files and on `HEAD`). Only traces broken in the staged files but not at `HEAD` count, so old breakage doesn't block unrelated work. The message lists each one; fix it in the same commit, since no trailer overrides it. The trace check also reads source files: a Citation (a `req-xxx-nnn` in a comment) that names an undefined or retired requirement is reported when the script is run directly, and by `/conform`, but a commit that stages only source files isn't checked by the hook. Source files exclude test files, anything under `docs/` or `.scratch/`, Markdown files (`*.md`), files `.drift-ignore` matches (read from the working tree, unlike the hook, which reads `HEAD`) and binary files.
 - The check is active only in repos that have `docs/requirements/README.md`. Elsewhere it does nothing.
 - Only `git commit` is checked. `merge` (including `merge --continue`), `rebase`, `cherry-pick` and `revert` pass.
 - A `git commit` that finishes a merge, after a conflict or `git merge --no-commit`, is checked only for what the resolution wrote. A file that matches the other branch, or git's own clean automatic merge, passes. Source that you resolved by hand, edited, added or deleted, or put back to your version over the other branch's change, needs an area file that the resolution also changed, or a trailer. A "shall" or trace finding that any parent already has doesn't count. The message still has to be up front, so use `git commit --no-edit`, or `-m` with the trailer. Where git can't compute the automatic merge (an octopus merge, unrelated histories, a git older than 2.38, which lacks `merge-tree --write-tree`), the source and area files get the ordinary check against `HEAD`. Any other error while computing it blocks the commit. The hook computes that merge without your Git config or custom merge drivers, and reads attributes only as committed in `HEAD` (git 2.41 or later; older versions read none), so a built-in driver such as `merge=union` counts when `HEAD`'s `.gitattributes` names it. A file that only your config, a custom driver, other attributes or a strategy option (`-X ours`, `-X theirs`, which git doesn't record) would merge that way needs a trailer or an area file.
@@ -187,36 +185,9 @@ Along the way:
 - **Old IDs become Legacy IDs.** Tokens such as `AUTH-12` that you confirm as requirement IDs are carried on the matching requirement as `Legacy ID`.
 - **Doc sources are pinned to a commit.** A requirement drawn from a doc names it as `Source: <path> @ <sha>`, the commit the doc was read at, so its origin stays readable after the doc is deleted. Upgrading a repo conformed at an older format pins its existing bare doc paths the same way.
 
-## Not sure what's next?
-
-`/whats-next` reads the repo and the conversation, and recommends exactly one next step, naming whether you or Claude starts it. It changes nothing. Some common answers (it walks 21 rules top to bottom and the first match wins; if the repo and the conversation disagree it warns first):
-
-| When | It recommends |
-|---|---|
-| Matt's setup hasn't run | `/setup-matt-pocock-skills` |
-| The repo isn't conformed | `/conform` |
-| You're describing something broken | `/diagnosing-bugs` |
-| A branch is ahead of `main` and isn't reviewed (see below) | `/mattpocock-skills:code-review main` |
-| Local `main` has unpushed commits (a branch merged before review) | `/mattpocock-skills:code-review origin/main` (its upstream) |
-| It's been reviewed | `/pr`, or merge to main when there's no remote (on `main`: push it, then `/pr`) |
-| A build just finished | `/retro`, then `/clear` |
-| A grilling just finished | `/to-spec` |
-| A Spec has no tickets | `/to-tickets` |
-| Tickets are ready | `/clear`, then `/implement` the first one (or `/implement-spec`) |
-| Every Area is reviewed, retiring the legacy requirements docs is offered or under way, and no open ticket blocks it | `/conform` |
-| A big, foggy effort | `/wayfinder` |
-| A scoped idea | `/grill-with-docs` |
-| Nothing in flight | `/ask-matt` |
-
-A branch counts as reviewed when every change in it was either shown to a review or made only to fix that review's findings, so fix commits (such as those at the end of `/implement-spec`) don't call for another review, and nobody reviews them. Reviews of adjoining parts add up. A review that ran before the commit counts only if it was shown the uncommitted work.
-
-It forgets the conversation after `/clear`. The repo's state survives, but facts like "I just reviewed this branch" don't, so a branch ahead of `main`, or a `main` ahead of its upstream, gets a review again.
-
-The review is Matt's skill, typed in full as `/mattpocock-skills:code-review`. The plain `/code-review` is Claude Code's built-in review: given a bare commit it reviews that one commit, not the changes since it. If you use the built-in, give it the range: `/code-review <base>..HEAD`.
-
 ## The ticket board
 
-`/ticket-board` shows where the work stands: every feature's open tickets under `.scratch/`, grouped by feature and ordered by number. Each line gives the ticket's status, its type when it has one, whether it is free or blocked (and by which open tickets), and which ticket is the frontier, the one `/whats-next` would pick. It only reads the ticket files; it changes none of them. For example, `/ticket-board login-hardening` might print:
+`/ticket-board` shows where the work stands: every feature's open tickets under `.scratch/`, grouped by feature and ordered by number. Each line gives the ticket's status, its type when it has one, whether it is free or blocked (and by which open tickets), and which ticket is the frontier, the one to work next. It only reads the ticket files; it changes none of them. To choose a skill rather than a ticket, ask `/ask-matt`. For example, `/ticket-board login-hardening` might print:
 
 ```
 Tickets: 3 open, 2 closed
