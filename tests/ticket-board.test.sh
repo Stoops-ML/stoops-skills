@@ -189,7 +189,10 @@ t_frontier() {
   has   "frontier: the first unblocked ready ticket is marked" ' 04 Ticket 04 \[ready-for-agent\] \[free\] \[frontier\]'
   has   "frontier: a blocked ticket is not marked" ' 03 Ticket 03 \[ready-for-agent\] \[blocked by 02\]'
   has   "frontier: a free claimed ticket is not marked" ' 02 Ticket 02 \[claimed\] \[free\]'
+  has   "frontier: needs-triage is passed over for the next ticket" ' 02 Ticket 02 \[open\] \[free\] \[frontier\]'
   ticket .scratch/a 02 resolved
+  has   "frontier: moves to the ticket a resolved blocker frees" ' 03 Ticket 03 \[ready-for-agent\] \[free\] \[frontier\]'
+  has   "frontier: leaves the later ticket when an earlier one is freed" ' 04 Ticket 04 \[ready-for-agent\] \[free\]'
 }
 
 c_notes_unnumbered() {

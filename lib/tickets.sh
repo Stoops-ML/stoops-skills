@@ -14,7 +14,7 @@
 # Process starts (and, on Git Bash, subshells) are slow, so nothing here starts one.
 
 declare -gA TK_STATUS=() TK_TYPE=() TK_BLOCKERS=() TK_TITLE=() TK_NUM=() TK_OPEN_NUM=() TK_LOADED=()
-declare -ga tk_files=() tk_tickets=() tk_open_blockers=()
+declare -ga tk_tickets=() tk_open_blockers=()
 declare -g tk_frontier="" tk_blockers_=""
 
 # ticket_read <file>: parse a file into the TK_* arrays (once per path). A field is the first
@@ -81,15 +81,15 @@ ticket_is_open() {
   case "${TK_STATUS[$1]}" in resolved|wontfix) return 1 ;; *) return 0 ;; esac
 }
 
-# tickets_load <dir>: read every regular *.md file of an issues directory. Sets tk_files to them
-# and tk_tickets to the tickets among them, both in glob order, and indexes the open tickets'
+# tickets_load <dir>: read every regular *.md file of an issues directory. Sets tk_tickets to
+# the tickets among them, in glob order, and indexes the open tickets'
 # numbers (as decimal: `08` = `8`) for ticket_open_blockers.
 tickets_load() {
   local d="$1" f n
-  tk_files=(); tk_tickets=()
+  tk_tickets=()
   for f in "$d"/*.md; do
     [ -f "$f" ] || continue
-    ticket_read "$f"; tk_files+=("$f")
+    ticket_read "$f"
     n="${TK_NUM[$f]}"
     [ -n "$n" ] || continue
     tk_tickets+=("$f")
@@ -101,27 +101,14 @@ tickets_load() {
 # ticket_open_blockers <file>: the blocker numbers of a ticket that are still open, as written on
 # its `Blocked by:` line, in tk_open_blockers. A ticket is blocked when that is non-empty. A
 # blocker with no ticket in the ticket's directory doesn't block. Loads that directory first
-# (resetting tk_files and tk_tickets) unless tickets_load already has.
+# (resetting tk_tickets) unless tickets_load already has.
 ticket_open_blockers() {
-  local f="$1" d
+  local f="$1" d b
   d="${f%/*}"; [ "$d" != "$f" ] || d=.
   ticket_read "$f"
-  open_numbers_ "$d" "${TK_BLOCKERS[$f]}"
-}
-
-# tickets_open_among <dir> <text after `Blocked by:`>: the same, for a `Blocked by:` line that
-# isn't a ticket's own: the numbers in the text that name an open ticket of <dir>.
-tickets_open_among() {
-  ticket_blockers_ "$2"
-  open_numbers_ "$1" "$tk_blockers_"
-}
-
-# open_numbers_ <dir> <numbers>: those of an open ticket of <dir>, in tk_open_blockers.
-open_numbers_() {
-  local d="$1" b
   tk_open_blockers=()
   [ -n "${TK_LOADED[$d]+set}" ] || tickets_load "$d"
-  for b in $2; do
+  for b in ${TK_BLOCKERS[$f]}; do
     [ -n "${TK_OPEN_NUM[$d/$((10#$b))]+set}" ] && tk_open_blockers+=("$b")
   done
 }
@@ -129,7 +116,7 @@ open_numbers_() {
 # tickets_frontier <dir>: the first frontier ticket of an issues directory, in glob order, in
 # tk_frontier (empty when there is none): Status is ready-for-agent or carries no triage role
 # (a /to-tickets ticket); not resolved, wontfix, claimed, needs-triage, needs-info or
-# ready-for-human; every blocker resolved. Leaves tk_files and tk_tickets as tickets_load sets them.
+# ready-for-human; every blocker resolved. Leaves tk_tickets as tickets_load sets it.
 tickets_frontier() {
   local f
   tk_frontier=""
