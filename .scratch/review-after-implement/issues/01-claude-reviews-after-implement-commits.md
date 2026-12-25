@@ -1,20 +1,20 @@
 # 01: Claude reviews after `/implement` commits
 
-Status: ready-for-agent
+Status: ready-for-human
 
 **What to build:** In a conformed repo, Claude runs the code review itself once `/implement` has committed, so the user no longer has to remember the starting commit and run it.
 
 **Why:** Matt's `/implement` asks for a review before it commits, but his `/code-review` compares only committed work (`<base>...HEAD`), so that review has nothing to check. This repo works around it in `docs/agents/workflow.md` ("`/implement` then review"). Repos that use the plugin don't get that instruction: rule 7 of `templates/claude-md-section.md` says only "(and reviewed, if you review)".
 
-- [ ] The installed rules tell Claude to note the base commit before implementing, commit, then run `/mattpocock-skills:code-review` over that range, fix what it finds in a follow-up commit, and only then resolve the ticket
-- [ ] The same applies to a bug fixed through `/diagnosing-bugs`
-- [ ] The rule spells out the range in words: everything in `<base>..HEAD`, not `<base>` itself
-- [ ] The rule says to skip the review `/implement` asks for before its commit, and to review once, after committing
-- [ ] The rule says the review's two sub-agents (Standards and Spec) are authorised
-- [ ] The review is mandatory: no "if you review" wording is left in the installed rules or the README
-- [ ] The rule excludes `/implement-spec` and its implementer subagents, which read the same `CLAUDE.md`: that skill reviews once, on the integration branch
-- [ ] The format version is bumped, so `/conform` upgrades conformed repos
-- [ ] In the README flow diagram, the "then you run it, on the commits" arrow from `/implement` to `/code-review` is removed, and `/implement` leads on to the next ticket or `/pr`; step 5 and the status of tickets in step 4 match
+- [x] The installed rules tell Claude to note the base commit before implementing, commit, then run `/mattpocock-skills:code-review` over that range, fix what it finds in a follow-up commit, and only then resolve the ticket
+- [x] The same applies to a bug fixed through `/diagnosing-bugs`
+- [x] The rule spells out the range in words: everything in `<base>..HEAD`, not `<base>` itself
+- [x] The rule says to skip the review `/implement` asks for before its commit, and to review once, after committing
+- [x] The rule says the review's two sub-agents (Standards and Spec) are authorised
+- [x] The review is mandatory: no "if you review" wording is left in the installed rules or the README
+- [x] The rule excludes `/implement-spec` and its implementer subagents, which read the same `CLAUDE.md`: that skill reviews once, on the integration branch
+- [x] The format version is bumped, so `/conform` upgrades conformed repos
+- [x] In the README flow diagram, the "then you run it, on the commits" arrow from `/implement` to `/code-review` is removed, and `/implement` leads on to the next ticket or `/pr`; step 5 and the status of tickets in step 4 match
 - [ ] A trial `/implement` in a conformed repo ends with the review run on the committed range (manual)
 
 ## Comments
@@ -51,3 +51,21 @@ In a conformed repo, Claude notes the base commit before implementing, commits, 
 - Changing the mattpocock-skills skills.
 - Changing how `/implement-spec` reviews.
 - This repo's own `docs/agents/workflow.md` procedure, beyond anything the change makes wrong.
+
+**Implementation notes, 2026-12-25.**
+
+- The review went into rule 7 of `templates/claude-md-section.md`, ahead of the resolve procedure, so the section keeps its seven rules and its 15-line cap.
+- The range is given to `/code-review` in words as well as `<base>`, so it isn't read as "review the base commit".
+- Format version v10 → v11 (requirements README template, `conform`'s progress example, `tests/templates.test.sh`). No new frozen fixtures: the trial fixtures stay at v1.
+- README: with the review automatic, the diagram has no `/code-review` node at all, so `/diagnosing-bugs` leads to `/pr` too.
+- `docs/agents/workflow.md` is unchanged: nothing in it became wrong.
+- Checked by `tests/templates.test.sh`. Not checked: that the changed flow diagram renders (the self-loop on `/implement` is new), and the trial below.
+
+**Trial to run (manual, the last criterion).** Not run: it needs a nested `claude` session. In Git Bash, with `<checkout>` a checkout of this repo that holds the change:
+
+1. `cd <checkout> && bash tests/conform-trial-setup.sh ../stoops-trial-review-01 --installed`
+2. `cd ../stoops-trial-review-01 && claude --setting-sources project --plugin-dir <checkout> --plugin-dir ~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/1.3.1`
+3. Run `/stoops-skills:conform`. It upgrades the conventions to v11; stop before it drafts an Area. Check that rule 7 in `CLAUDE.md` starts "Review, then resolve."
+4. Ask Claude: "Write the ticket `.scratch/refunds/issues/01-reject-negative-charges.md` (Status: ready-for-agent; `charge()` in `src/billing/charge.py` raises `ValueError` for a negative amount) and commit it." Then `/clear`.
+5. Run `/mattpocock-skills:implement .scratch/refunds/issues/01-reject-negative-charges.md` and give no instruction about reviewing.
+6. It passes when Claude, unprompted: noted `HEAD` before changing anything; committed; then ran `/mattpocock-skills:code-review` once, over the commits since that `HEAD` (two sub-agents, Standards and Spec), with no review before the commit; and set `Status: resolved` only after the review, in a follow-up commit. Check the order with `git log --stat`.
