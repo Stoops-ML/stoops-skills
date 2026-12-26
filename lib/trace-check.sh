@@ -42,6 +42,17 @@
 #    .drift-ignore, and aren't binary (a NUL byte). Legacy IDs are not checked,
 #    and an `implemented` requirement nobody cites is not a finding. <file> is
 #    the source file.
+# 5. new test → Requirement ID in its name. Only with <base> trees. A `test:`
+#    entry of a live requirement is a finding when no base has that entry on
+#    that requirement, its <name> occurs (exact substring) in no test file at
+#    any base, and <name> holds no live Requirement ID, `req-xxx-nnn` or
+#    `req_xxx_nnn`, ignoring case; the ID needn't be the listing requirement's.
+#    Test files at a base are direction 3's set, counting the files that the
+#    base's Verifications or <tree>'s name, so a moved, split or renamed test
+#    file, and an existing test newly listed, pass. Exempt when every base is
+#    readable and none has the requirements README: the commit installs the
+#    workflow. An unreadable base has no entry and no test. <file> is the area
+#    file.
 #
 # Errors: not in a git repo, no docs/requirements/README.md, or a file
 # req-check can't parse (its reason on stderr).
@@ -184,12 +195,17 @@ else
     drift_ignore="$(git cat-file blob "$ignore_rev:$ignore_file")" || fail "can't read $ignore_file"
   fi
 fi
-matching_paths "$scratch/match" "${drift_ignore//$'\r'/}" < "$scratch/candidates" > "$scratch/ignored" ||
+drift_ignore="${drift_ignore//$'\r'/}"
+matching_paths "$scratch/match" "$drift_ignore" < "$scratch/candidates" > "$scratch/ignored" ||
   fail "can't match the .drift-ignore patterns"
+# For direction 5, which matches files at a base that aren't candidates.
+printf '%s\n' "$patterns" > "$scratch/patterns" && printf '%s\n' "$drift_ignore" > "$scratch/drift-ignore" ||
+  fail "can't write the patterns"
+bases_given=$(($# > 1 ? $# - 1 : 0))
 
 perl -e '
   use strict; use warnings;
-  my ($bash, $req_check, $scratch, @trees) = @ARGV;
+  my ($bash, $req_check, $paths_sh, $scratch, $bases_given, @trees) = @ARGV;
   sub fail { die "@_\n" }
   sub slurp { my $f = shift; open(my $fh, "<:raw", $f) or return undef; local $/; my $s = <$fh>; close $fh; $s // "" }
   sub nul_list { my $f = shift; grep { length } split /\0/, (slurp($f) // fail("$f: $!")) }
@@ -258,6 +274,7 @@ perl -e '
     my $load = sub { load_blobs(map { $oid{$_} // () } @_) };
     my $read = sub { $load->($_[0]); $blob{ $oid{ $_[0] } } };
     return {
+      tree => $tree,
       tracked => \%tracked,
       has => sub { exists $oid{ $_[0] } },
       read => $read,
@@ -317,8 +334,13 @@ perl -e '
   my %implemented_reason = (none => "implemented with no Verification", tbd => "implemented with Verification: TBD",
     "test-tbd" => "implemented with test: TBD", bad => "cannot parse Verification");
 
-  # Every finding in what $view reads.
-  sub findings {
+  # A test: entry on a requirement, as one hash key.
+  sub entry_key { my ($r, $path, $name) = @_; join "\0", $r->{id}, $path, $name }
+
+  # The requirements in what $view reads: "area_file" and "defined", to look
+  # up an ID; "parsed", each live requirement with its Verification; "listed",
+  # every test: entry of any requirement; "paths", the files those name.
+  sub requirements {
     my $view = shift;
     my %tracked = %{ $view->{tracked} };
     my $has = $view->{has};
@@ -363,16 +385,34 @@ perl -e '
       $$state = $r->{retired} ? "retired" : "live" unless ($$state // "") eq "live";
     }
 
-    # Directions 1 and 2, and the files Verifications name (retired ones too).
-    my (@findings, @verification_paths, @parsed);
+    my (@verification_paths, @parsed, %listed);
     for my $r (grep { $is_area{$_->{file}} } @reqs) {
       my ($kind, @entries) = verification($r->{ver});
       push @verification_paths, map { $_->[0] } @entries;
+      $listed{ entry_key($r, @$_) } = 1 for @entries;
       push @parsed, [$r, $kind, @entries] unless $r->{retired};
     }
+    return { area_file => \%area_file, defined => \%defined, parsed => \@parsed,
+      listed => \%listed, paths => \@verification_paths };
+  }
+
+  # Whether the Requirement ID req-<code>-<number> is live, dead or unknown.
+  sub state_of {
+    my ($at, $id, $code) = @_;
+    my $file = $at->{area_file}{$code};
+    return defined $file ? $at->{defined}{$file}{$id} : undef;
+  }
+
+  # Directions 1 to 4: every finding in what $view reads, whose requirements
+  # are $at.
+  sub findings {
+    my ($view, $at) = @_;
+    my %tracked = %{ $view->{tracked} };
+    my $has = $view->{has};
+    my @verification_paths = @{ $at->{paths} };
+    my (@findings, %seen);
 
     # The files directions 3 and 4 read.
-    %seen = ();
     my @tests = sort grep { $tracked{$_} && $has->($_) && !$seen{$_}++ }
       (grep { $is_test_path{$_} && !$is_ignored{$_} } keys %tracked), @verification_paths;
     my %is_test = map { $_ => 1 } @tests;
@@ -381,7 +421,7 @@ perl -e '
     @sources = grep { $view->{cites}->($_) } @sources;
     $view->{load}->(grep { $tracked{$_} } @verification_paths, @tests, @sources);
 
-    for (@parsed) {
+    for (@{ $at->{parsed} }) {
       my ($r, $kind, @entries) = @$_;
       my @reasons;
       for my $entry (@entries) {
@@ -402,7 +442,7 @@ perl -e '
       while ($content =~ /(?<![A-Za-z0-9])(req-([a-z]{3})-[0-9]+)(?![0-9])/g) {
         my ($id, $code) = ($1, $2);
         next if $cited{$id}++;
-        my $state = defined $area_file{$code} ? $defined{$area_file{$code}}{$id} : undef;
+        my $state = state_of($at, $id, $code);
         if (!defined $state) { push @findings, "$file: $id: undefined" }
         elsif ($state eq "retired") { push @findings, "$file: $id: retired" }
       }
@@ -417,21 +457,102 @@ perl -e '
     return @findings;
   }
 
+  sub holds_live_id {
+    my ($at, $name) = @_;
+    while ($name =~ /(?<![A-Za-z0-9])req([-_])([a-z]{3})\1([0-9]+)/gi) {
+      my ($code, $number) = (lc $2, $3);
+      return 1 if (state_of($at, "req-$code-$number", $code) // "") eq "live";
+    }
+    return 0;
+  }
+
+  # The paths among those given that match the patterns in the file $patterns,
+  # by matching_paths (lib/paths.sh).
+  sub matching {
+    my ($patterns, @paths) = @_;
+    return () unless @paths;
+    open(my $list, ">:raw", "$scratch/to-match") or fail("$scratch/to-match: $!");
+    print $list map { "$_\0" } @paths;
+    close($list) or fail("$scratch/to-match: $!");
+    open(STDIN, "<", "$scratch/to-match") or fail("$scratch/to-match: $!");
+    open(my $fh, "-|", $bash, "-c", q{. "$1" && patterns=$(cat "$3") && matching_paths "$2" "$patterns"}, "match",
+      $paths_sh, "$scratch/match", $patterns) or fail("can not run bash: $!");
+    binmode $fh;
+    local $/;
+    my $out = <$fh> // "";
+    close($fh) or fail("can not match the patterns in $patterns");
+    return grep { length } split /\0/, $out;
+  }
+
+  # The names among those given that a test file in $view holds. $named: the
+  # files a Verification names, test files whatever the patterns say. One git
+  # grep and one match for them all: a new Area can list dozens of old tests.
+  sub names_in_test_files {
+    my ($view, $named, @names) = @_;
+    return () unless @names;
+    my $tree = $view->{tree};
+    # From a file, so that no byte of a name passes through a command line.
+    open(my $patterns, ">:raw", "$scratch/names") or fail("$scratch/names: $!");
+    print $patterns map { "$_\n" } @names;
+    close($patterns) or fail("$scratch/names: $!");
+    open(my $fh, "-|", "git", "grep", "-l", "-z", "-F", "--full-name", "--no-textconv", "--no-color",
+      "--no-recurse-submodules", "-f", "$scratch/names", $tree) or fail("can not run git: $!");
+    binmode $fh;
+    my $out = do { local $/; <$fh> // "" };   # load, below, reads by line
+    close($fh) or $? >> 8 == 1 or fail("git grep failed");   # 1: no match
+    my @holding = map { substr($_, length("$tree:")) } grep { length } split /\0/, $out;
+    my @matched = matching("$scratch/patterns", grep { !$named->{$_} } @holding);
+    my %ignored = map { $_ => 1 } matching("$scratch/drift-ignore", @matched);
+    my @tests = ((grep { $named->{$_} } @holding), grep { !$ignored{$_} } @matched);
+    $view->{load}->(@tests);
+    return grep { my $name = $_; grep { index($view->{read}->($_), $name) >= 0 } @tests } @names;
+  }
+
+  # Direction 5: the findings for the new tests in $at, the requirements of
+  # the tree being checked, against the bases.
+  sub nameless_findings {
+    my ($at, @bases) = @_;
+    my @new;
+    for (@{ $at->{parsed} }) {
+      my ($r, undef, @entries) = @$_;
+      push @new, map { [$r, @$_] } grep { !holds_live_id($at, $_->[1]) } @entries;
+    }
+    return () unless @new;
+    my @views = grep { defined } map { scalar eval { git_tree($_) } } @bases;
+    return () if @views == $bases_given && !grep { $_->{tracked}{$readme} } @views;
+
+    my %named = map { $_ => 1 } @{ $at->{paths} };
+    for my $view (@views) {
+      my $old = eval { requirements($view) } or next;
+      $named{$_} = 1 for @{ $old->{paths} };
+      @new = grep { !$old->{listed}{ entry_key(@$_) } } @new;
+    }
+    for my $view (@views) {
+      my %held = map { $_ => 1 } names_in_test_files($view, \%named, map { $_->[2] } @new);
+      @new = grep { !$held{ $_->[2] } } @new;
+    }
+    return map { my ($r, $path, $name) = @$_;
+      "$r->{file}: $r->{id}: new test \"$name\" in $path has no live Requirement ID in its name" } @new;
+  }
+
   my @findings;
   unless (eval {
     my ($tree, @bases) = @trees;
-    @findings = findings(defined $tree ? git_tree($tree) : working_tree());
+    my $view = defined $tree ? git_tree($tree) : working_tree();
+    my $at = requirements($view);
+    @findings = findings($view, $at);
     if (@findings) {
       for my $base (@bases) {
-        my %old = map { $_ => 1 } eval { findings(git_tree($base)) };
+        my %old = map { $_ => 1 } eval { my $b = git_tree($base); findings($b, requirements($b)) };
         @findings = grep { !$old{$_} } @findings;
       }
     }
+    push @findings, nameless_findings($at, @bases) if $bases_given;
     1;
   }) { print STDERR "trace-check: $@"; exit 2 }
   print "$_\n" for @findings;
   exit(@findings ? 1 : 0);
-' -- "$BASH" "$lib/req-check.sh" "$scratch" "${trees[@]+"${trees[@]}"}"
+' -- "$BASH" "$lib/req-check.sh" "$lib/paths.sh" "$scratch" "$bases_given" "${trees[@]+"${trees[@]}"}"
 code=$?
 # Any other exit (perl dying, or missing) is an error, never "no findings".
 case "$code" in 0|1) exit "$code" ;; *) exit 2 ;; esac

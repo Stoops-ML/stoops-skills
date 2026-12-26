@@ -11,8 +11,9 @@
 # A commit that stages an area file is denied when a requirement it adds, or
 # whose Statement it changes, has more than one "shall" (lib/req-check.sh).
 # A commit that stages an area file, the requirements README or a test file is
-# denied when the index has a broken trace that the base doesn't
-# (lib/trace-check.sh); no trailer overrides it.
+# denied when the index has a broken trace that the base doesn't, or lists a
+# new test whose name has no live Requirement ID (lib/trace-check.sh); no
+# trailer overrides it.
 # A commit that finishes a merge is held only to what the resolution wrote:
 # files matching neither the other branch nor git's own automatic merge.
 # Commits the hook can't fully see (-a, paths, staging in the same command, or
@@ -1004,7 +1005,7 @@ check_traces() {
     [ -z "$list" ] || list+="; "
     list+="$line"
   done <<< "$findings"
-  deny "Drift check: this commit breaks a trace between docs/requirements/ and the tests ($list). Fix each one in this same commit: point the Verification at the test's current path and name, cite a live Requirement ID, or give an implemented requirement a test. No trailer overrides this."
+  deny "Drift check: this commit breaks a trace between docs/requirements/ and the tests ($list). Fix each one in this same commit: point the Verification at the test's current path and name, cite a live Requirement ID, put one in a new test's name, or give an implemented requirement a test. No trailer overrides this."
 }
 
 # The staged files (against HEAD, or HEAD's parent when amending), sorted into

@@ -1543,7 +1543,7 @@ fi
 # trace: a commit staging an area file or a test file may not add a broken
 # trace (lib/trace-check.sh), comparing the index with the base.
 deny_trace() {
-  echo "Drift check: this commit breaks a trace between docs/requirements/ and the tests ($1). Fix each one in this same commit: point the Verification at the test's current path and name, cite a live Requirement ID, or give an implemented requirement a test. No trailer overrides this."
+  echo "Drift check: this commit breaks a trace between docs/requirements/ and the tests ($1). Fix each one in this same commit: point the Verification at the test's current path and name, cite a live Requirement ID, put one in a new test's name, or give an implemented requirement a test. No trailer overrides this."
 }
 
 if case_start "trace: renaming a test named in an untouched area file's Verification is denied, naming the area file and ID" traced; then
@@ -1750,6 +1750,39 @@ if case_start "trace: a test fixture holding a made-up ID can be committed once 
   git diff --cached --quiet && fail "the fixture should be staged"
   run_hook Bash 'git commit -m "Add fixture"'
   assert_allow
+  case_end
+fi
+
+if case_start "trace: a commit adding a test with no Requirement ID in its name and listing it is denied, and naming it with one passes" traced; then
+  write_and_stage tests/lock.test.sh 'test "unlocks"'
+  sed -i 's|locks after 5 failures"$|&; tests/lock.test.sh "unlocks"|' docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit -m "Test unlocking"'
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: new test "unlocks" in tests/lock.test.sh has no live Requirement ID in its name')"
+  write_and_stage tests/lock.test.sh 'test "req-aut-001 unlocks"'
+  sed -i 's|"unlocks"$|"req-aut-001 unlocks"|' docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit -m "Test unlocking"'
+  assert_allow
+  case_end
+fi
+
+if case_start "trace: a test with no Requirement ID added on the other branch of a merge passes when the merge is finished" traced; then
+  branch_feature
+  write_and_stage tests/lock.test.sh 'test "unlocks"'
+  sed -i 's|locks after 5 failures"$|&; tests/lock.test.sh "unlocks"|' docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  leave_feature
+  start_merge
+  if [ ! -e tests/lock.test.sh ]; then fail "the incoming test should be staged"; fi
+  run_hook Bash 'git commit --no-edit'
+  assert_allow
+  # One the resolution adds is new to every parent, so the rule did run.
+  write_and_stage tests/more.test.sh 'test "relocks"'
+  sed -i 's|"unlocks"$|&; tests/more.test.sh "relocks"|' docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: new test "relocks" in tests/more.test.sh has no live Requirement ID in its name')"
   case_end
 fi
 

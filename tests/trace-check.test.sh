@@ -555,5 +555,134 @@ expect_tree "tree: CRLF files and .gitattributes change no finding" 1 \
 tests/a.test.sh: req-aut-404: undefined
 a.py: req-aut-405: undefined' "$tree"
 
+# --- Trees: a new listed test has a live Requirement ID in its name ---
+
+# nameless <nnn> <name> <path>: the finding for req-aut-<nnn>'s entry.
+nameless() { echo "docs/requirements/authentication.md: req-aut-$1: new test \"$2\" in $3 has no live Requirement ID in its name"; }
+
+# name_repo <name>: a repo committed with two ID-less tests, one of them
+# listed. Sets $base to its tree.
+name_repo() {
+  new_repo "$1"
+  file tests/a.test.sh 'test "old listed"
+test "old unlisted"'
+  req authentication.md req-aut-001 implemented 'test: tests/a.test.sh "old listed"'
+  retired authentication.md req-aut-009 'test: TBD'
+  git add -A; commit; base="$(snapshot)"
+}
+
+# also_new: lists one ID-less test that is new, so a case expecting only its
+# finding, $only_new, shows the rule ran and let the rest through.
+also_new() {
+  file tests/z.test.sh 'test "truly new"'
+  req authentication.md req-aut-003 implemented 'test: tests/z.test.sh "truly new"'
+  git add -A
+}
+only_new="$(nameless 003 'truly new' tests/z.test.sh)"
+
+name_repo names
+file tests/b.test.sh 'test "brand new"'
+req authentication.md req-aut-002 implemented 'test: tests/b.test.sh "brand new"'
+git add -A
+expect_tree "name: a new listed test with no ID is reported" 1 "$(nameless 002 'brand new' tests/b.test.sh)" "$(snapshot)" "$base"
+expect_tree "name: with no base the rule isn't applied" 0 '' "$(snapshot)"
+expect "name: nor in the working tree" 0 ''
+expect_tree "name: a base that can't be read doesn't loosen it" 1 \
+"$(nameless 001 'old listed' tests/a.test.sh)
+$(nameless 002 'brand new' tests/b.test.sh)" "$(snapshot)" 0000000000000000000000000000000000000000
+
+name_repo nameids
+file tests/b.test.sh "test 'req-aut-002 a'
+def test_req_aut_002_b
+test 'REQ-AUT-002 c'
+def test_Req_Aut_002_d
+test 'req-aut-001, another requirement'
+test 'req-aut-777 and req_aut_001'"
+req authentication.md req-aut-002 implemented 'test: tests/b.test.sh "req-aut-002 a"; tests/b.test.sh "test_req_aut_002_b"; tests/b.test.sh "REQ-AUT-002 c"; tests/b.test.sh "test_Req_Aut_002_d"; tests/b.test.sh "req-aut-001, another requirement"; tests/b.test.sh "req-aut-777 and req_aut_001"'
+git add -A
+# The citation check reports the undefined hyphen ID in the test file.
+expect_tree "name: a live ID in either spelling and case passes, the listing requirement's or not" 1 \
+'tests/b.test.sh: req-aut-777: undefined' "$(snapshot)" "$base"
+
+name_repo namedead
+file tests/b.test.sh 'def test_req_aut_999_a
+def test_req_aut_009_b
+def test_req_xyz_001_c
+def test_req_aut-002_d'
+req authentication.md req-aut-002 implemented 'test: tests/b.test.sh "test_req_aut_999_a"; tests/b.test.sh "test_req_aut_009_b"; tests/b.test.sh "test_req_xyz_001_c"; tests/b.test.sh "test_req_aut-002_d"'
+git add -A
+expect_tree "name: an undefined, retired or mixed-spelling ID doesn't count" 1 \
+"$(nameless 002 test_req_aut_999_a tests/b.test.sh)
+$(nameless 002 test_req_aut_009_b tests/b.test.sh)
+$(nameless 002 test_req_xyz_001_c tests/b.test.sh)
+$(nameless 002 test_req_aut-002_d tests/b.test.sh)" "$(snapshot)" "$base"
+
+name_repo nameold
+req authentication.md req-aut-002 implemented 'test: tests/a.test.sh "old unlisted"'
+also_new
+expect_tree "name: an existing test, newly listed, passes" 1 "$only_new" "$(snapshot)" "$base"
+
+name_repo nameutf8
+file tests/c.test.sh 'test "-v locks — after ünlock"'
+git add -A; commit; base="$(snapshot)"
+req authentication.md req-aut-002 implemented 'test: tests/c.test.sh "-v locks — after ünlock"'
+also_new
+expect_tree "name: so does one whose name starts with - and isn't ASCII" 1 "$only_new" "$(snapshot)" "$base"
+
+# An existing test in a file no pattern matches and no Verification named.
+new_repo nameinline
+file src/lib.rs 'fn inline_test() {}'
+req authentication.md req-aut-001 approved 'test: TBD'
+git add -A; commit; base="$(snapshot)"
+sed -i 's|test: TBD|test: src/lib.rs "inline_test"|' docs/requirements/authentication.md
+also_new
+expect_tree "name: so does one in a file only the new entry makes a test file" 1 "$only_new" "$(snapshot)" "$base"
+
+name_repo namesplit
+git rm -q tests/a.test.sh
+file tests/one.test.sh 'test "old listed"'
+file tests/two.test.sh 'test "old unlisted"'
+sed -i 's|tests/a.test.sh "old listed"|tests/one.test.sh "old listed"; tests/two.test.sh "old unlisted"|' docs/requirements/authentication.md
+also_new
+expect_tree "name: splitting a test file and updating the entries passes" 1 "$only_new" "$(snapshot)" "$base"
+
+name_repo namecopy
+file tests/b.test.sh 'test "old unlisted"'
+req authentication.md req-aut-002 implemented 'test: tests/b.test.sh "old unlisted"'
+also_new
+expect_tree "name: a name an unchanged test file without IDs holds counts as existing" 1 "$only_new" "$(snapshot)" "$base"
+
+name_repo namerename
+file tests/a.test.sh 'test "old renamed"
+test "old unlisted"'
+sed -i 's/"old listed"/"old renamed"/' docs/requirements/authentication.md
+git add -A
+expect_tree "name: renaming an ID-less test to another ID-less name is reported" 1 \
+"$(nameless 001 'old renamed' tests/a.test.sh)" "$(snapshot)" "$base"
+
+# A name that only source, an ignored file or a doc holds isn't an existing test.
+new_repo nameelsewhere
+file src/app.py 'brand new'
+file tests/fixtures/x.test.sh 'brand new'
+file docs/notes.md 'brand new'
+file docs/requirements/.drift-ignore 'tests/fixtures/'
+git add -A; commit; base="$(snapshot)"
+file tests/b.test.sh 'test "brand new"'
+req authentication.md req-aut-002 implemented 'test: tests/b.test.sh "brand new"'
+git add -A
+expect_tree "name: a name only source, .drift-ignore'd files or docs hold is new" 1 \
+"$(nameless 002 'brand new' tests/b.test.sh)" "$(snapshot)" "$base"
+expect_tree "name: a test either base has counts as existing" 0 '' "$(snapshot)" "$base" "$(snapshot)"
+
+new_repo nameinstall
+file tests/a.test.sh 'test "other"'
+git reset -q -- docs; commit; base="$(snapshot)"
+file tests/b.test.sh 'test "brand new"'
+req authentication.md req-aut-001 implemented 'test: tests/b.test.sh "brand new"'
+git add -A
+expect_tree "name: the commit that installs the workflow is exempt" 0 '' "$(snapshot)" "$base"
+expect_tree "name: but not beside a base that can't be read" 1 \
+"$(nameless 001 'brand new' tests/b.test.sh)" "$(snapshot)" "$base" 0000000000000000000000000000000000000000
+
 [ "$failed" = 0 ] && echo "all passed"
 exit "$failed"

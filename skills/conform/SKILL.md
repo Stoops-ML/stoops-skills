@@ -68,7 +68,7 @@ Write these in order, then commit them together. Use Edit/Write for all files. C
    ```markdown
    # Conform progress
 
-   Format version: v11
+   Format version: v12
 
    ## Areas
 
