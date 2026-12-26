@@ -666,6 +666,84 @@ git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x
     fi
   done
 
+  # --- substitutions: what the shell runs from one is checked like the commit alone ---
+
+  # CMD stands for the commit.
+  if [ "$TOOL" = Bash ]; then
+    SUBSTITUTED=('x=$(CMD)' 'echo $(CMD)' 'out=$(CMD 2>&1)' 'if out=$(CMD); then echo ok; fi'
+      'x="$(CMD)"' 'echo "$( CMD)"' 'x=$( CMD)' 'x=`CMD`' 'echo "`CMD`"' 'x=` CMD`' 'x=`CMD 2>&1`'
+      'x=${y:-$(CMD)}' 'echo "$(echo "$(CMD)")"' 'x="$(cd . && CMD)"' $'x=$(\n  CMD # not a )\n)'
+      $'cat <<EOF\n$(echo "$(CMD)")\nEOF' $'echo "$(cat <<EOF\n$(CMD)\nEOF\n)"')
+    STAGED_INSIDE=('x=$(git add . && git commit -m x)' 'echo "$(git add .; git commit -m x)"'
+      'git add . && x=$(git commit -m x)' 'x=`git add .`; git commit -m x')
+    NOT_RUN=("echo '\$(git commit -m x)'" 'echo "\$(git commit -m x)"' 'echo "\`git commit -m x\`"'
+      "echo '\`git commit -m x\`'" 'echo "$(echo git commit)"' $'cat <<\'EOF\'\n$(git commit -m x)\nEOF')
+  else
+    SUBSTITUTED=('$(CMD)' 'echo $(CMD)' '$out = $(CMD 2>&1)' 'if ($out = $(CMD)) { echo ok }'
+      'echo "$(CMD)"' 'echo "$( CMD)"' '$x = @(CMD)' $'echo @"\n$(CMD)\n"@' 'echo "$(echo "$(CMD)")"')
+    STAGED_INSIDE=('$x = $(git add .; git commit -m x)' 'echo "$(git add .; git commit -m x)"'
+      'git add .; $x = @(git commit -m x)')
+    # A backtick escapes here and runs nothing.
+    NOT_RUN=("echo '\$(git commit -m x)'" 'echo "`$(git commit -m x)"' $'echo @\'\n$(git commit -m x)\n\'@'
+      $'echo @"\n`$(git commit -m x)\n"@' 'x=`git commit -m x`' 'echo "`git commit -m x` "')
+  fi
+  for COMMAND in "${SUBSTITUTED[@]}"; do
+    if case_start "$TOOL: substitution: \`${COMMAND//$'\n'/ ⏎ }\` is checked like the commit alone" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "${COMMAND/CMD/git commit -m \"Add app\"}"
+      assert_deny "$(deny_1 'src/app.ts')"
+      run_hook "$TOOL" "${COMMAND/CMD/git commit -m \"Rename helper\" -m \"$TRAILER\"}"
+      assert_allow
+      case_end
+    fi
+  done
+
+  if case_start "smoke: $TOOL: substitution: an unspaced \`\$(git commit …)\` is checked" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" '$x = $(git commit -m "Add app")'
+    assert_deny "$(deny_1 'src/app.ts')"
+    run_hook "$TOOL" 'echo "$(git commit -m x)"'
+    assert_deny "$(deny_1 'src/app.ts')"
+    case_end
+  fi
+
+  for COMMAND in "${STAGED_INSIDE[@]}"; do
+    if case_start "$TOOL: substitution: \`$COMMAND\` is denied with message 2" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "$COMMAND"
+      assert_deny "$DENY_UNSEEABLE"
+      case_end
+    fi
+  done
+
+  for COMMAND in "${NOT_RUN[@]}"; do
+    if case_start "$TOOL: substitution: \`${COMMAND//$'\n'/ ⏎ }\` holds no commit" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "$COMMAND"
+      assert_allow
+      # The same commit on a line of its own is seen. The blank line ends the
+      # one a PowerShell backtick at the end continues.
+      run_hook "$TOOL" "$COMMAND"$'\n\n''git commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
+      case_end
+    fi
+  done
+
+  # The word around a substitution stays one word, and what follows it is read.
+  if case_start "$TOOL: substitution: the command around one is read whole" adopted; then
+    stage src/app.ts
+    for COMMAND in 'git -c user.name=$(whoami) commit -m "Add app"' 'echo $(date) done; git commit -m "Add app"' \
+      'echo $(echo ")"); git commit -m "Add app"' 'echo $((1 + (2))); git commit -m "Add app"'; do
+      run_hook "$TOOL" "$COMMAND"
+      assert_deny "$(deny_1 'src/app.ts')"
+    done
+    run_hook "$TOOL" 'git commit -m $(date)'
+    assert_deny "$DENY_NO_MESSAGE"
+    run_hook "$TOOL" 'git commit -m x $(echo src/app.ts)'
+    assert_deny "$DENY_UNSEEABLE"
+    case_end
+  fi
+
   for COMMAND in "$STAGE_THEN_COMMIT" \
     'git stash push -- docs/requirements/auth.md; git commit -m "Add app"' \
     'GIT_INDEX_FILE=other.index git commit -m "Add app"' \
