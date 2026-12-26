@@ -9,7 +9,7 @@ The living description of what one area of the system does now, kept in step wit
 _Avoid_: living spec, spec (for this meaning)
 
 **Area**:
-A part of the system whose behaviour one Requirements file describes, named by a three-letter area code. Each requirement belongs to exactly one area.
+A part of the system whose behaviour one Requirements file describes, named by a three-letter area code. Each requirement belongs to exactly one area. An area owns source paths, and no source path has two owners.
 _Avoid_: module, component (for this meaning), section
 
 **Conform**:
