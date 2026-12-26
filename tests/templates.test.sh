@@ -53,7 +53,10 @@ tpl_v="$(lines "$readme" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 
 skill_v="$(lines "$ROOT/skills/conform/SKILL.md" | grep -o -m1 'Format version: v[0-9]*' | grep -o 'v[0-9]*$')"
 fixture_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v1.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
 [ -n "$tpl_v" ] && [ "$tpl_v" = "$skill_v" ] && ok "SKILL.md progress example version matches the README template ($tpl_v)" || fail "format version: template '$tpl_v', SKILL.md progress example '$skill_v'"
-[ "$tpl_v" = v12 ] && ok "format version is v12" || fail "format version is '$tpl_v', want v12"
+[ "$tpl_v" = v13 ] && ok "format version is v13" || fail "format version is '$tpl_v', want v13"
+# The previous version's installed text, kept so an upgrade can be tried from it.
+v12_readme_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v12.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
+[ "$v12_readme_v" = v12 ] && [ -f "$ROOT/tests/fixtures/claude-md-section.v12.md" ] && [ -f "$ROOT/tests/fixtures/coding-standards-requirements.v12.md" ] && ok "frozen v12 README, CLAUDE.md section and review text fixtures exist" || fail "tests/fixtures must hold frozen v12 copies of the README, the CLAUDE.md section and the review text"
 # A Legacy ID is frozen history; a retired old ID's replacement is recorded in the old scheme (issue #5).
 legacy_attr="$(lines "$readme" | grep -F -- '- **Legacy ID**')"
 echo "$legacy_attr" | grep -q -F 'stays as written' && echo "$legacy_attr" | grep -q -F 'retires' && echo "$legacy_attr" | grep -q -F '`Replaced by:`' && ok "README says a Legacy ID stays as written and a retired one's replacement goes in the old scheme" || fail 'README must have a Legacy ID bullet saying it stays as written when the old scheme retires it, and to record the replacement there (`Replaced by:`)'
@@ -74,7 +77,10 @@ ver_attr="$(lines "$readme" | grep -F -- '- **Verification**')"
 echo "$ver_attr" | grep -q -F '`test: <path> "<name>"[; <path> "<name>"]…`' && echo "$ver_attr" | grep -q -F "a path can't contain \`;\` and a test name can't contain \`\";\`" && ok "README gives the test: list form and says a path can't contain ; nor a name \";\"" || fail 'README Verification must give `test: <path> "<name>"[; <path> "<name>"]…` and say a path can'"'"'t contain `;` and a test name can'"'"'t contain `";`'
 echo "$source_attr" | grep -q -F '`<path> @ <sha>`' && ok "README pins a doc Source to the commit it was read at" || fail 'README Source must give the pinned form `<path> @ <sha>`'
 echo "$source_attr" | grep -q -F 'one allowed edit' && echo "$source_attr" | grep -q -F 'appending ` @ <sha>`' && ok "README allows appending a pin as the one edit to an existing Source" || fail 'README Source must allow appending ` @ <sha>` as the one allowed edit'
-lines "$readme" | grep -F -- '- **Rationale**' | grep -q -F 'docs/adr/' && ok "README says a Rationale may link to an ADR" || fail "README Rationale must describe the ADR link"
+echo "$source_attr" | grep -q -F 'appended to the same `Source:` line after `; `' && ok "README says how a second source is added" || fail 'README Source must say a second source is appended to the same `Source:` line after `; `'
+echo "$source_attr" | grep -q -F '`fix: <one-line description>`' && echo "$source_attr" | grep -q -F 'bug fix with no ticket' && ok "README gives the Source of a bug fix with no ticket" || fail 'README Source must give `fix: <one-line description>` for a bug fix with no ticket'
+lines "$section" | grep -E '^4\. ' | grep -q -F '`fix: <one-line description>`' && ok "rule 4 gives the Source of a fix with no ticket" || fail 'rule 4 must give `fix: <one-line description>` as the source of a fix with no ticket'
+lines "$readme" | grep -F -- '- **Rationale**' | grep -q -F 'docs/adr/'&& ok "README says a Rationale may link to an ADR" || fail "README Rationale must describe the ADR link"
 lines "$readme" | grep -F -- '- **Rationale**' | grep -q -F 'drift check ignores it' && ok "README says the drift check ignores the ADR link" || fail "README must say the drift check ignores the ADR link"
 # The one allowed mention is the legacy requirements docs step's list of directories it never proposes from.
 stories_mentions="$(grep -rn -F 'docs/stories' "$ROOT/skills/conform" | grep -v -F '`docs/stories/`, `docs/adr/` and `docs/agents/`' || true)"
@@ -90,7 +96,7 @@ lines "$readme" | grep -q -x '## Conventions' && ok "README has ## Conventions" 
 
 [ "$(lines "$T/coding-standards-requirements.md" | head -1)" = "## Requirements" ] && ok "CODING_STANDARDS text starts with ## Requirements" || fail "CODING_STANDARDS text heading"
 cs="$(lines "$T/coding-standards-requirements.md" | tr '\n' ' ' | tr -s ' ')"
-for w in 'test name contains its Requirement ID' 'no "shall"' 'more than one behaviour in one statement' 'a requirement whose `Source:` names a path that does not exist' '`conform (…)`' 'area files the range does not touch'; do
+for w in 'a test added in the range' 'name lacks its Requirement ID' 'whatever its `Source:`' 'code for it also lands in the range' 'no "shall"' 'more than one behaviour in one statement' 'a requirement whose `Source:` names a path that does not exist' '`<path> @ <sha>`' '`git show <sha>:<path>`' 'after `; `' '`conform (…)`' '`fix: …`' 'area files the range does not touch'; do
   echo "$cs" | grep -q -F "$w" && ok "CODING_STANDARDS text mentions '$w'" || fail "CODING_STANDARDS text must mention '$w'"
 done
 

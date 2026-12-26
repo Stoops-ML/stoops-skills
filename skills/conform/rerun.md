@@ -46,7 +46,7 @@ Do these, then commit once (`Upgrade stoops-skills conventions to vN`, body list
    - `<sha>` is the commit that added that line, which is when the doc was read: `git blame --porcelain -L <n>,<n> HEAD -- <area file>`, the first word of its output, with `<n>` the line's number. Blame rather than `git log -S`: many requirements share the same `Source:` text, and each needs the commit that added its own line.
    - Check that `git show <sha>:<path>` succeeds. If it does, append ` @ <sha>` (the full sha) to the line, keeping the line's ending. If it doesn't, leave the line bare.
 
-   Then confirm no `Source:` line in the area files holds ` @ ` twice.
+   Then confirm no value on a `Source:` line in the area files (values are separated by `; `) holds ` @ ` twice.
 
 5. **`.scratch/conform/progress.md`**, when it exists: set its `Format version:` line to the new version. The file is expected to be uncommitted, so leave it out of the commit.
 

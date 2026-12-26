@@ -67,13 +67,13 @@ Matt's `/to-spec`, `/to-tickets` and `/implement` can only be started by the use
 
 1. Build a conformed scratch repo: `conform-trial-setup.sh <dir> --installed`, then write the `aut` area file by hand.
 2. Check each commit against the drift check before making it: `git add`, then `bash tests/hook-try.sh <repo> 'git commit -m "…"'` prints `allow` or the deny reason.
-3. Seed the review: `bash tests/conventions-trial-seed.sh <repo>` adds one fault per commit on a branch `seeded` (it refuses if `seeded` already exists). Review `<old HEAD>..seeded` and expect every fault to be raised.
+3. Seed the review: `bash tests/conventions-trial-seed.sh <repo>` makes a branch `seeded` (it refuses if `seeded` already exists). Its first two commits are the review's base: they install this checkout's conventions text and add what a conformed repo already has. The commits after them hold the faults and the cases that are not findings, both listed in the script's header. It prints the range `<base>..seeded`: review that, and expect every fault to be raised and none of the OK cases. The reviewers must not read the script.
 4. Run it as `/mattpocock-skills:code-review` (the plain `/code-review` is a different skill), from inside the repo on `seeded`, spelling the range out; a bare `<base>` has been read as "review the base commit":
 
    ```
-   /mattpocock-skills:code-review <old HEAD>
+   /mattpocock-skills:code-review <base>
 
-   Review the changes since <old HEAD> as the fixed point: everything in <old HEAD>..HEAD. Do not review <old HEAD> itself. Use `git diff <old HEAD>...HEAD` and `git log <old HEAD>..HEAD`. Run the Standards and Spec reviews as parallel sub-agents and report both axes separately.
+   Review the changes since <base> as the fixed point: everything in <base>..HEAD. Do not review <base> itself. Use `git diff <base>...HEAD` and `git log <base>..HEAD`. Run the Standards and Spec reviews as parallel sub-agents and report both axes separately.
    ```
 
 The trial repos are sibling directories, `../stoops-trial-NN` next to this repo, named for the ticket that built them; the seed expects `stoops-trial-08` (its requirements cite `.scratch/lockout-reset/spec.md`, which a bare scratch repo lacks). Nothing deletes them; remove one by hand once its ticket is resolved.

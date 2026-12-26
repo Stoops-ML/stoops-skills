@@ -120,9 +120,9 @@ When a user fails sign-in 5 times within 15 minutes, the system shall lock the a
 
 A Spec opens with user stories: who wants a behaviour, and why. When `/to-spec` writes a Spec, the installed `CLAUDE.md` rules also have Claude copy those stories, exactly as written, into `docs/stories/<slug>.md`, where `<slug>` is the name of the Spec's directory. The file's first line, `Spec: <path>`, points back to the Spec. The `docs/stories/` directory is tracked, and appears with the first stories file; `/conform` doesn't create it.
 
-A stories file is written once and never maintained. It has no IDs and no status, and it is not a requirement: the Requirements stay the only record of what the system does, and a story never overrides one. A requirement written from a Spec names the stories file as its `Source:`, as in the example above. A bug fix with no Spec names its ticket instead.
+A stories file is written once and never maintained. It has no IDs and no status, and it is not a requirement: the Requirements stay the only record of what the system does, and a story never overrides one. A requirement written from a Spec names the stories file as its `Source:`, as in the example above. A bug fix with no Spec names its ticket instead, or writes `fix: <one-line description>` when it has none. A second source is appended to the same line after `; `.
 
-A repo that doesn't keep `.scratch/` loses nothing: the trace goes through the stories file, so every `Source:` stays readable: it names a file that is kept, or a legacy requirements doc pinned as `<path> @ <sha>`, which `git show <sha>:<path>` reads after `/conform` deletes the doc. Only the stories file's `Spec:` line may dangle. Existing `Source:` entries are left as written; the convention applies to Specs written from now on.
+A repo that doesn't keep `.scratch/` loses nothing: the trace goes through the stories file, so every `Source:` that names a doc stays readable: it names a file that is kept, or a legacy requirements doc pinned as `<path> @ <sha>`, which `git show <sha>:<path>` reads after `/conform` deletes the doc. Only the stories file's `Spec:` line may dangle. Existing `Source:` entries are left as written; the convention applies to Specs written from now on.
 
 ### Status lifecycle
 
@@ -206,8 +206,9 @@ The `## Requirements` section of `CODING_STANDARDS.md` tells `/code-review` to:
 
 - read every commit message in the range, and read the diff of each commit with a `Requirements: unchanged` or `Requirements: restored` trailer, flagging it if the diff changes described behaviour or adds behaviour no requirement covers;
 - check that each behaviour-changing commit added, changed or retired the matching requirement, in the right area file;
-- flag status problems: code landing for a *proposed* requirement, a requirement *approved* in the range but not *implemented* by its end, an *implemented* `test` requirement with no test whose name contains its ID, and an *implemented* requirement whose pass criterion is still `TBD`;
-- flag requirement quality in each touched area file: no "shall", several behaviours in one statement, missing or restated rationale, contradictions, duplicates and unspecified failure behaviour.
+- flag status problems: code landing for a *proposed* requirement, code landing for a requirement still *approved* at the end of the range, an *implemented* `test` requirement whose test doesn't exist, a test added in the range without its requirement's ID in its name, and an *implemented* requirement whose pass criterion is still `TBD`;
+- flag requirement quality in each touched area file: no "shall", several behaviours in one statement, missing or restated rationale, contradictions, duplicates and unspecified failure behaviour;
+- flag a `Source:` in a touched area file that names a missing path, or a `<path> @ <sha>` that `git show` can't read.
 
 ## Conforming an existing repo
 

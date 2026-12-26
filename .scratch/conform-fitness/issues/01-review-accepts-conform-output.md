@@ -6,10 +6,16 @@
 
 **Status:** ready-for-agent
 
-- [ ] A `<path> @ <sha>` source that `git show` can read is not flagged; one it can't read is
-- [ ] A Requirement ID is demanded only in the names of tests added in the range, whatever the `Source:`
-- [ ] An *approved* requirement is flagged as unimplemented only when its code also lands in the range
-- [ ] The requirements format says a second source is appended to the same `Source:` line after `; `
-- [ ] A bug fix with no ticket writes `fix: <one-line description>`, and the path-exists review rule skips it
-- [ ] The format version is raised, a frozen copy of the previous version's text is kept for upgrade trials, and the templates suite passes
-- [ ] A conventions trial raises the seeded faults and none of the cases that must not be flagged
+- [x] A `<path> @ <sha>` source that `git show` can read is not flagged; one it can't read is
+- [x] A Requirement ID is demanded only in the names of tests added in the range, whatever the `Source:`
+- [x] An *approved* requirement is flagged as unimplemented only when its code also lands in the range
+- [x] The requirements format says a second source is appended to the same `Source:` line after `; `
+- [x] A bug fix with no ticket writes `fix: <one-line description>`, and the path-exists review rule skips it
+- [x] The format version is raised, a frozen copy of the previous version's text is kept for upgrade trials, and the templates suite passes
+- [x] A conventions trial raises the seeded faults and none of the cases that must not be flagged
+
+## Trial notes
+
+- Format v12 to v13. The v12 README, `CLAUDE.md` section and review text are frozen in `tests/fixtures/`.
+- Conventions trial, 2026-12-27, in `../stoops-trial-fitness-01` (a copy of `stoops-trial-08` at `main`), with the reworked `tests/conventions-trial-seed.sh`. The seed built the repo's commits, so they were not checked against the drift check. Both `/code-review` axes ran as sub-agents following the skill. Standards raised all 11 seeded faults and none of the OK cases; Spec flagged none of the OK cases.
+- Full run: every suite passed (`drift-check.test.sh` 484 passed, 0 failed).
