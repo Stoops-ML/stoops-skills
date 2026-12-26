@@ -885,10 +885,101 @@ git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x
       fi
     done
 
-    if case_start "$TOOL: heredoc: a commit fed by one is still denied with message 2" adopted; then
+    # feed <commit command> <opener> <message> [<closing line>]: run the commit
+    # with a heredoc holding the message on the lines after it.
+    feed() { run_hook Bash "$1 $2"$'\n'"$3"$'\n'"${4-EOF}"; }
+    BARE=$'Rename helper\n\nSays "why", it\'s done.'
+    TRAILED="$BARE"$'\n\n'"$TRAILER"
+
+    if case_start "smoke: $TOOL: heredoc: the message of a commit fed by one is read" adopted; then
       stage src/app.ts
-      run_hook Bash "git commit -F - <<'EOF'"$'\nRename helper\n\n'"$TRAILER"$'\nEOF'
-      assert_deny "$DENY_UNSEEABLE"
+      for OPTION in '-F -' '-qF -' '--file=-'; do
+        for OPENER in "<<'EOF'" '<<"EOF"' '<<\EOF' '<<EOF' "<<-'EOF'" '<<-"EOF"' '<<-\EOF' '<<-EOF'; do
+          CLOSE=EOF
+          case "$OPENER" in '<<-'*) CLOSE=$'\tEOF' ;; esac
+          feed "git commit $OPTION" "$OPENER" "$TRAILED" "$CLOSE"
+          assert_allow
+          feed "git commit $OPTION" "$OPENER" "$BARE" "$CLOSE"
+          assert_deny "$(deny_1 'src/app.ts')"
+        done
+      done
+      # <<- strips the tabs, so an indented message has its trailer.
+      feed 'git commit -F -' "<<-'EOF'" $'\tRename helper\n\t\n\t'"$TRAILER" $'\tEOF'
+      assert_allow
+      run_hook Bash $'git commit -F - <<\'EOF\' 2>&1 | tail -5\r\nRename helper\r\n\r\n'"$TRAILER"$'\r\nEOF\r\ngit log -1'
+      assert_allow
+      case_end
+    fi
+
+    if case_start "$TOOL: heredoc: a commit fed by one passes with an area file" restored; then
+      echo 'More.' >> docs/requirements/auth.md
+      git add docs/requirements/auth.md
+      stage src/app.ts
+      feed 'git commit -F -' "<<'EOF'" "$BARE"
+      assert_allow
+      case_end
+    fi
+
+    if case_start "$TOOL: heredoc: a fed message the shell would expand is denied with message 3" adopted; then
+      stage src/app.ts
+      for BODY in 'Requirements: unchanged — $a $b $c' 'Requirements: unchanged — ${reason} and more' \
+        'Requirements: unchanged — $(date) and more' 'Requirements: unchanged — `date` and more' \
+        'Requirements: unchanged — $[1+1] and more' 'Requirements: unchanged — a \$ sign' \
+        'Requirements: unchanged — a \\ slash' 'Requirements: unchanged — a split\'$'\n''line'; do
+        feed 'git commit -F -' '<<EOF' $'Rename helper\n\n'"$BODY"
+        assert_deny "$DENY_NO_MESSAGE"
+      done
+      # What the shell leaves alone is read: a lone $ or backslash, and
+      # anything under a quoted delimiter.
+      feed 'git commit -F -' '<<EOF' $'Rename helper\n\nRequirements: unchanged — costs $ 5 in C:\\tmp'
+      assert_allow
+      feed 'git commit -F -' "<<'EOF'" $'Rename helper\n\nRequirements: unchanged — $a `b` \\$ kept'
+      assert_allow
+      case_end
+    fi
+
+    for COMMAND in "echo \"$TRAILER\" | git commit -F -" "git commit -F - <<< \"$TRAILER\"" \
+      "git commit -F - <<<'$TRAILER'" 'git commit -F - < msg.txt'; do
+      if case_start "$TOOL: heredoc: other standard input, \`$COMMAND\`, is denied with message 3" adopted; then
+        stage src/app.ts
+        printf 'Rename helper\n\n%s\n' "$TRAILER" > msg.txt
+        run_hook Bash "$COMMAND"
+        assert_deny "$DENY_NO_MESSAGE"
+        case_end
+      fi
+    done
+
+    if case_start "$TOOL: heredoc: one that isn't plainly the commit's standard input is denied" adopted; then
+      stage src/app.ts
+      # No closing line.
+      run_hook Bash "git commit -F - <<'EOF'"$'\n'"$TRAILED"
+      assert_deny "$DENY_NO_MESSAGE"
+      # A second redirection of standard input.
+      for COMMAND in "git commit -F - <<'EOF' < msg.txt" "git commit -F - < msg.txt <<'EOF'" \
+        "git commit -F - <<'EOF' 0< msg.txt" "git commit -F - <<'EOF' <<< x"; do
+        feed "$COMMAND" '' "$TRAILED"
+        assert_deny "$DENY_NO_MESSAGE"
+      done
+      run_hook Bash $'git commit -F - <<A <<\'EOF\'\nx\nA\n'"$TRAILED"$'\nEOF'
+      assert_deny "$DENY_NO_MESSAGE"
+      # On the block around the commit, or on another command.
+      feed '{ git commit -F -; }' "<<'EOF'" "$TRAILED"
+      assert_deny "$DENY_NO_MESSAGE"
+      # Another file descriptor, or a commit that reads no standard input.
+      for COMMAND in 'git commit -F - 3<<' 'git commit -m "Rename helper" <<' 'git commit -F msg.txt <<'; do
+        feed "$COMMAND'EOF'" '' "$TRAILED"
+        assert_deny "$DENY_UNSEEABLE"
+      done
+      case_end
+    fi
+
+    if case_start "$TOOL: heredoc: a fed commit that can't be fully seen is denied with message 2" adopted; then
+      stage src/app.ts
+      for COMMAND in 'git commit -F - src/app.ts' 'git commit -a -F -' 'git add . && git commit -F -' \
+        'git commit -F - -- src/app.ts'; do
+        feed "$COMMAND" "<<'EOF'" "$TRAILED"
+        assert_deny "$DENY_UNSEEABLE"
+      done
       case_end
     fi
   fi
