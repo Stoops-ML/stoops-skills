@@ -20,6 +20,9 @@
 #
 # Active only in repos that have docs/requirements/README.md. Everything else
 # passes silently: non-commit commands, other git subcommands, other repos.
+# The repo is the one the commit goes to: cd, pushd, Set-Location and git -C
+# with a literal path are followed. When the directory can't be worked out, the
+# commit is denied if the session's directory is in an active repo.
 #
 # Needs only bash, git, coreutils and the perl + JSON::PP that ship with Git Bash. Any
 # unexpected failure exits non-zero, and hooks.json sets onFailure: "block", so
@@ -27,16 +30,25 @@
 
 set -euo pipefail
 
+# The hook runs on every shell command, so one with no "commit" in it exits
+# here, before anything else starts. Only input that looks like a whole JSON
+# object may: empty or cut-off input goes on to perl, which fails on it. A
+# command that spells the word in pieces (git com''mit) is a documented limit.
+input="$(cat)"   # a failed read fails the hook
+[[ "$input" != '{'*'}' || "$input" == *commit* ]] || exit 0
+
 # Reads the PreToolUse JSON on stdin and finds the first `git … commit` in
 # tool_input.command, tokenizing it with bash or PowerShell quoting rules.
-# Prints NUL-terminated key/value pairs: "cwd" once, then for a commit "commit"
-# once, "dir" per `git -C <dir>`, and what the commit's arguments say:
+# Prints NUL-terminated key/value pairs: "cwd" once, then for each commit the
+# steps from there to its directory ("dir" per literal cd or `git -C <dir>`,
+# "nodir" where one can't be worked out) and "commit". Then, for the first
+# commit, what its arguments say:
 # "message" per -m, "file" per -F, "reuse" per -C, "trailer" per --trailer,
 # "amend", "no_edit", "unreadable" when a message value holds a shell
 # expansion, and "unseeable" when the staged files aren't the whole story (-a,
 # paths, an unknown option, another git command before the commit or a second
 # commit after it, or a redirected index).
-PARSE_INPUT=$(cat <<'PERL'
+IFS= read -r -d '' PARSE_INPUT <<'PERL' || [ -n "$PARSE_INPUT" ]   # 1 at EOF; empty fails
 use strict;
 use warnings;
 use JSON::PP;
@@ -58,12 +70,49 @@ exit 0 unless defined $command && !ref $command;
 # list of words; a word is [text, expands], where expands means the shell would
 # substitute a variable or command into it, so its text isn't what git gets.
 my @segments = ([]);
-my ($word, $in_word, $expands, $nesting) = ('', 0, 0, 0);
+my @separators = ('');   # what came before each segment
+my ($word, $in_word, $expands) = ('', 0, 0);
+# The ( and { open in the word being read, and those a blank or a separator cut
+# it before they closed: [closer, whether it starts a Bash $( … )].
+my (@open, @unclosed);
+# Unquoted backticks in the word being read, and whether one is still open.
+my ($ticks, $backquoted) = (0, 0);
+# What a Bash substitution runs is a subshell: '$(' before it and '$)' after.
+my $substitution = sub { push @segments, []; push @separators, $_[0] };
 my $end_word = sub {
   push @{ $segments[-1] }, [$word, $expands] if $in_word;
-  ($word, $in_word, $expands, $nesting) = ('', 0, 0, 0);
+  for my $open (@open) {
+    push @unclosed, $open;
+    $substitution->('$(') if $open->[1];
+  }
+  if ($ticks % 2) {
+    $substitution->($backquoted ? '$)' : '$(');
+    $backquoted = !$backquoted;
+  }
+  ($word, $in_word, $expands, $ticks, @open) = ('', 0, 0, 0);
 };
 my %ps_escapes = (n => "\n", t => "\t", r => "\r", 0 => "\0");
+
+# The redirections left out of a segment's words, since the shell takes them and
+# git never sees them. Each is matched whole, up to a blank or a separator, with
+# a target that is plainly one name: a path, "…" or '…', holding at most $NAME.
+# Any other redirection stays in the words, so a commit that has one is
+# unseeable: its target may run a command, or end sooner than it seems to and
+# leave a path.
+my $variable = qr/\$[A-Za-z_][A-Za-z0-9_]*/;
+my $quoted = qr/'[ -&(-~]*'|"(?:[ !#%-\[\]-_a-~]|$variable)*"/;
+my $redirection = $powershell
+  ? qr/(?:[1-6*]>&1|[1-6*]?>>?[ \t]*(?:$quoted|(?:[A-Za-z0-9_.\/\\:~-]|$variable)+))(?=[ \t\n;|]|\z)/
+  : qr/(?:[0-9]?>&[0-9]|(?:&>>?|[0-9]?(?:>>|>\||>|<))[ \t]*(?:$quoted|(?:[A-Za-z0-9_.\/:~-]|$variable)+))(?=[ \t\n;|&]|\z)/;
+
+# The length of the redirection at position $_[0], or 0. One can only start
+# where a word could.
+sub redirection_at {
+  my ($at) = @_;
+  return 0 if $in_word;
+  pos($command) = $at;
+  return $command =~ /\G$redirection/gc ? $+[0] - $at : 0;
+}
 
 # Whether the shell would expand a `$` at position $_[0] of $_[1].
 sub expansion_at {
@@ -106,13 +155,97 @@ sub indexes {
   return @at;
 }
 
+# A heredoc opener: <<WORD, <<'WORD', <<"WORD" or <<\WORD, with or without the
+# dash. <<< is a here-string, and a delimiter starting with a digit is a shift.
+my $heredoc = qr/<<(?!<)(-?)[ \t]*(?:'([^'\n]*)'|"([^"\\\$`\n]*)"|(\\?)([A-Za-z_][A-Za-z0-9_.-]*))(?=[ \t\r\n;&|<>()]|\z)/;
+my @heredocs;   # opened on this line: [delimiter, strips tabs, quoted]
+
+# Queues the heredoc opened at position $_[0], if one is. The opener stays in
+# the words, so a command that has one is still read as unrecognised.
+sub open_heredoc {
+  my ($at) = @_;
+  return if $at > 0 && substr($command, $at - 1, 1) eq '<';
+  pos($command) = $at;
+  return unless $command =~ /\G$heredoc/gc;
+  push @heredocs, [$2 // $3 // $5, $1 eq '-', !defined $5 || $4 ne ''];
+}
+
+# What the shell runs from an unquoted heredoc's body: the commands in its
+# $(…) and `…`, one per line. Undef when they can't all be told apart.
+sub substitutions {
+  my ($body) = @_;
+  $body =~ s/\\[\\\$`]//g;
+  my $commands = '';
+  while ($body =~ s/\$(\((?:[^()]++|(?-1))*\))|`([^`]*)`//) {
+    my $inner = defined $1 ? substr($1, 1, -1) : $2;
+    (my $unquoted = $inner) =~ s/"(?:\\.|[^"\\])*"|'[^']*'//g;
+    return undef if $unquoted =~ /["']/;
+    $commands .= "$inner\n";
+  }
+  return $body =~ /\$\(|`/ ? undef : $commands;
+}
+
+# At the line break at position $_[0], replaces the bodies of the heredocs
+# opened on that line with what the shell runs from them. A body with no
+# closing delimiter, or whose commands can't be told apart, stays.
+sub skip_heredocs {
+  my ($from, $chars) = ($_[0] + 1, $_[1]);
+  while (my $open = shift @heredocs) {
+    my ($delimiter, $strip, $quoted) = @$open;
+    my $tabs = $strip ? qr/\t*/ : qr//;
+    pos($command) = $from;
+    last unless $command =~ /^$tabs\Q$delimiter\E\r?(?:\n|\z)/mgc;
+    my ($start, $end) = ($-[0], $+[0]);
+    my $run = $quoted ? '' : substitutions(substr $command, $from, $start - $from);
+    if (!defined $run) { $from = $end; next }
+    substr($command, $from, $end - $from) = $run;
+    splice @$chars, $from, $end - $from, split //, $run;
+    $from += length $run;
+  }
+  @heredocs = ();
+}
+
+# The verbs that change the shell's directory.
+my $cd_verb = $powershell ? qr/^(?:cd|chdir|sl|set-location|pushd|push-location)$/i : qr/^(?:cd|pushd)$/;
+
+# Whether the word being read names a directory: what follows git -C, or an
+# argument of a cd.
+sub directory_argument {
+  my @w = @{ $segments[-1] };
+  return @w && ($w[-1][0] eq '-C' || $w[0][0] =~ $cd_verb);
+}
+
+# The length of the substitution that opens at position $_[0] with a (, or a
+# backtick in Bash, up to its match; 0 if it never closes.
+sub substitution_at {
+  my ($at) = @_;
+  pos($command) = $at;
+  return $command =~ /\G(?:(\((?:[^()'"]++|'[^']*'|"[^"]*"|(?-1))*\))|`[^`]*`)/gc ? $+[0] - $at : 0;
+}
+
 my @c = split //, $command;
 for (my $i = 0; $i < @c; $i++) {
   my $ch = $c[$i];
+  open_heredoc($i) if !$powershell && $ch eq '<';
   if ($powershell && $ch eq '@' and my ($body, $length, $body_expands) = multiline_message($i)) {
     ($word, $in_word) = ($word . $body, 1);
     $expands ||= $body_expands;
     $i += $length - 1;
+  } elsif (!$in_word && $ch eq '#' && !(!$powershell && @unclosed && $unclosed[-1][0] eq '}')) {
+    # A comment, up to the line break, which still ends the command. Inside
+    # ${ … }, a # is text.
+    $i++ while $i + 1 < @c && $c[$i + 1] ne "\n";
+  } elsif ($powershell && !$in_word && $ch eq '<' && substr($command, $i + 1, 1) eq '#'
+      && (my $end = index $command, '#>', $i + 2) >= 0) {
+    $i = $end + 1;   # a block comment; one that never closes stays in the words
+  } elsif ($ch =~ /[<>&0-9*]/ && (my $redirected = redirection_at($i))) {
+    $i += $redirected - 1;
+  } elsif (($ch eq '(' && ($word =~ /\$$/ || $powershell && !$in_word) || !$powershell && $ch eq '`')
+      && directory_argument() and my $substituted = substitution_at($i)) {
+    # A directory the shell works out: one word, so the commit after it is
+    # still found.
+    ($word, $in_word, $expands) = ($word . substr($command, $i, $substituted), 1, 1);
+    $i += $substituted - 1;
   } elsif ($ch eq "'") {
     $in_word = 1;
     while (++$i < @c) {
@@ -147,24 +280,42 @@ for (my $i = 0; $i < @c; $i++) {
       }
       $word .= $d;
     }
+  } elsif (!$powershell && $ch eq '\\' && substr($command, $i + 1, 1) eq "\n") {
+    $i++;   # a continuation: the shell joins the lines, even inside a word
+  } elsif ($powershell && !$in_word && $ch eq '`' && substr($command, $i + 1, 2) =~ /^(\r?\n)/) {
+    $i += length $1;
   } elsif ((!$powershell && $ch eq '\\') || ($powershell && $ch eq '`')) {
     $in_word = 1;
     $i++;
     $word .= $c[$i] if $i < @c && $c[$i] ne "\n";
-  } elsif ($ch =~ /[({]/ && $word =~ /[\$\@]$/ || $nesting && $ch =~ /[(){}]/) {
+  } elsif ($ch =~ /[({]/ && $word =~ /[\$\@]$/ || @open && $ch =~ /[(){}]/) {
     # ${var}, $(cmd), HEAD@{1}: part of the word, not a separator.
-    $nesting += $ch =~ /[({]/ ? 1 : -1;
+    if ($ch =~ /[({]/) {
+      my $subshell = !$powershell && $ch eq '(' && ($word =~ /\$$/ || @open && $open[-1][1]);
+      push @open, [$ch eq '(' ? ')' : '}', $subshell];
+    } else {
+      pop @open;
+    }
     $expands = 1 if $word =~ /\$$/ && $ch =~ /[({]/;
     $word .= $ch;
   } elsif ($ch =~ /[;&|\n(){}]/) {
     $end_word->();
-    $i++ if $i + 1 < @c && $c[$i + 1] eq $ch && $ch =~ /[&|]/;
+    my $separator = $ch;
+    if ($i + 1 < @c && $c[$i + 1] eq $ch && $ch =~ /[&|]/) { $i++; $separator .= $ch }
+    # One that closes what a cut word opened isn't a subshell or a block of
+    # its own.
+    if (@unclosed && $ch eq $unclosed[-1][0]) {
+      $separator = (pop @unclosed)->[1] ? '$)' : '';
+    }
+    skip_heredocs($i, \@c) if $ch eq "\n" && @heredocs;
     push @segments, [];
+    push @separators, $separator;
   } elsif ($ch =~ /\s/) {
     $end_word->();
   } else {
     $in_word = 1;
     $expands = 1 if ($ch eq '$' && expansion_at($i, $command)) || (!$powershell && $ch eq '`');
+    $ticks++ if !$powershell && $ch eq '`';
     $word .= $ch;
   }
 }
@@ -237,39 +388,192 @@ my %read_only = map { $_ => 1 } qw(status diff log show rev-parse ls-files
   branch fetch remote config describe blame grep shortlog cat-file help
   version reflog);
 
+# Where the shell is by each command, as the steps from the session's
+# directory: [dir => path] for a cd to a literal path, ['nodir'] where the
+# directory can't be worked out. A cd is followed only in the forms known to
+# take effect for what comes after it; any other is a 'nodir'.
+my @steps;
+my @pushed;   # the steps before each pushd; undef where they can't be told
+my @subshells;   # where the shell was outside each open ( … ) or $( … )
+my $blocks = 0;   # open { }, if, loop and case
+my $joined = '';   # the && || | that leads to the next command
+# The && list being read: whether it holds a cd, whether a command other than
+# a cd came first (so a later cd may not run), whether such a cd was followed,
+# and whether the last command was a cd.
+my ($list_cd, $list_other, $list_unsure, $after_cd) = (0, 0, 0, 0);
+my $end_list = sub {
+  push @steps, ['nodir'] if $list_unsure;
+  ($list_cd, $list_other, $list_unsure, $after_cd, $joined) = (0, 0, 0, 0, '');
+};
+
+# Everything a subshell, or a block that never goes on, leaves as it was.
+sub place {
+  return [[@steps], [@pushed], $joined, $list_cd, $list_other, $list_unsure, $after_cd];
+}
+sub return_to {
+  my ($steps, $pushed);
+  ($steps, $pushed, $joined, $list_cd, $list_other, $list_unsure, $after_cd) = @{ $_[0] };
+  (@steps, @pushed) = ();
+  @steps = @$steps;
+  @pushed = @$pushed;
+}
+
+# Takes in the separator before a command.
+sub separate {
+  my ($separator) = @_;
+  if ($separator =~ /^\$?[()]$/) {
+    # A subshell in Bash; PowerShell keeps a location changed inside.
+    if ($powershell) { }
+    elsif ($separator =~ /\($/) {
+      push @subshells, place();
+      ($list_cd, $list_other, $list_unsure, $after_cd, $joined) = (0, 0, 0, 0, '');
+    }
+    elsif (@subshells) { return_to(pop @subshells) }
+  }
+  elsif ($separator eq '{') { $blocks++ }
+  elsif ($separator eq '}') { $blocks-- if $blocks }
+  elsif ($separator eq '&&' || $separator eq '||' || $separator eq '|') {
+    # Bash runs both sides of a pipe in subshells.
+    push @steps, ['nodir'] if $separator eq '|' && $after_cd && !$powershell;
+    $joined = $separator;
+  } elsif ($separator eq ';' || $separator eq '&' || $separator eq "\n" && $joined eq '') {
+    push @steps, ['nodir'] if $separator eq '&' && $after_cd && !$powershell;
+    $end_list->();
+  }
+}
+
+# The step a cd with the arguments given takes.
+sub cd_step {
+  my @w = @_;
+  # How PowerShell reports a failure changes nothing about where it goes.
+  for (my $i = 0; $powershell && $i < @w; ) {
+    my ($name, $value) = split /:/, $w[$i][0], 2;
+    my $count = defined $value ? 1 : 2;
+    $value //= $i + 1 < @w && !$w[$i + 1][1] ? $w[$i + 1][0] : '';
+    if ($name =~ /^-(?:erroraction|ea)$/i && !$w[$i][1] && $value =~ /^(?:stop|continue|silentlycontinue|ignore)$/i) {
+      splice @w, $i, $count;
+    } else {
+      $i++;
+    }
+  }
+  my $option = $powershell ? qr/^-(?:path|literalpath|passthru)$/i : qr/^-[LPe@]+$/;
+  shift @w while @w && $w[0][0] =~ $option;
+  shift @w if !$powershell && @w && $w[0][0] eq '--';
+  return ['nodir'] unless @w == 1 && !$w[0][1] && $w[0][0] !~ /^[-+]/;
+  return [dir => $w[0][0]];
+}
+
+# Follows one command: its cd, if it is one.
+sub follow {
+  my ($leading_words, @w) = @_;
+  return unless @w;
+  my $verb = $w[0][0];
+  $after_cd = 0;
+  # `cd x || exit` goes on only where the cd worked; after any other ||, the
+  # shell may be on either side of it.
+  if ($joined eq '||' && $list_cd && $verb !~ /^(?:exit|return|throw)$/) {
+    push @steps, ['nodir'];
+  }
+  my $sure = !$leading_words && !$blocks && $joined ne '||' && ($powershell || $joined ne '|');
+  if ($verb =~ /^(?:popd|pop-location)$/i) {
+    # A plain popd that surely runs goes back to where its pushd started.
+    my $before = $sure && @w == 1 ? pop @pushed : undef;
+    if ($before) { @steps = @$before } else { push @steps, ['nodir'] }
+    $list_unsure = 1 if $list_other;
+    ($list_cd, $after_cd) = (1, 1);
+  } elsif ($verb =~ $cd_verb) {
+    my $step = $sure ? cd_step(@w[1 .. $#w]) : ['nodir'];
+    push @pushed, $step->[0] eq 'dir' ? [@steps] : undef if $verb =~ /^(?:pushd|push-location)$/i;
+    push @steps, $step;
+    $list_unsure = 1 if $list_other;
+    ($list_cd, $after_cd) = (1, 1);
+  } else {
+    $list_other = 1;
+  }
+  $joined = '';
+}
+
+# The index of the } that closes the block opening at segment $_[0], when the
+# shell never goes on past that block: its last command is a plain exit, and
+# the block isn't piped or sent to the background. 0 otherwise.
+sub exiting_block {
+  my ($from) = @_;
+  my $last;
+  for my $j ($from .. $#segments) {
+    my $separator = $j == $from ? '' : $separators[$j];
+    return 0 if $separator =~ /[({]$/;
+    if ($separator eq '}') {
+      return 0 unless defined $last && !@{ $segments[$j] };
+      return 0 if ($separators[$j + 1] // '') =~ /^[|&]$/;
+      return 0 if grep { $separators[$_] !~ /^[;\n]$/ } $last + 1 .. $j - 1;
+      return 0 unless $last == $from || $separators[$last] =~ /^[;\n]$/;
+      return $segments[$last][0][0] =~ /^(?:exit|return|throw)$/ ? $j : 0;
+    }
+    $last = $j if @{ $segments[$j] };
+  }
+  return 0;
+}
+
 my ($found, $changed_earlier) = (0, 0);
-for my $seg (@segments) {
-  my @w = @$seg;
-  shift @w while @w && $leading{ $w[0][0] };
+my ($block_end, $before_block) = (0);
+for my $k (0 .. $#segments) {
+  # `cd x || { …; exit 1; }` goes on only where the cd worked. Inside the block
+  # it didn't, so a commit there has no directory to check.
+  my $failed_cd = $separators[$k] eq '{' && $joined eq '||' && $list_cd && !$block_end
+    ? exiting_block($k) : 0;
+  if ($failed_cd) { ($block_end, $before_block, $joined) = ($failed_cd, place(), '') }
+  separate($separators[$k]);
+  push @steps, ['nodir'] if $failed_cd;
+  if ($block_end && $k == $block_end) {
+    return_to($before_block);
+    ($block_end, $joined) = (0, '');   # the || led to the block, not past it
+  }
+  my @w = @{ $segments[$k] };
+  my $leading_words = 0;
+  while (@w && $leading{ $w[0][0] }) {
+    my $keyword = shift(@w)->[0];
+    $leading_words++;
+    next if $powershell;   # its blocks are all { }
+    if ($keyword =~ /^(?:if|while|until)$/) { $blocks++ }
+    elsif ($keyword =~ /^(?:fi|done)$/) { $blocks-- if $blocks }
+  }
+  if (!$powershell && @w) {
+    if ($w[0][0] =~ /^(?:for|case|select)$/) { $blocks++ }
+    elsif ($w[0][0] eq 'esac') { $blocks-- if $blocks }
+  }
   my $redirected = 0;   # GIT_INDEX_FILE=…, GIT_DIR=… and the like
   while (@w && $w[0][0] =~ /^([A-Za-z_][A-Za-z0-9_]*)=/) {
     $redirected = 1 if $1 =~ /^GIT_(?:INDEX_FILE|DIR|WORK_TREE|COMMON_DIR|OBJECT_DIRECTORY)$/;
     shift @w;
   }
+  follow($leading_words, @w);
   next unless @w && $w[0][0] =~ m{(?:^|[/\\])git(?:\.exe)?$}i;
   shift @w;
   my @dirs;
   while (@w && $w[0][0] =~ /^-/) {
     my $opt = shift(@w)->[0];
-    if ($opt eq '-C') { push @dirs, (shift(@w) // [''])->[0] }
+    if ($opt eq '-C') {
+      my $dir = shift(@w) // ['', 0];
+      push @dirs, $dir->[1] ? ['nodir'] : [dir => $dir->[0]];
+    }
     elsif ($opt =~ /^--(?:git-dir|work-tree|index-file)(=?)/) { $redirected = 1; shift @w unless $1 }
     elsif ($opt =~ /^(?:-c|--namespace|--config-env)$/) { shift @w }
   }
   next unless @w;
   my $subcommand = shift(@w)->[0];
-  if ($found) {
-    out('unseeable', '') if $subcommand eq 'commit';   # a second commit goes unchecked
+  if ($subcommand ne 'commit') {
+    $changed_earlier = 1 unless $found || $read_only{$subcommand};
     next;
   }
-  if ($subcommand ne 'commit') { $changed_earlier = 1 unless $read_only{$subcommand}; next }
-  $found = 1;
+  out($_->[0], $_->[1] // '') for @steps, @dirs;
   out('commit', '');
-  out('dir', $_) for @dirs;
-  out('unseeable', '') if $changed_earlier || $redirected;
+  if ($found) { out('unseeable', ''); next }   # a second commit goes unchecked
+  $found = 1;
+  # A $( … ) with blanks in it cuts the commit's arguments short.
+  out('unseeable', '') if $changed_earlier || $redirected || ($separators[$k + 1] // '') eq '$(';
   parse_commit_args(@w);
 }
 PERL
-)
 
 # Reads a commit message on stdin, adds the --trailer values given as arguments
 # the way git does, and looks for the trailer
@@ -285,7 +589,7 @@ PERL
 # unchanged" and "bad restored".) The final trailer block is the last
 # paragraph, when it isn't the subject paragraph and every line in it is
 # "Token: value" or a folded continuation of one.
-TRAILER_CHECK=$(cat <<'PERL'
+IFS= read -r -d '' TRAILER_CHECK <<'PERL' || [ -n "$TRAILER_CHECK" ]   # 1 at EOF; empty fails
 binmode STDIN;
 my $msg = do { local $/; <STDIN> };
 my (@paragraphs, $current);
@@ -319,10 +623,9 @@ exit 2 if grep { /^[ \t]*Requirements[ \t]*:[ \t]*unchanged\b/i } @lines;
 if (@restored) { print "$_\n" for @restored; exit 10 }
 exit(grep(/^[ \t]*Requirements[ \t]*:[ \t]*restored\b/i, @lines) ? 3 : 1);
 PERL
-)
 
 # Prints the PreToolUse deny JSON for the UTF-8 reason in $1.
-DENY_JSON=$(cat <<'PERL'
+IFS= read -r -d '' DENY_JSON <<'PERL' || [ -n "$DENY_JSON" ]   # 1 at EOF; empty fails
 use JSON::PP;
 use Encode qw(decode);
 binmode STDOUT;
@@ -334,7 +637,6 @@ print JSON::PP->new->utf8->canonical->encode({
   },
 });
 PERL
-)
 
 deny() {
   perl -e "$DENY_JSON" "$1"
@@ -342,8 +644,8 @@ deny() {
 }
 
 cwd=""
-is_commit=0
-dirs=()
+commits=0
+steps=()   # "dir <path>", "nodir" and "commit", in order
 messages=()
 files=()
 reuses=()
@@ -355,8 +657,9 @@ unreadable=0
 while IFS= read -r -d '' key && IFS= read -r -d '' value; do
   case "$key" in
     cwd) cwd="$value" ;;
-    commit) is_commit=1 ;;
-    dir) dirs+=("$value") ;;
+    commit) commits=$((commits + 1)); steps+=(commit) ;;
+    dir) steps+=("dir $value") ;;
+    nodir) steps+=(nodir) ;;
     message) messages+=("$value") ;;
     file) files+=("$value") ;;
     reuse) reuses+=("$value") ;;
@@ -366,23 +669,58 @@ while IFS= read -r -d '' key && IFS= read -r -d '' value; do
     unseeable) unseeable=1 ;;
     unreadable) unreadable=1 ;;
   esac
-done < <(perl -e "$PARSE_INPUT")
+done < <(perl -e "$PARSE_INPUT" <<<"$input")
 wait $!   # a parse failure must fail the hook, not read as "no commit"
 
-[ "$is_commit" -eq 1 ] || exit 0
+[ "$commits" -gt 0 ] || exit 0
 
 # On Windows, paths arrive as C:\... even under Git Bash.
 to_posix() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s' "$1"; fi
 }
-cd "$(to_posix "$cwd")"
-for dir in "${dirs[@]+"${dirs[@]}"}"; do
-  cd "$(to_posix "$dir")" || exit 0   # git -C would fail on a missing directory too
+# Whether the current directory is in a repo that has adopted the workflow;
+# sets repo_root.
+adopted() {
+  repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
+  [ -f "$repo_root/docs/requirements/README.md" ]
+}
+
+# Walk each commit's steps from the session's directory. A commit whose
+# directory can't be worked out is denied if the session is in an adopted repo;
+# otherwise the check runs in the adopted repo a commit goes to, if any. An
+# absolute path finds the way again.
+session="$(to_posix "$cwd")"
+cd "$session"
+checked=""
+known=1
+for step in "${steps[@]}"; do
+  case "$step" in
+    commit)
+      if [ "$known" -eq 0 ]; then
+        cd "$session"
+        ! adopted || deny "Drift check can't work out which directory this commit goes to. Commit with a literal path, such as git -C /path/to/repo commit -m \"…\"."
+      elif [ -z "$checked" ] && adopted; then
+        checked="$PWD" checked_root="$repo_root"
+      fi
+      cd "$session"
+      known=1
+      ;;
+    nodir) known=0 ;;
+    "dir ") ;;   # git -C "" stays put
+    *)
+      dir="${step#dir }"
+      case "$dir" in
+        /* | [A-Za-z]:[/\\]*) known=1 ;;
+      esac
+      if [ "$known" -eq 1 ]; then CDPATH='' cd -- "$(to_posix "$dir")" >/dev/null 2>&1 || known=0; fi
+      ;;
+  esac
 done
 
-# Not a git repo, or the workflow isn't adopted here: nothing to check.
-repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-[ -f "$repo_root/docs/requirements/README.md" ] || exit 0
+# No adopted repo gets a commit: nothing to check.
+[ -n "$checked" ] || exit 0
+cd "$checked"
+repo_root="$checked_root"
 
 if [ "$unseeable" -eq 1 ]; then
   deny "Drift check can't see what this commit will include. Stage files with git add in a separate command, then run git commit -m \"…\" with no paths and no -a."
@@ -429,17 +767,14 @@ if [ "$amend" -eq 1 ]; then
   fi
 fi
 
-REQ_CHECK="$(dirname "${BASH_SOURCE[0]}")/../lib/req-check.sh"
-
-# Whether the repo path $1 is a Requirements area file: docs/requirements/*.md,
-# not in a subdirectory, other than README.md.
-is_area_file() {
-  case "$1" in
-    docs/requirements/README.md | docs/requirements/*/*) return 1 ;;
-    docs/requirements/*.md) return 0 ;;
-    *) return 1 ;;
-  esac
-}
+# The plugin's lib/. No dirname: each program start costs on Git Bash.
+LIB="${BASH_SOURCE[0]%/*}"
+[ "$LIB" != "${BASH_SOURCE[0]}" ] || LIB=.
+LIB+=/../lib
+REQ_CHECK="$LIB/req-check.sh"
+# The rules for area files, test files and pattern matching, shared with the
+# trace check.
+. "$LIB/paths.sh"
 
 # A staged area file req-check can't read (such as a heading it can't parse):
 # the count failed, so the commit is denied with req-check's reason. Called
@@ -640,42 +975,16 @@ check_shalls() {
   deny "Drift check: a requirement this commit adds or rewrites has more than one \"shall\" ($list). Split it into requirements with one \"shall\" each; error or rejection behaviour is its own requirement."
 }
 
-TRACE_CHECK="$(dirname "${BASH_SOURCE[0]}")/../lib/trace-check.sh"
-
-# Clears every GIT_* variable from the environment, so git in a scratch repo
-# sees that repo alone: GIT_DIR, GIT_INDEX_FILE and the like would point it at
-# the checked repo instead. Call it in a subshell.
-clear_git_env() {
-  local name
-  while IFS= read -r name; do
-    case "$name" in GIT_*) unset "$name" ;; esac
-  done < <(compgen -e)
-}
-
-# Checks out tree $1 into a new repo at $2 (borrow_repo), so lib/trace-check.sh
-# can run there: it reads the working tree and `git ls-files`. Line endings are
-# LF on every OS (core.eol=lf, no autocrlf); the tree's own .gitattributes still
-# apply, the same on every OS.
-checkout_tree() (
-  borrow_repo "$2" &&
-    git -C "$2" read-tree "$1" &&
-    git -C "$2" -c core.autocrlf=false -c core.eol=lf -c core.symlinks=false checkout-index -a -q
-)
-
-# Runs lib/trace-check.sh in the checkout at $1: findings to $1.out, stderr to
-# $1.err. Returns its exit code.
-run_trace_check() (
-  clear_git_env
-  cd "$1" && bash "$TRACE_CHECK" > "$1.out" 2> "$1.err"
-)
+TRACE_CHECK="$LIB/trace-check.sh"
 
 # Denies the commit when the index has a broken trace (lib/trace-check.sh)
 # that no base has (HEAD, or HEAD's parent when amending, plus the other parents
-# when finishing a merge): breakage the commit doesn't add doesn't block it. A
+# when finishing a merge): breakage the commit doesn't add doesn't block it. The
+# trace check decides whether the staged files can change a trace at all. A
 # trace check error on the index denies; one on a base counts as no findings
 # there: stricter, never looser.
 check_traces() {
-  local index_tree base_tree base b=0 status=0
+  local index_tree base_tree status=0 findings line list=""
   index_tree="$(git -C "$repo_root" write-tree)"
   if [ "$amend" -eq 1 ]; then
     base_tree="${diff_base[0]}"
@@ -683,41 +992,29 @@ check_traces() {
     base_tree="$(git hash-object -t tree /dev/null)"
   fi
 
-  checkout_tree "$index_tree" "$scratch/trace-index"
-  run_trace_check "$scratch/trace-index" || status=$?
+  findings="$(cd "$repo_root" && bash "$TRACE_CHECK" "$index_tree" "$base_tree" \
+    "${merge_parents[@]+"${merge_parents[@]}"}" 2> "$scratch/trace.err")" || status=$?
   [ "$status" -ne 0 ] || return 0
   # Exit 1 always comes with findings; without any it's an error, not a pass.
-  if [ "$status" -ne 1 ] || ! grep -q . "$scratch/trace-index.out"; then
-    deny "Drift check can't run the trace check on the staged files ($(cat "$scratch/trace-index.err")). Fix the cause and stage it again."
+  if [ "$status" -ne 1 ] || [ -z "$findings" ]; then
+    deny "Drift check can't run the trace check on the staged files ($(cat "$scratch/trace.err")). Fix the cause and stage it again."
   fi
 
-  declare -A base_finding=()
-  local line list=""
-  for base in "$base_tree" "${merge_parents[@]+"${merge_parents[@]}"}"; do
-    b=$((b + 1)) status=0
-    checkout_tree "$base" "$scratch/trace-base-$b" 2>/dev/null || continue
-    run_trace_check "$scratch/trace-base-$b" || status=$?
-    [ "$status" -eq 1 ] || continue
-    while IFS= read -r line; do
-      base_finding["$line"]=1
-    done < "$scratch/trace-base-$b.out"
-  done
   while IFS= read -r line; do
-    [ -n "$line" ] && [ -z "${base_finding["$line"]+set}" ] || continue
     [ -z "$list" ] || list+="; "
     list+="$line"
-  done < "$scratch/trace-index.out"
-  [ -n "$list" ] || return 0
+  done <<< "$findings"
   deny "Drift check: this commit breaks a trace between docs/requirements/ and the tests ($list). Fix each one in this same commit: point the Verification at the test's current path and name, cite a live Requirement ID, or give an implemented requirement a test. No trailer overrides this."
 }
 
 # The staged files (against HEAD, or HEAD's parent when amending), sorted into
-# area files and source files.
+# area files and source files. A rename counts under both names, so moving a
+# source file to an exempt path doesn't drop it from the check.
 staged_areas=()
 staged_sources=()
 while IFS= read -r -d '' path; do
   if is_area_file "$path"; then staged_areas+=("$path"); else staged_sources+=("$path"); fi
-done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z "${diff_base[@]+"${diff_base[@]}"}" --)
+done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z --no-renames "${diff_base[@]+"${diff_base[@]}"}" --)
 wait $!
 
 scratch="$(mktemp -d)"
@@ -725,47 +1022,12 @@ trap 'rm -rf "$scratch"' EXIT
 
 # The test-file patterns live in lib/test-patterns.gitignore, shared with the
 # trace check; a missing or unreadable file denies rather than dropping the
-# exemption or the trace check silently.
-TEST_PATTERNS_FILE="$(dirname "${BASH_SOURCE[0]}")/../lib/test-patterns.gitignore"
-if ! test_patterns="$(cat -- "$TEST_PATTERNS_FILE" 2>/dev/null)" || [ -z "$test_patterns" ]; then
+# exemption silently.
+if ! test_patterns="$(read_test_patterns)"; then
   deny "Drift check can't read its test-file patterns (lib/test-patterns.gitignore in the plugin). Reinstall the plugin."
 fi
-test_patterns="${test_patterns//$'\r'/}"   # a CRLF checkout must match the same files
 
-# git's own gitignore matcher, in an empty scratch repo so that the checked
-# repo's .gitignore files and exclude settings play no part.
-git init -q --template= "$scratch"   # no sample hooks to copy
-mkdir -p "$scratch/.git/info"
-
-# Prints, NUL-terminated, the paths given NUL-terminated on stdin that match
-# the gitignore patterns in $1.
-matching_paths() {
-  printf '%s\n' "$1" > "$scratch/.git/info/exclude" || return 2
-  local status=0
-  git -C "$scratch" -c core.excludesFile= -c core.ignoreCase=false \
-    check-ignore --no-index --stdin -z || status=$?
-  [ "$status" -le 1 ]   # 1 just means nothing matched
-}
-
-# Whether the commit stages a file a trace reads: an area file, the
-# requirements README (its Areas table maps codes to area files) or a test
-# file, added, changed, renamed or deleted (renames as a delete plus an add, so
-# both names count).
-stages_trace_input() {
-  local path found=1 staged=()
-  [ "${#staged_areas[@]}" -eq 0 ] || return 0
-  while IFS= read -r -d '' path; do
-    [ "$path" != docs/requirements/README.md ] || return 0
-    staged+=("$path")
-  done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z --no-renames "${diff_base[@]+"${diff_base[@]}"}" --)
-  wait $! || exit 1   # a diff failure must fail the hook, not read as "no trace input"
-  [ "${#staged[@]}" -gt 0 ] || return 1
-  while IFS= read -r -d '' path; do
-    found=0
-  done < <(printf '%s\0' "${staged[@]}" | matching_paths "$test_patterns")
-  wait $! || exit 1   # so must a matcher failure
-  return "$found"
-}
+new_matcher "$scratch"
 
 # Which sources need answering, and which area files answer for them: the staged
 # ones, or, when the resolution of a merge was found, only what it wrote. The
@@ -782,7 +1044,7 @@ else
 fi
 
 if [ "${#staged_areas[@]}" -gt 0 ]; then check_shalls; fi
-if stages_trace_input; then check_traces; fi
+check_traces
 if [ "${#answering[@]}" -gt 0 ]; then exit 0; fi
 [ "${#sources[@]}" -gt 0 ] || exit 0
 
@@ -817,7 +1079,7 @@ LICENSE*'
 
 # Prints, NUL-terminated, the sources that match the gitignore patterns in $1.
 matching_sources() {
-  printf '%s\0' "${sources[@]}" | matching_paths "$1"
+  printf '%s\0' "${sources[@]}" | matching_paths "$scratch" "$1"
 }
 
 declare -A exempt=()

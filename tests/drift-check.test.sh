@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: hooks/drift-check.sh hooks/hooks.json lib/req-check.sh lib/trace-check.sh lib/test-patterns.gitignore
+# Covers: hooks/drift-check.sh hooks/hooks.json lib/req-check.sh lib/trace-check.sh lib/paths.sh lib/test-patterns.gitignore
 # Tests for the drift check hook (hooks/drift-check.sh).
 #
 # Each case works in its own throwaway git repo, pipes the PreToolUse JSON
@@ -392,6 +392,19 @@ drift_ignore() {
   git commit -q -m 'Add .drift-ignore'
 }
 
+# Two repos beside the case's own: CONFORMED, which has adopted the workflow,
+# and PLAIN, which hasn't, each with a source file staged.
+other_repos() {
+  CONFORMED="$REPO.conformed"
+  PLAIN="$REPO.plain"
+  cp -r "$FIXTURES/adopted" "$CONFORMED"
+  cp -r "$FIXTURES/seed" "$PLAIN"
+  (cd "$CONFORMED" && stage src/other.ts)
+  (cd "$PLAIN" && stage src/other.ts)
+}
+
+DENY_DIRECTORY='Drift check can'\''t work out which directory this commit goes to. Commit with a literal path, such as git -C /path/to/repo commit -m "…".'
+
 # --- cases -------------------------------------------------------------------
 
 for TOOL in Bash PowerShell; do
@@ -470,6 +483,159 @@ Requirements: unchanged — pure rename, no behaviour'"
     case_end
   fi
 
+  # --- the directory a commit goes to ---
+
+  if [ "$TOOL" = Bash ]; then
+    FOLLOWED=('cd DIR && git commit -m x' 'cd DIR; git commit -m x' $'cd DIR\ngit commit -m x'
+      $'cd DIR &&\ngit commit -m x' 'cd -- DIR && git commit -m x' 'cd -P DIR && git commit -m x'
+      'pushd DIR && git commit -m x && popd' 'pushd DIR >/dev/null; git commit -m x'
+      'git status && cd DIR && git commit -m x' 'cd DIR || exit 1; git commit -m x'
+      '(cd DIR && git commit -m x)' 'cd DIR && { git commit -m x; }'
+      'echo $(date -u) && cd DIR && git commit -m x'
+      'if true; then echo hi; fi; cd DIR && git commit -m x' 'for f in a; do echo; done; cd DIR && git commit -m x'
+      'case x in x) echo ;; esac; cd DIR && git commit -m x'
+      'cd DIR || { echo no; exit 1; }; git commit -m x' $'cd DIR || {\n  exit 1\n}\ngit commit -m x')
+  else
+    FOLLOWED=('cd DIR; git commit -m x' $'Set-Location DIR\ngit commit -m x'
+      'Set-Location -Path DIR; git commit -m x' 'set-location -LiteralPath DIR; git commit -m x'
+      'sl DIR; git commit -m x' 'Push-Location DIR; git commit -m x; Pop-Location'
+      'pushd DIR | Out-Null; git commit -m x' 'Set-Location DIR; if ($?) { git commit -m x }'
+      'if (Test-Path x) { echo hi }; Set-Location DIR; git commit -m x' '(Set-Location DIR); git commit -m x'
+      'Set-Location DIR -ErrorAction Stop; git commit -m x' 'cd -ErrorAction Stop -Path DIR; git commit -m x'
+      'Push-Location DIR -EA SilentlyContinue; git commit -m x')
+  fi
+  for COMMAND in "${FOLLOWED[@]}"; do
+    if case_start "$TOOL: directory: \`${COMMAND//$'\n'/ ⏎ }\` is checked in DIR" adopted; then
+      other_repos
+      stage src/app.ts
+      run_hook "$TOOL" "${COMMAND/DIR/\'$PLAIN\'}"
+      assert_allow
+      cd "$PLAIN" || exit 1
+      run_hook "$TOOL" "${COMMAND/DIR/\'$CONFORMED\'}"
+      assert_deny "$(deny_1 'src/other.ts')"
+      case_end
+    fi
+  done
+
+  # Each has a commit whose directory the hook can't work out.
+  if [ "$TOOL" = Bash ]; then
+    UNKNOWN=('git -C "$PWD" commit -m x' 'git -C $(pwd) commit -m x' 'git -C "$(git rev-parse --show-toplevel)" commit -m x'
+      'git -C $(git rev-parse --show-toplevel) commit -m x' 'git -C `git rev-parse --show-toplevel` commit -m x'
+      'git -C ~/repo commit -m x' 'cd "$REPO" && git commit -m x' 'cd $(git rev-parse --show-toplevel) && git commit -m x'
+      'cd && git commit -m x' 'cd - && git commit -m x' 'cd no-such-dir; git commit -m x' 'popd; git commit -m x'
+      'true || cd .. ; git commit -m x' 'cd .. || true; git commit -m x' 'true && cd ..; git commit -m x'
+      'if false; then cd ..; fi; git commit -m x' 'if false; then
+  echo
+  cd ..
+fi
+git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x' 'cd .. & git commit -m x'
+      'cd .. || { echo no; }; git commit -m x' 'cd .. || { true || exit 1; }; git commit -m x'
+      'cd .. || { git commit -m x; exit 1; }'
+      'pushd .. ; true && popd; git commit -m x' 'pushd ..; popd +1; git commit -m x')
+  else
+    UNKNOWN=('git -C "$PWD" commit -m x' 'git -C $env:REPO commit -m x' 'git -C (Get-Location) commit -m x'
+      'git -C (Resolve-Path .) commit -m x' 'Set-Location $env:REPO; git commit -m x'
+      'Set-Location (Join-Path $a b); git commit -m x' 'cd "$(pwd)"; git commit -m x' 'Set-Location; git commit -m x'
+      'Set-Location -StackName s; git commit -m x' 'Pop-Location; git commit -m x'
+      'if ($false) { Set-Location .. }; git commit -m x'
+      'Set-Location .. -ErrorAction $mode; git commit -m x')
+  fi
+  for COMMAND in "${UNKNOWN[@]}"; do
+    if case_start "$TOOL: directory: \`${COMMAND//$'\n'/ ⏎ }\` can't be worked out" adopted; then
+      other_repos
+      stage src/app.ts
+      run_hook "$TOOL" "$COMMAND"
+      assert_deny "$DENY_DIRECTORY"
+      cd "$PLAIN" || exit 1
+      run_hook "$TOOL" "$COMMAND"
+      assert_allow
+      case_end
+    fi
+  done
+
+  if case_start "$TOOL: directory: a literal absolute path after an unknown one is followed" adopted; then
+    other_repos
+    stage src/app.ts
+    run_hook "$TOOL" "cd \$SOMEWHERE; git -C '$CONFORMED' commit -m x"
+    assert_deny "$(deny_1 'src/other.ts')"
+    run_hook "$TOOL" "cd \$SOMEWHERE; git -C '$PLAIN' commit -m x"
+    assert_allow
+    run_hook "$TOOL" "cd \$SOMEWHERE; git -C src commit -m x"
+    assert_deny "$DENY_DIRECTORY"
+    case_end
+  fi
+
+  if case_start "$TOOL: directory: steps add up: cd, then a relative git -C" adopted; then
+    other_repos
+    run_hook "$TOOL" "cd '$CONFORMED/src'; git -C .. commit -m x"
+    assert_deny "$(deny_1 'src/other.ts')"
+    case_end
+  fi
+
+  if case_start "$TOOL: directory: a cd inside ( … ) ends with it" adopted; then
+    other_repos
+    stage src/app.ts
+    run_hook "$TOOL" "(cd '$PLAIN'); git commit -m x"
+    if [ "$TOOL" = Bash ]; then
+      assert_deny "$(deny_1 'src/app.ts')"
+    else
+      assert_allow   # PowerShell's ( … ) keeps a change of location
+    fi
+    case_end
+  fi
+
+  if [ "$TOOL" = Bash ]; then
+    for COMMAND in 'd=$( cd DIR && pwd ); git commit -m x' 'files=$( cd DIR; ls ); git commit -m x' \
+      'd=$( echo; cd DIR ); git commit -m x' 'echo $( (cd .); cd DIR ); git commit -m x' \
+      'd=` cd DIR && pwd `; git commit -m x' $'d=$(\n  cd DIR\n  pwd\n)\ngit commit -m x'; do
+      if case_start "$TOOL: directory: the cd in \`${COMMAND//$'\n'/ ⏎ }\` ends with the substitution" adopted; then
+        other_repos
+        stage src/app.ts
+        run_hook "$TOOL" "${COMMAND/DIR/\'$PLAIN\'}"
+        assert_deny "$(deny_1 'src/app.ts')"
+        cd "$PLAIN" || exit 1
+        run_hook "$TOOL" "${COMMAND/DIR/\'$CONFORMED\'}"
+        assert_allow
+        case_end
+      fi
+    done
+
+    if case_start "$TOOL: directory: a commit inside \`\$( … )\` is checked where its cd goes" adopted; then
+      other_repos
+      run_hook "$TOOL" "x=\$( cd '$CONFORMED'; git commit -m x )"
+      assert_deny "$(deny_1 'src/other.ts')"
+      case_end
+    fi
+  fi
+
+  if [ "$TOOL" = Bash ]; then
+    POPPED='pushd DIR >/dev/null; ls; popd >/dev/null; git commit -m x'
+  else
+    POPPED='Push-Location DIR; ls; Pop-Location; git commit -m x'
+  fi
+  if case_start "$TOOL: directory: \`$POPPED\` is checked where it started" adopted; then
+    other_repos
+    stage src/app.ts
+    run_hook "$TOOL" "${POPPED/DIR/\'$PLAIN\'}"
+    assert_deny "$(deny_1 'src/app.ts')"
+    cd "$PLAIN" || exit 1
+    run_hook "$TOOL" "${POPPED/DIR/\'$CONFORMED\'}"
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: directory: a second commit in an adopted repo isn't missed" adopted; then
+    other_repos
+    stage src/app.ts
+    run_hook "$TOOL" "git -C '$PLAIN' commit -m x; git -C '$CONFORMED' commit -m x"
+    assert_deny "$DENY_UNSEEABLE"
+    run_hook "$TOOL" "git -C '$PLAIN' commit -m x; git commit -m x"
+    assert_deny "$DENY_UNSEEABLE"
+    run_hook "$TOOL" "git -C '$PLAIN' commit -m x; git -C '$PLAIN' commit -m x"
+    assert_allow
+    case_end
+  fi
+
   # --- commits the hook can't fully see ---
 
   for COMMAND in 'git add src/app.ts && git commit -m "Add app"' 'git add . ; git commit -m "Add app"' \
@@ -525,6 +691,206 @@ Requirements: unchanged — pure rename, no behaviour'"
     run_hook "$TOOL" 'git commit'
     assert_deny "$DENY_NO_MESSAGE"
     case_end
+  fi
+
+  # --- redirections: a plain one is the shell's, and any other is unseeable ---
+
+  if [ "$TOOL" = Bash ]; then
+    REDIRECTIONS=('2>&1' '2>&1 | tail -5' '2>&1|tail -5' '>/dev/null' '> out.log' '>>out.log 2>&1' \
+      '&>out.log' '&>> out.log' '>| out.log' '2>/dev/null >&2' '< /dev/null' '> "out $PWD.log"')
+    HIDDEN=('>$(git add .; echo out.log)' '>`git add .`' '> >(git add .)' '>out.log>(git add .)' \
+      '2>&1 src/app.ts' '> out.log src/app.ts' '"2">out.log' '<<< src/app.ts' '2&>out.log' \
+      $'2>\\\n&1 src/app.ts' '>{out src/app.ts' '>out} src/app.ts' "> \$'a\\'' src/app.ts" \
+      $'>\f src/app.ts' '99>out.log' '٣>out.log' '> "$(git add .)"')
+  else
+    REDIRECTIONS=('2>&1' '2>&1 | Select-Object -Last 5' '2>$null' '> out.log' '>>out.log' '*>out.log' '*>&1')
+    HIDDEN=('>$(git add .; echo out.log)' '2>&1 src/app.ts' '> out.log src/app.ts' '"2">out.log' \
+      '2>&1src/app.ts' '> "out.log"src/app.ts' "> 'out.log'src/app.ts" '> (git add -v .)' \
+      '>@(./stage.ps1)' $'> `\r\n out.log src/app.ts' '> "$(git add .)"' '> "out” src/app.ts "')
+  fi
+  for REDIRECTION in "${REDIRECTIONS[@]}"; do
+    if case_start "$TOOL: redirection: \`git commit … $REDIRECTION\` is checked like the commit alone" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "git commit -m \"Add app\" $REDIRECTION"
+      assert_deny "$(deny_1 'src/app.ts')"
+      run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" $REDIRECTION"
+      assert_allow
+      case_end
+    fi
+  done
+
+  for COMMAND in "${HIDDEN[@]}"; do
+    # A case's name is one line, so a line break in the command shows as a space.
+    if case_start "$TOOL: redirection: \`git commit … ${COMMAND//[$'\r\n']/ }\` is still denied with message 2" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" $COMMAND"
+      assert_deny "$DENY_UNSEEABLE"
+      case_end
+    fi
+  done
+
+  if case_start "smoke: $TOOL: redirection: \`git commit … 2>&1 | tail\` with a trailer passes" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" 2>&1 | tail -5"
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: redirection: < and > in a quoted message stay in it" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" "git commit -m \"Map a -> b, 2>&1\" -m \"Requirements: unchanged — a -> b is a pure rename\""
+    assert_allow
+    case_end
+  fi
+
+  # --- comments: the shell drops them, so nothing in one counts ---
+
+  if case_start "smoke: $TOOL: comment: \`git commit … # comment\` is checked like the commit alone" adopted; then
+    stage src/app.ts
+    for TAIL in "# it's done" "2>&1 # it's done" ";# it's done"; do
+      run_hook "$TOOL" "git commit -m \"Add app\" $TAIL"
+      assert_deny "$(deny_1 'src/app.ts')"
+      run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" $TAIL"
+      assert_allow
+    done
+    case_end
+  fi
+
+  if [ "$TOOL" = Bash ]; then
+    COMMENTED=($'# don\'t skip this\ngit commit -m "Add app"' $'echo ok # it\'s fine\ngit commit -m "Add app"' \
+      $'# split \\\ngit commit -m "Add app"')
+    NOT_COMMENTS=('echo a#b; git commit -m "Add app"' 'echo ${#x}; git commit -m "Add app"' \
+      'echo \# ; git commit -m "Add app"' 'echo ${x:- #}; git commit -m "Add app"' 'echo ${x:-a #b}; git commit -m "Add app"')
+  else
+    COMMENTED=($'# don\'t skip this\ngit commit -m "Add app"' $'<# don\'t\n  skip this #>\ngit commit -m "Add app"' \
+      $'<# don\'t #> git commit -m "Add app"')
+    NOT_COMMENTS=('echo a#b; git commit -m "Add app"' 'echo `# ; git commit -m "Add app"')
+  fi
+  for COMMAND in "${COMMENTED[@]}" "${NOT_COMMENTS[@]}"; do
+    if case_start "$TOOL: comment: the commit in \`${COMMAND//$'\n'/ ⏎ }\` is still checked" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "$COMMAND"
+      assert_deny "$(deny_1 'src/app.ts')"
+      case_end
+    fi
+  done
+
+  for COMMAND in 'echo hi # ; git commit -m "Add app"' $'# git commit -m "Add app"\ngit status' \
+    'git log -1 # then git commit -a'; do
+    if case_start "$TOOL: comment: \`${COMMAND//$'\n'/ ⏎ }\` holds no commit" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "$COMMAND"
+      assert_allow
+      # The same commit on a line of its own is seen.
+      run_hook "$TOOL" "$COMMAND"$'\n''git commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
+      case_end
+    fi
+  done
+
+  if [ "$TOOL" = PowerShell ]; then
+    if case_start "$TOOL: comment: a commit inside \`<# … #>\` isn't one" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" $'<#\ngit commit -m "Add app"\n#>\ngit status'
+      assert_allow
+      run_hook "$TOOL" $'<#\nnot this one\n#>\ngit commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
+      case_end
+    fi
+
+    if case_start "$TOOL: comment: a \`<#\` that never closes is still denied with message 2" adopted; then
+      stage src/app.ts
+      run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" <# src/app.ts"
+      assert_deny "$DENY_UNSEEABLE"
+      case_end
+    fi
+  fi
+
+  # --- continuations: a command split over lines is one command ---
+
+  if [ "$TOOL" = Bash ]; then CONT='\'; else CONT='`'; fi
+  if case_start "smoke: $TOOL: continuation: a commit split with \`$CONT\` is checked like the commit on one line" adopted; then
+    stage src/app.ts
+    NL=$'\n'
+    run_hook "$TOOL" "git $CONT${NL}commit $CONT${NL}  -m \"Add app\" $CONT${NL}  2>&1"
+    assert_deny "$(deny_1 'src/app.ts')"
+    run_hook "$TOOL" "git $CONT${NL}commit $CONT${NL}  -m \"Rename helper\" $CONT${NL}  -m \"$TRAILER\""
+    assert_allow
+    if [ "$TOOL" = PowerShell ]; then
+      run_hook "$TOOL" "git commit $CONT"$'\r\n'"  -m \"Rename helper\" -m \"$TRAILER\""
+      assert_allow
+    fi
+    case_end
+  fi
+
+  if case_start "$TOOL: continuation: a path on the next line is still denied with message 2" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" "git commit -m \"Rename helper\" -m \"$TRAILER\" $CONT"$'\n'"  src/app.ts"
+    assert_deny "$DENY_UNSEEABLE"
+    case_end
+  fi
+
+  # --- heredocs: a body is text for the command, not commands ---
+
+  if [ "$TOOL" = Bash ]; then
+    if case_start "smoke: $TOOL: heredoc: an apostrophe in an earlier body doesn't hide the commit" adopted; then
+      stage src/app.ts
+      for OPENER in "<<'EOF'" '<<"EOF"' '<<\EOF' '<<EOF' '<< EOF'; do
+        run_hook Bash "cat > notes.txt $OPENER"$'\nit\'s done\nEOF\ngit commit -m "Add app"'
+        assert_deny "$(deny_1 'src/app.ts')"
+      done
+      run_hook Bash $'cat <<-EOF > notes.txt\n\tit\'s done\n\tEOF\ngit commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
+      run_hook Bash $'cat <<A <<B; echo \\\nok\nit\'s\nA\ndon\'t\nB\ngit commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
+      run_hook Bash $'cat <<\'EOF\'\r\nit\'s done\r\nEOF\r\ngit commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
+      run_hook Bash $'x=$(cat <<\'EOF\'\nit\'s done\nEOF\n)\ngit commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
+      case_end
+    fi
+
+    if case_start "$TOOL: heredoc: \`git commit\` in a body isn't a commit" adopted; then
+      stage src/app.ts
+      run_hook Bash $'cat > notes.md <<\'EOF\'\nThen run:\ngit commit -m "Add app"\n$(git commit) `git commit`\nEOF\ngit status'
+      assert_allow
+      run_hook Bash $'cat > notes.md <<EOF\nThen run:\ngit commit -m "Add app"\n\\$(git commit) \\`git commit\\`\nEOF'
+      assert_allow
+      # The commit after the body's closing line is one.
+      run_hook Bash $'cat > notes.md <<\'EOF\'\ngit commit -a\nEOF\ngit commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
+      case_end
+    fi
+
+    if case_start "$TOOL: heredoc: a commit an unquoted body runs is still checked" adopted; then
+      stage src/app.ts
+      for BODY in '$(git commit -m "Add app")' 'at `git commit -m "Add app"`' "it's \$(git commit -m \"Add app\")"; do
+        run_hook Bash $'cat <<EOF\n'"$BODY"$'\nEOF'
+        assert_deny "$(deny_1 'src/app.ts')"
+      done
+      run_hook Bash $'cat <<EOF\nit\'s $(date)\nEOF\ngit commit -m "Add app"'
+      assert_deny "$(deny_1 'src/app.ts')"
+      case_end
+    fi
+
+    # Where no body can be told apart, the lines are read as commands.
+    for COMMAND in $'echo $((x << 2))\ngit commit -m "Add app"' $'cat <<EOF\ngit commit -m "Add app"' \
+      $'echo "<<EOF"\ngit commit -m "Add app"\nEOF' $'# <<EOF\ngit commit -m "Add app"\nEOF' \
+      $'cat <<<EOF\ngit commit -m "Add app"\nEOF'; do
+      if case_start "$TOOL: heredoc: the commit in \`${COMMAND//$'\n'/ ⏎ }\` is still checked" adopted; then
+        stage src/app.ts
+        run_hook Bash "$COMMAND"
+        assert_deny "$(deny_1 'src/app.ts')"
+        case_end
+      fi
+    done
+
+    if case_start "$TOOL: heredoc: a commit fed by one is still denied with message 2" adopted; then
+      stage src/app.ts
+      run_hook Bash "git commit -F - <<'EOF'"$'\nRename helper\n\n'"$TRAILER"$'\nEOF'
+      assert_deny "$DENY_UNSEEABLE"
+      case_end
+    fi
   fi
 
   if case_start "$TOOL: unseeable: option values aren't taken for paths" adopted; then
@@ -936,6 +1302,69 @@ if case_start "exempt tests: a *.spec.* file in a nested directory passes withou
   case_end
 fi
 
+# A rename is checked under both names, so moving a source file to an exempt
+# path can't drop it from the check.
+for MOVED in src/app.md tests/app.py docs/app.py; do
+  if case_start "smoke: rename: src/app.py moved to $MOVED is denied, naming the old path" adopted; then
+    write_and_stage src/app.py 'print("app")'
+    commit_side 'Add app'
+    mkdir -p "$(dirname "$MOVED")"
+    git mv src/app.py "$MOVED"
+    # The default diff reports this as a rename, under the new name alone.
+    [ "$(git diff --cached --name-status | cut -c1)" = R ] || fail "the move should be staged as a rename"
+    run_hook Bash 'git commit -m "Move app"'
+    assert_deny "$(deny_1 'src/app.py')"
+    case_end
+  fi
+done
+
+# Input with no "commit" in it exits before perl or git starts: with both
+# failing on the hook's PATH, it is still a silent allow.
+run_hook_without_tools() {
+  local shim="$REPO.shim" path="$PATH" tool
+  mkdir -p "$shim"
+  for tool in perl git; do
+    printf '#!/usr/bin/env bash\nexit 1\n' > "$shim/$tool"
+    chmod +x "$shim/$tool"
+  done
+  PATH="$shim:$PATH"
+  HOOK_STDOUT="$(printf '{"tool_name":"Bash","cwd":".","tool_input":{"command":"%s"}}' "$1" | bash "$HOOK" 2>/dev/null)"
+  HOOK_STATUS=$?
+  PATH="$path"
+  decode_output
+}
+
+if case_start "smoke: early exit: input with no \"commit\" in it is allowed with perl and git failing" adopted; then
+  stage src/app.ts
+  run_hook_without_tools 'ls -la'
+  assert_allow
+  # The shims are on the hook's PATH: a commit reaches one, and fails.
+  run_hook_without_tools 'git commit'
+  assert_failed
+  case_end
+fi
+
+# The hook can't tell such input from a commit, so it must not exit early.
+for INPUT in '' '{"tool_name":"Bash","tool_input":{"command":"git com'; do
+  if case_start "early exit: cut-off input '$INPUT' blocks" adopted; then
+    HOOK_STDOUT="$(printf '%s' "$INPUT" | bash "$HOOK" 2>/dev/null)"
+    HOOK_STATUS=$?
+    assert_failed
+    case_end
+  fi
+done
+
+# cat hands over input that looks whole, then fails.
+if case_start "early exit: a failure to read the input blocks" adopted; then
+  mkdir -p "$REPO.shim"
+  printf '#!/usr/bin/env bash\nprintf "{}"\nexit 1\n' > "$REPO.shim/cat"
+  chmod +x "$REPO.shim/cat"
+  HOOK_STDOUT="$(PATH="$REPO.shim:$PATH" bash "$HOOK" </dev/null 2>/dev/null)"
+  HOOK_STATUS=$?
+  assert_failed
+  case_end
+fi
+
 # The test-file patterns come from lib/test-patterns.gitignore. A copy of the
 # hook whose lib/ lacks a readable one must deny a source commit, not allow it.
 for BROKEN in missing unreadable; do
@@ -943,6 +1372,7 @@ for BROKEN in missing unreadable; do
     PLUGIN="$WORK/plugin-$BROKEN"
     mkdir -p "$PLUGIN/hooks" "$PLUGIN/lib"
     cp "$HOOK" "$PLUGIN/hooks/"
+    cp "$ROOT/lib/paths.sh" "$PLUGIN/lib/"
     # A directory in the file's place: it exists, but cat can't read it.
     [ "$BROKEN" = unreadable ] && mkdir "$PLUGIN/lib/test-patterns.gitignore"
     stage tests/a.py
@@ -1249,6 +1679,77 @@ if case_start "trace: a trace check error on the staged files is denied with its
   if [ ! -f docs/requirements/README.md ]; then fail "the README should stay in the working tree"; fi
   run_hook Bash 'git commit -m "Add unlock test"'
   assert_deny "Drift check can't run the trace check on the staged files (trace-check: no docs/requirements/README.md). Fix the cause and stage it again."
+  case_end
+fi
+
+# A Verification may name a file no test pattern matches, such as AuthTest.java.
+named_test_repo() {
+  write_and_stage src/AuthTest.java 'void req_aut_001() {}'
+  sed -i 's|^- Verification: .*|- Verification: test: src/AuthTest.java "req_aut_001"|' docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  git commit -q -m 'Name a Java test'
+  git show HEAD:docs/requirements/auth.md | grep -q -F 'src/AuthTest.java' || fail "HEAD's Verification should name src/AuthTest.java"
+}
+
+if case_start "trace: removing a test a Verification names is denied, also one no test pattern matches" traced; then
+  named_test_repo
+  git rm -q src/AuthTest.java
+  run_hook Bash "git commit -m \"Drop test\" -m \"$TRAILER\""
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: src/AuthTest.java is not a tracked file')"
+  case_end
+fi
+
+if case_start "trace: renaming a test a Verification names is denied, also one no test pattern matches" traced; then
+  named_test_repo
+  git mv src/AuthTest.java src/LoginTest.java
+  run_hook Bash "git commit -m \"Rename test\" -m \"$TRAILER\""
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: src/AuthTest.java is not a tracked file')"
+  case_end
+fi
+
+if case_start "trace: CRLF files and .gitattributes change no finding" traced; then
+  printf '* text eol=crlf\n' > .gitattributes
+  printf 'test "req-aut-001 locks after 5 failures"\r\ntest "req-aut-010"\r\n' > tests/auth.test.sh
+  git -c core.autocrlf=false add .gitattributes tests/auth.test.sh
+  run_hook Bash 'git commit -m "CRLF test"'
+  assert_deny "$(deny_trace 'tests/auth.test.sh: req-aut-010: undefined')"
+  case_end
+fi
+
+if case_start "trace: a commit can't hide a Citation with its own .drift-ignore: it is read from HEAD" traced; then
+  printf 'src/old.py\n' > docs/requirements/.drift-ignore
+  git add docs/requirements/.drift-ignore
+  write_and_stage src/old.py '# req-aut-010'
+  write_and_stage tests/lock.test.sh 'test "req-aut-001 unlocks"'
+  run_hook Bash 'git commit -m "Vendor"'
+  assert_deny "$(deny_trace 'src/old.py: req-aut-010: undefined')"
+  case_end
+fi
+
+if case_start "trace: the commit that installs the workflow applies its own .drift-ignore" seed; then
+  write_and_stage vendor/x.py '# req-zzz-001'
+  git commit -q -m 'Vendor'
+  write_and_stage docs/requirements/README.md '# Requirements'
+  run_hook Bash 'git commit -m "Adopt requirements"'
+  assert_deny "$(deny_trace 'vendor/x.py: req-zzz-001: undefined')"
+  write_and_stage docs/requirements/.drift-ignore 'vendor/'
+  run_hook Bash 'git commit -m "Adopt requirements"'
+  assert_allow
+  case_end
+fi
+
+if case_start "trace: a test fixture holding a made-up ID can be committed once .drift-ignore lists it" traced; then
+  write_and_stage tests/fixtures/sample.txt 'made-up req-aut-010'
+  run_hook Bash 'git commit -m "Add fixture"'
+  assert_deny "$(deny_trace 'tests/fixtures/sample.txt: req-aut-010: undefined')"
+  git reset -q
+  printf 'tests/fixtures/\n' > docs/requirements/.drift-ignore
+  git add docs/requirements/.drift-ignore
+  git commit -q -m 'Exempt the fixtures'
+  git add tests/fixtures/sample.txt
+  git diff --cached --quiet && fail "the fixture should be staged"
+  run_hook Bash 'git commit -m "Add fixture"'
+  assert_allow
   case_end
 fi
 
@@ -1746,12 +2247,13 @@ if case_start "hooks.json registers the hook for Bash|PowerShell and blocks on f
     for my $m (@{ $j->{hooks}{PreToolUse} || [] }) {
       for my $h (@{ $m->{hooks} || [] }) {
         next unless ($h->{command} // "") =~ /drift-check\.sh/;
-        print join "|", $m->{matcher}, $h->{type}, $h->{onFailure} // "";
+        print join "|", $m->{matcher}, $h->{type}, $h->{onFailure} // "", $h->{timeout} // "";
       }
     }
   ' "$HOOKS_JSON")"
-  if [ "$HOOK_ENTRY" != "Bash|PowerShell|command|block" ]; then
-    fail "expected matcher Bash|PowerShell, type command, onFailure block; got: $HOOK_ENTRY"
+  # A timeout blocks the commit too, so it leaves room for a machine at full load.
+  if [ "$HOOK_ENTRY" != "Bash|PowerShell|command|block|120" ]; then
+    fail "expected matcher Bash|PowerShell, type command, onFailure block, timeout 120; got: $HOOK_ENTRY"
   fi
   case_end
 fi

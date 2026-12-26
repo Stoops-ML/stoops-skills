@@ -2,7 +2,9 @@
 # The trace check: reports every broken Trace between the requirements in
 # docs/requirements/ and the repo's tests, by reading references only. It never
 # runs a test (docs/adr/0001-verification-is-derived-not-stored.md).
-#   bash lib/trace-check.sh        (anywhere in the repo; it reads from the root)
+#   bash lib/trace-check.sh                     (the working tree; /conform)
+#   bash lib/trace-check.sh <tree> [<base>...]  (git trees; the drift check)
+# Run anywhere in the repo; it reads from the root.
 # Prints one line per finding, `<file>: <req-id>: <reason>`, and exits 1 when
 # there is any finding, 0 when none, 2 on an error (reason on stderr).
 #
@@ -25,120 +27,273 @@
 # 3. test → requirement. Every `req-xxx-nnn` in a test file must name a live
 #    requirement: `undefined` when xxx isn't a code in the README's Areas table
 #    or the ID isn't in that Area's file, `retired` when it is retired there.
-#    Test files are the tracked files matching lib/test-patterns.gitignore,
-#    plus every tracked file any `test:` Verification entry names (a retired
-#    requirement's too); .drift-ignore doesn't widen the set. Legacy IDs are
-#    not checked. <file> is the test file.
+#    Test files are the tracked files matching lib/test-patterns.gitignore and
+#    not matched by docs/requirements/.drift-ignore (gitignore syntax; so a
+#    fixture can hold a made-up ID), plus every tracked file any `test:`
+#    Verification entry names (a retired requirement's too), .drift-ignore or
+#    not; .drift-ignore doesn't widen the set. Legacy IDs are not checked.
+#    <file> is the test file.
 # 4. source → requirement. Every `req-xxx-nnn` in a source file (a Citation)
 #    must name a live requirement, with direction 3's findings and ID matching.
 #    Source files are the tracked files that aren't test files (direction 3's
 #    set), aren't under docs/ or .scratch/ (spec and ticket text), aren't
 #    Markdown (*.md: a Citation is a code comment, and prose such as the
-#    installed CLAUDE.md section quotes example IDs), aren't
-#    matched by the working tree's docs/requirements/.drift-ignore (gitignore
-#    syntax), and aren't binary (a NUL byte). Legacy IDs are not checked, and
-#    an `implemented` requirement nobody cites is not a finding. <file> is the
-#    source file.
+#    installed CLAUDE.md section quotes example IDs), aren't matched by
+#    .drift-ignore, and aren't binary (a NUL byte). Legacy IDs are not checked,
+#    and an `implemented` requirement nobody cites is not a finding. <file> is
+#    the source file.
 #
 # Errors: not in a git repo, no docs/requirements/README.md, or a file
 # req-check can't parse (its reason on stderr).
-# Area files are docs/requirements/*.md other than README.md, read from the
-# working tree, tracked or not (so /conform can check an unstaged draft), with
-# lib/req-check.sh's requirement-heading rules. "Tracked" means listed by
-# `git ls-files`; a tracked file's content is read from the working tree.
-# Retired means a `### ~~req-…~~` heading or `Status: retired`.
+# Area files are what lib/paths.sh's is_area_file says, with lib/req-check.sh's
+# requirement-heading rules. Retired means a `### ~~req-…~~` heading or
+# `Status: retired`.
+#
+# Working tree (no arguments): area files are read from the working tree,
+# tracked or not (so /conform can check an unstaged draft). "Tracked" means
+# listed by `git ls-files`; a tracked file's content is read from the working
+# tree, as is .drift-ignore.
+#
+# Git trees: <tree> (any tree-ish) is read in place of the working tree, from
+# git's objects, with no checkout: "tracked" means in the tree, and content is
+# the blob's, so line endings and .gitattributes play no part. .drift-ignore is
+# read from HEAD, so the tree being checked can't exempt its own files. The one
+# exception: while HEAD has no requirements README (or there is no commit), the
+# tree installs the workflow, and its own .drift-ignore is read.
+# With <base> trees, only the findings that no base has are printed (a base the
+# check can't read counts as having none), and nothing is checked (exit 0)
+# unless a file differing between <tree> and the first base can change a trace:
+# an area file, the requirements README, a test file, or a file a
+# `- Verification:` line in <tree> names (renames count as a delete and an add).
 # Runtime: bash, git, coreutils and perl, as for the drift check.
 
 set -u
-lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# This directory, as an absolute path, with no program start.
+lib="${BASH_SOURCE[0]%/*}"
+[ "$lib" != "${BASH_SOURCE[0]}" ] || lib=.
+case "$lib" in /* | [A-Za-z]:*) ;; *) lib="$PWD/$lib" ;; esac
 fail() { echo "trace-check: $*" >&2; exit 2; }
+. "$lib/paths.sh" || fail "can't read the path rules ($lib/paths.sh)"
 
 root="$(git rev-parse --show-toplevel 2>/dev/null)" && [ -n "$root" ] || fail "not in a git repository"
 cd "$root" || fail "can't enter the repo root ($root)"
-[ -f docs/requirements/README.md ] || fail "no docs/requirements/README.md"
 
+# One rev-parse for them all; one each only when some argument isn't a tree.
+trees=()
+if [ "$#" -gt 0 ]; then
+  if resolved="$(git rev-parse "${@/%/^\{tree\}}" 2>/dev/null)"; then
+    mapfile -t trees <<< "$resolved"
+  else
+    for arg in "$@"; do
+      if tree="$(git rev-parse -q --verify "$arg^{tree}" 2>/dev/null)"; then
+        trees+=("$tree")
+      elif [ "${#trees[@]}" -eq 0 ]; then
+        fail "not a tree: $arg"
+      fi
+    done
+  fi
+fi
+if [ "$#" -eq 0 ]; then
+  [ -f docs/requirements/README.md ] || fail "no docs/requirements/README.md"
+fi
+
+patterns="$(read_test_patterns)" || fail "can't read the test-file patterns ($lib/test-patterns.gitignore)"
 scratch="$(mktemp -d)" || fail "can't make a scratch directory"
 trap 'rm -rf "$scratch"' EXIT
-git ls-files -z > "$scratch/tracked" || fail "git ls-files failed"
+new_matcher "$scratch/match" || fail "can't make a scratch repo"
 
-# The tracked files matching the shared test-file patterns, by git's own
-# gitignore matcher in an empty scratch repo (as the drift check does), so the
-# checked repo's .gitignore files and exclude settings play no part.
-patterns="$(cat -- "$lib/test-patterns.gitignore" 2>/dev/null)" && [ -n "$patterns" ] ||
-  fail "can't read the test-file patterns ($lib/test-patterns.gitignore)"
-git init -q --template= "$scratch/match" || fail "can't make a scratch repo"
-mkdir -p "$scratch/match/.git/info" &&
-  printf '%s\n' "${patterns//$'\r'/}" > "$scratch/match/.git/info/exclude" || fail "can't write the test-file patterns"
-status=0
-git -C "$scratch/match" -c core.excludesFile= -c core.ignoreCase=false \
-  check-ignore --no-index --stdin -z < "$scratch/tracked" > "$scratch/tests" || status=$?
-[ "$status" -le 1 ] || fail "can't match the test-file patterns"   # 1 just means nothing matched
+# Whether a file that differs between the first base and the tree can change a
+# trace. The Verification lines are searched for each path as plain text: a
+# chance match only costs a full check.
+stages_trace_input() {
+  local path lines status=0 changed=()
+  git diff-tree -r -z --name-only --no-renames "${trees[1]}" "${trees[0]}" > "$scratch/changed" ||
+    fail "git diff-tree failed"
+  while IFS= read -r -d '' path; do
+    [ "$path" != docs/requirements/README.md ] && ! is_area_file "$path" || return 0
+    changed+=("$path")
+  done < "$scratch/changed"
+  [ "${#changed[@]}" -gt 0 ] || return 1
+  matching_paths "$scratch/match" "$patterns" < "$scratch/changed" > "$scratch/changed-tests" ||
+    fail "can't match the test-file patterns"
+  [ ! -s "$scratch/changed-tests" ] || return 0
+  lines="$(git grep -h -a -E --no-textconv --no-color --no-recurse-submodules -e '^- Verification:' \
+    "${trees[0]}" -- ':(glob)docs/requirements/*.md')" || status=$?
+  [ "$status" -le 1 ] || fail "git grep failed"
+  for path in "${changed[@]}"; do
+    [[ "$lines" != *"$path"* ]] || return 0
+  done
+  return 1
+}
+if [ "${#trees[@]}" -gt 1 ]; then stages_trace_input || exit 0; fi
 
-# The tracked files matching the repo's own .drift-ignore, matched the same way
-# (read from the working tree; CRLF line endings are read as LF).
-git init -q --template= "$scratch/ignore" || fail "can't make a scratch repo"
-mkdir -p "$scratch/ignore/.git/info" || fail "can't make a scratch repo"
-: > "$scratch/ignore/.git/info/exclude"
-if [ -f docs/requirements/.drift-ignore ]; then
-  drift_ignore="$(cat -- docs/requirements/.drift-ignore)" || fail "can't read docs/requirements/.drift-ignore"
-  printf '%s\n' "${drift_ignore//$'\r'/}" > "$scratch/ignore/.git/info/exclude" || fail "can't write the .drift-ignore patterns"
+# The candidates to read, and every area file, in the working tree or in
+# any of the trees. In a tree only a file holding "req-" can cite a
+# requirement, so git grep picks those out and the patterns below are matched
+# against them alone: matching every path of a large repo takes seconds.
+if [ "${#trees[@]}" -eq 0 ]; then
+  git ls-files -z > "$scratch/candidates" || fail "git ls-files failed"
+  shopt -s nullglob dotglob
+  for path in docs/requirements/*.md; do
+    if is_area_file "$path" && [ -f "$path" ]; then printf '%s\0' "$path"; fi
+  done > "$scratch/areas"
+  shopt -u nullglob dotglob
+else
+  : > "$scratch/candidates"
+  : > "$scratch/requirements"
+  status=0
+  git grep -l -z -F --full-name --no-textconv --no-color --no-recurse-submodules \
+    -e req- "${trees[0]}" > "$scratch/grep" || status=$?
+  [ "$status" -le 1 ] || fail "git grep failed"
+  while IFS= read -r -d '' path; do
+    printf '%s\0' "${path#"${trees[0]}:"}"
+  done < "$scratch/grep" > "$scratch/candidates"
+  # A base can cite only in those files or in one that differs from the tree.
+  for tree in "${trees[@]}"; do
+    git diff-tree -r -z --name-only --no-renames "${trees[0]}" "$tree" >> "$scratch/candidates" &&
+      git ls-tree -z --name-only --full-tree "$tree" -- docs/requirements/ >> "$scratch/requirements" ||
+      fail "can't list the files in $tree"
+  done
+  while IFS= read -r -d '' path; do
+    if is_area_file "$path"; then printf '%s\0' "$path"; fi
+  done < "$scratch/requirements" > "$scratch/areas"
 fi
-status=0
-git -C "$scratch/ignore" -c core.excludesFile= -c core.ignoreCase=false \
-  check-ignore --no-index --stdin -z < "$scratch/tracked" > "$scratch/ignored" || status=$?
-[ "$status" -le 1 ] || fail "can't match the .drift-ignore patterns"
+
+# The paths matching the shared test-file patterns, and those matching the
+# repo's own .drift-ignore (CRLF line endings are read as LF).
+matching_paths "$scratch/match" "$patterns" < "$scratch/candidates" > "$scratch/tests" ||
+  fail "can't match the test-file patterns"
+drift_ignore=""
+ignore_file=docs/requirements/.drift-ignore
+if [ "${#trees[@]}" -eq 0 ]; then
+  if [ -f "$ignore_file" ]; then
+    drift_ignore="$(cat -- "$ignore_file")" || fail "can't read $ignore_file"
+  fi
+else
+  # HEAD's, unless HEAD has no requirements README: then the tree installs the
+  # workflow, and there is nothing older to hold it to.
+  ignore_rev=HEAD
+  if readme="$(git ls-tree --name-only --full-tree HEAD -- docs/requirements/README.md 2>/dev/null)"; then
+    [ -n "$readme" ] || ignore_rev="${trees[0]}"
+  elif git rev-parse -q --verify HEAD >/dev/null; then
+    fail "can't read HEAD"
+  else
+    ignore_rev="${trees[0]}"   # no commit yet
+  fi
+  if git rev-parse -q --verify "$ignore_rev:$ignore_file" >/dev/null 2>&1; then
+    drift_ignore="$(git cat-file blob "$ignore_rev:$ignore_file")" || fail "can't read $ignore_file"
+  fi
+fi
+matching_paths "$scratch/match" "${drift_ignore//$'\r'/}" < "$scratch/candidates" > "$scratch/ignored" ||
+  fail "can't match the .drift-ignore patterns"
 
 perl -e '
   use strict; use warnings;
-  my ($bash, $req_check, $tracked_list, $tests_list, $ignored_list) = @ARGV;
-  sub fail { print STDERR "trace-check: @_\n"; exit 2 }
+  my ($bash, $req_check, $scratch, @trees) = @ARGV;
+  sub fail { die "@_\n" }
   sub slurp { my $f = shift; open(my $fh, "<:raw", $f) or return undef; local $/; my $s = <$fh>; close $fh; $s // "" }
   sub nul_list { my $f = shift; grep { length } split /\0/, (slurp($f) // fail("$f: $!")) }
-  my %tracked = map { $_ => 1 } nul_list($tracked_list);
-
-  # The Areas table: area code => its area file.
+  my %is_test_path = map { $_ => 1 } nul_list("$scratch/tests");
+  my %is_ignored = map { $_ => 1 } nul_list("$scratch/ignored");
+  my %is_area = map { $_ => 1 } nul_list("$scratch/areas");
   my $readme = "docs/requirements/README.md";
-  my (%area_file, $in_areas);
-  open(my $fh, "<", $readme) or fail("$readme: $!");
-  while (my $line = <$fh>) {
-    $line =~ s/\r?\n\z//;
-    if ($line =~ /^##\s/) { $in_areas = $line =~ /^##\s+Areas\s*$/; next }
-    next unless $in_areas && $line =~ s/^\s*\|//;
-    $line =~ s/\|\s*$//;
-    my @cells = map { s/\A\s+|\s+\z//gr } split /(?<!\\)\|/, $line, -1;
-    next unless @cells >= 3 && $cells[0] =~ /^[a-z]{3}$/;
-    my $file = $cells[2] =~ /^\[[^\]]*\]\(([^)\s]+)\)$/ ? $1 : $cells[2];
-    $file =~ s{^\./}{};
-    $area_file{$cells[0]} = "docs/requirements/$file";
+
+  # What a check reads: "tracked", the tracked paths; "has", whether a path has
+  # content; "read", that content; "load", fetches contents ahead of "read";
+  # "cites", whether a file may hold a Requirement ID; "req_check", the path to
+  # give req-check for a file.
+  sub working_tree {
+    my %tracked = map { $_ => 1 } nul_list("$scratch/candidates");
+    return {
+      tracked => \%tracked,
+      has => sub { -f $_[0] },
+      read => sub { slurp($_[0]) // fail("$_[0]: $!") },
+      load => sub {},
+      cites => sub { 1 },
+      req_check => sub { $_[0] },
+    };
   }
-  close $fh;
 
-  my @area_files = grep { $_ ne $readme && -f $_ } sort glob("docs/requirements/*.md");
-  my %is_area = map { $_ => 1 } @area_files;
-  my %seen;
-  # A table file outside the area files counts only when tracked under exactly
-  # that name (not just -f, which matches any case on Windows).
-  my @table_files = grep { !$is_area{$_} && $tracked{$_} && -f $_ && !$seen{$_}++ } sort values %area_file;
+  sub git_output {
+    my @args = @_;
+    open(my $fh, "-|", "git", @args) or fail("can not run git: $!");
+    binmode $fh;
+    local $/;
+    my $out = <$fh> // "";
+    close($fh) or fail("git $args[0] failed");
+    return $out;
+  }
 
-  # Every requirement in the area files and the files the table names, from
-  # req-check --attributes.
-  my @reqs;
-  if (@area_files || @table_files) {
-    open(my $rc, "-|", $bash, $req_check, "--attributes", @area_files, @table_files) or fail("can not run req-check: $!");
-    my @fields = do { local $/ = "\0"; map { chomp; $_ } <$rc> };
-    close($rc) or exit 2;   # req-check has said why on stderr
-    @fields % 5 == 0 or fail("unexpected output from req-check");
-    while (my ($file, $id, $heading, $status, $ver) = splice(@fields, 0, 5)) {
-      push @reqs, { file => $file, id => $id, ver => $ver,
-        retired => ($heading eq "retired" || $status eq "retired"), implemented => $status eq "implemented" };
+  # Blob contents by object ID, read by one git cat-file for each load.
+  my %blob;
+  sub load_blobs {
+    my %want = map { $_ => 1 } grep { !exists $blob{$_} } @_;
+    return unless %want;
+    open(my $list, ">:raw", "$scratch/oids") or fail("$scratch/oids: $!");
+    print $list map { "$_\n" } keys %want;
+    close($list) or fail("$scratch/oids: $!");
+    open(STDIN, "<", "$scratch/oids") or fail("$scratch/oids: $!");
+    open(my $fh, "-|", "git", "cat-file", "--batch") or fail("can not run git: $!");
+    binmode $fh;
+    for (keys %want) {
+      my ($oid, $size) = (<$fh> // "") =~ /\A([0-9a-f]+) blob ([0-9]+)\n\z/ or fail("git cat-file failed");
+      my $content = "";
+      if ($size) { (read($fh, $content, $size) // -1) == $size or fail("git cat-file failed") }
+      (read($fh, my $newline, 1) // 0) == 1 or fail("git cat-file failed");
+      $blob{$oid} = $content;
     }
+    close($fh) or fail("git cat-file failed");
   }
 
-  # Per file, each requirement ID => "live" or "retired" (live if any copy is).
-  my %defined;
-  for my $r (@reqs) {
-    my $state = \$defined{$r->{file}}{$r->{id}};
-    $$state = $r->{retired} ? "retired" : "live" unless ($$state // "") eq "live";
+  my $copies = 0;
+  sub git_tree {
+    my $tree = shift;
+    my (%tracked, %oid);
+    for (split /\0/, git_output("ls-tree", "-r", "-z", "--full-tree", $tree)) {
+      my ($type, $oid, $path) = /\A[0-9]+ ([a-z]+) ([0-9a-f]+)\t(.*)\z/s or fail("unexpected output from git ls-tree");
+      $tracked{$path} = 1;
+      $oid{$path} = $oid if $type eq "blob";
+    }
+    my %cites = map { $_ => 1 } nul_list("$scratch/candidates");
+    my $load = sub { load_blobs(map { $oid{$_} // () } @_) };
+    my $read = sub { $load->($_[0]); $blob{ $oid{ $_[0] } } };
+    return {
+      tracked => \%tracked,
+      has => sub { exists $oid{ $_[0] } },
+      read => $read,
+      load => $load,
+      cites => sub { $cites{ $_[0] } },
+      # A copy under a number, so that no two paths share a file on any OS.
+      req_check => sub {
+        my $copy = "$scratch/copy-" . ++$copies;
+        open(my $fh, ">:raw", $copy) or fail("$copy: $!");
+        print $fh $read->($_[0]);
+        close($fh) or fail("$copy: $!");
+        return $copy;
+      },
+    };
+  }
+
+  # Runs req-check --attributes on the files at the repo paths given and
+  # returns its fields, naming the files by those paths.
+  sub attributes {
+    my ($view, @paths) = @_;
+    $view->{load}->(@paths);
+    my %path_of = map { $view->{req_check}->($_) => $_ } @paths;
+    my %copy_of = reverse %path_of;
+    open(my $rc, "-|", $bash, "-c", q{err=$1; shift; exec "$BASH" "$@" 2>"$err"}, "req-check",
+      "$scratch/req-check.err", $req_check, "--attributes", map { $copy_of{$_} } @paths) or fail("can not run req-check: $!");
+    binmode $rc;
+    my @fields = do { local $/ = "\0"; map { chomp; $_ } <$rc> };
+    unless (close($rc)) {
+      my $why = slurp("$scratch/req-check.err") // "";
+      $why =~ s/\Q$_\E:/$path_of{$_}:/g for keys %path_of;
+      $why =~ s/\n\z//;
+      fail($why);
+    }
+    @fields % 5 == 0 or fail("unexpected output from req-check");
+    $fields[$_] = $path_of{ $fields[$_] } for grep { $_ % 5 == 0 } 0 .. $#fields;
+    return @fields;
   }
 
   # The kind of a Verification value, plus its [path, name] entries for kind
@@ -162,55 +317,121 @@ perl -e '
   my %implemented_reason = (none => "implemented with no Verification", tbd => "implemented with Verification: TBD",
     "test-tbd" => "implemented with test: TBD", bad => "cannot parse Verification");
 
-  # Directions 1 and 2, and the files Verifications name (retired ones too).
-  my (@findings, @verification_paths);
-  for my $r (grep { $is_area{$_->{file}} } @reqs) {
-    my ($kind, @entries) = verification($r->{ver});
-    push @verification_paths, map { $_->[0] } @entries;
-    next if $r->{retired};
-    my @reasons;
-    for my $entry (@entries) {
-      my ($path, $name) = @$entry;
-      if (!$tracked{$path}) { push @reasons, "$path is not a tracked file" }
-      elsif (!-f $path) { push @reasons, "$path is missing from the working tree" }
-      elsif (index(slurp($path) // fail("$path: $!"), $name) < 0) { push @reasons, "no test \"$name\" in $path" }
+  # Every finding in what $view reads.
+  sub findings {
+    my $view = shift;
+    my %tracked = %{ $view->{tracked} };
+    my $has = $view->{has};
+    $view->{load}->($readme);
+    $has->($readme) or fail("no $readme");
+
+    # The Areas table: area code => its area file.
+    my (%area_file, $in_areas);
+    for my $line (split /^/, $view->{read}->($readme)) {
+      $line =~ s/\r?\n\z//;
+      if ($line =~ /^##\s/) { $in_areas = $line =~ /^##\s+Areas\s*$/; next }
+      next unless $in_areas && $line =~ s/^\s*\|//;
+      $line =~ s/\|\s*$//;
+      my @cells = map { s/\A\s+|\s+\z//gr } split /(?<!\\)\|/, $line, -1;
+      next unless @cells >= 3 && $cells[0] =~ /^[a-z]{3}$/;
+      my $file = $cells[2] =~ /^\[[^\]]*\]\(([^)\s]+)\)$/ ? $1 : $cells[2];
+      $file =~ s{^\./}{};
+      $area_file{$cells[0]} = "docs/requirements/$file";
     }
-    if ($kind eq "bad-test") { push @reasons, "cannot parse Verification" }
-    elsif ($r->{implemented} && $implemented_reason{$kind}) { push @reasons, $implemented_reason{$kind} }
-    push @findings, "$r->{file}: $r->{id}: $_" for @reasons;
-  }
 
-  # Each ID cited in a file, once per file; a finding when it is not live.
-  sub check_citations {
-    my ($file, $content) = @_;
-    my %cited;
-    while ($content =~ /(?<![A-Za-z0-9])(req-([a-z]{3})-[0-9]+)(?![0-9])/g) {
-      my ($id, $code) = ($1, $2);
-      next if $cited{$id}++;
-      my $state = defined $area_file{$code} ? $defined{$area_file{$code}}{$id} : undef;
-      if (!defined $state) { push @findings, "$file: $id: undefined" }
-      elsif ($state eq "retired") { push @findings, "$file: $id: retired" }
+    my @area_files = grep { $has->($_) } sort keys %is_area;
+    my %seen;
+    # A table file outside the area files counts only when tracked under
+    # exactly that name (not just -f, which matches any case on Windows).
+    my @table_files = grep { !$is_area{$_} && $tracked{$_} && $has->($_) && !$seen{$_}++ } sort values %area_file;
+
+    # Every requirement in the area files and the files the table names, from
+    # req-check --attributes.
+    my @reqs;
+    if (@area_files || @table_files) {
+      my @fields = attributes($view, @area_files, @table_files);
+      while (my ($file, $id, $heading, $status, $ver) = splice(@fields, 0, 5)) {
+        push @reqs, { file => $file, id => $id, ver => $ver,
+          retired => ($heading eq "retired" || $status eq "retired"), implemented => $status eq "implemented" };
+      }
     }
-  }
-  # Direction 3: each Requirement ID in a test file, once per file.
-  %seen = ();
-  my %is_test;
-  for my $test (sort grep { $tracked{$_} && -f $_ && !$seen{$_}++ } nul_list($tests_list), @verification_paths) {
-    $is_test{$test} = 1;
-    check_citations($test, slurp($test) // fail("$test: $!"));
+
+    # Per file, each requirement ID => "live" or "retired" (live if any copy is).
+    my %defined;
+    for my $r (@reqs) {
+      my $state = \$defined{$r->{file}}{$r->{id}};
+      $$state = $r->{retired} ? "retired" : "live" unless ($$state // "") eq "live";
+    }
+
+    # Directions 1 and 2, and the files Verifications name (retired ones too).
+    my (@findings, @verification_paths, @parsed);
+    for my $r (grep { $is_area{$_->{file}} } @reqs) {
+      my ($kind, @entries) = verification($r->{ver});
+      push @verification_paths, map { $_->[0] } @entries;
+      push @parsed, [$r, $kind, @entries] unless $r->{retired};
+    }
+
+    # The files directions 3 and 4 read.
+    %seen = ();
+    my @tests = sort grep { $tracked{$_} && $has->($_) && !$seen{$_}++ }
+      (grep { $is_test_path{$_} && !$is_ignored{$_} } keys %tracked), @verification_paths;
+    my %is_test = map { $_ => 1 } @tests;
+    my @sources = sort grep { !$is_test{$_} && !$is_ignored{$_} && !m{^(?:docs|\.scratch)/|\.md\z} && $has->($_) } keys %tracked;
+    @tests = grep { $view->{cites}->($_) } @tests;
+    @sources = grep { $view->{cites}->($_) } @sources;
+    $view->{load}->(grep { $tracked{$_} } @verification_paths, @tests, @sources);
+
+    for (@parsed) {
+      my ($r, $kind, @entries) = @$_;
+      my @reasons;
+      for my $entry (@entries) {
+        my ($path, $name) = @$entry;
+        if (!$tracked{$path}) { push @reasons, "$path is not a tracked file" }
+        elsif (!$has->($path)) { push @reasons, "$path is missing from the working tree" }
+        elsif (index($view->{read}->($path), $name) < 0) { push @reasons, "no test \"$name\" in $path" }
+      }
+      if ($kind eq "bad-test") { push @reasons, "cannot parse Verification" }
+      elsif ($r->{implemented} && $implemented_reason{$kind}) { push @reasons, $implemented_reason{$kind} }
+      push @findings, "$r->{file}: $r->{id}: $_" for @reasons;
+    }
+
+    # Each ID cited in a file, once per file; a finding when it is not live.
+    my $check_citations = sub {
+      my ($file, $content) = @_;
+      my %cited;
+      while ($content =~ /(?<![A-Za-z0-9])(req-([a-z]{3})-[0-9]+)(?![0-9])/g) {
+        my ($id, $code) = ($1, $2);
+        next if $cited{$id}++;
+        my $state = defined $area_file{$code} ? $defined{$area_file{$code}}{$id} : undef;
+        if (!defined $state) { push @findings, "$file: $id: undefined" }
+        elsif ($state eq "retired") { push @findings, "$file: $id: retired" }
+      }
+    };
+    # Direction 3: each Requirement ID in a test file, once per file.
+    $check_citations->($_, $view->{read}->($_)) for @tests;
+    # Direction 4: each Requirement ID in a source file, once per file.
+    for my $src (@sources) {
+      my $content = $view->{read}->($src);
+      $check_citations->($src, $content) unless $content =~ /\0/;
+    }
+    return @findings;
   }
 
-  # Direction 4: each Requirement ID in a source file, once per file.
-  my %is_ignored = map { $_ => 1 } nul_list($ignored_list);
-  for my $src (sort grep { !$is_test{$_} && !$is_ignored{$_} && !m{^(?:docs|\.scratch)/|\.md\z} && -f $_ } keys %tracked) {
-    my $content = slurp($src) // fail("$src: $!");
-    next if $content =~ /\0/;
-    check_citations($src, $content);
-  }
-
+  my @findings;
+  unless (eval {
+    my ($tree, @bases) = @trees;
+    @findings = findings(defined $tree ? git_tree($tree) : working_tree());
+    if (@findings) {
+      for my $base (@bases) {
+        my %old = map { $_ => 1 } eval { findings(git_tree($base)) };
+        @findings = grep { !$old{$_} } @findings;
+      }
+    }
+    1;
+  }) { print STDERR "trace-check: $@"; exit 2 }
   print "$_\n" for @findings;
   exit(@findings ? 1 : 0);
-' -- "$BASH" "$lib/req-check.sh" "$scratch/tracked" "$scratch/tests" "$scratch/ignored"
+' -- "$BASH" "$lib/req-check.sh" "$scratch" "${trees[@]+"${trees[@]}"}"
 code=$?
 # Any other exit (perl dying, or missing) is an error, never "no findings".
 case "$code" in 0|1) exit "$code" ;; *) exit 2 ;; esac
