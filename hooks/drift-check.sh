@@ -17,7 +17,9 @@
 # A commit that finishes a merge is held only to what the resolution wrote:
 # files matching neither the other branch nor git's own automatic merge.
 # Commits the hook can't fully see (-a, paths, staging in the same command, or
-# a message only an editor would supply) are denied with the fix.
+# a message only an editor would supply) are denied with the fix. A message
+# fed to `-F -` is read from a heredoc on the commit and from no other standard
+# input.
 #
 # Active only in repos that have docs/requirements/README.md. Everything else
 # passes silently: non-commit commands, other git subcommands, other repos.
@@ -45,8 +47,9 @@ input="$(cat)"   # a failed read fails the hook
 # "nodir" where one can't be worked out) and "commit". Then, for the first
 # commit, what its arguments say:
 # "message" per -m, "file" per -F, "reuse" per -C, "trailer" per --trailer,
-# "amend", "no_edit", "unreadable" when a message value holds a shell
-# expansion, and "unseeable" when the staged files aren't the whole story (-a,
+# "amend", "no_edit", "stdin" with the body of the heredoc that is the commit's
+# standard input when `-F -` reads it, "unreadable" when a message value holds a
+# shell expansion, and "unseeable" when the staged files aren't the whole story (-a,
 # paths, an unknown option, another git command before the commit or a second
 # commit after it, or a redirected index).
 IFS= read -r -d '' PARSE_INPUT <<'PERL' || [ -n "$PARSE_INPUT" ]   # 1 at EOF; empty fails
@@ -159,17 +162,24 @@ sub indexes {
 # A heredoc opener: <<WORD, <<'WORD', <<"WORD" or <<\WORD, with or without the
 # dash. <<< is a here-string, and a delimiter starting with a digit is a shift.
 my $heredoc = qr/<<(?!<)(-?)[ \t]*(?:'([^'\n]*)'|"([^"\\\$`\n]*)"|(\\?)([A-Za-z_][A-Za-z0-9_.-]*))(?=[ \t\r\n;&|<>()]|\z)/;
-my @heredocs;   # opened on this line: [delimiter, strips tabs, quoted]
+# Opened on this line: [delimiter, strips tabs, quoted], then the body once its
+# closing line is found.
+my @heredocs;
 
-# Queues the heredoc opened at position $_[0], if one is. The opener stays in
-# the words, so a command that has one is still read as unrecognised.
+# Queues the heredoc opened at position $_[0], if one is, and returns it with
+# the opener's length.
 sub open_heredoc {
   my ($at) = @_;
   return if $at > 0 && substr($command, $at - 1, 1) eq '<';
   pos($command) = $at;
   return unless $command =~ /\G$heredoc/gc;
-  push @heredocs, [$2 // $3 // $5, $1 eq '-', !defined $5 || $4 ne ''];
+  my $opened = [$2 // $3 // $5, $1 eq '-', !defined $5 || $4 ne ''];
+  push @heredocs, $opened;
+  return ($opened, $+[0] - $at);
 }
+
+# The segments, by index, whose standard input a file or descriptor redirects.
+my %stdin_redirected;
 
 # What the shell runs from an unquoted heredoc's body: the commands in its
 # $(…) and `…`, one per line. Undef when they can't all be told apart.
@@ -197,6 +207,17 @@ sub skip_heredocs {
     pos($command) = $from;
     last unless $command =~ /^$tabs\Q$delimiter\E\r?(?:\n|\z)/mgc;
     my ($start, $end) = ($-[0], $+[0]);
+    my $body = substr $command, $from, $start - $from;
+    $body =~ s/^\t+//mg if $strip;
+    # The body is kept only where bash surely ends it on this line: a closing
+    # line ends in CR just when the opener's line does (the command's last line
+    # may have neither), and no line before it starts "EOF)", which ends the
+    # body inside $( ).
+    my $crlf = substr($command, $_[0] - 1, 1) eq "\r";
+    my $close = substr $command, $start, $end - $start;
+    $open->[3] = $body
+      if ($close =~ /\r/ ? $crlf : !$crlf || $close !~ /\n/)
+      && $body !~ /^\Q$delimiter\E[ \t]*\)/m;
     my $run = $quoted ? '' : substitutions(substr $command, $from, $start - $from);
     if (!defined $run) { $from = $end; next }
     substr($command, $from, $end - $from) = $run;
@@ -227,7 +248,7 @@ sub substitution_at {
 my @c = split //, $command;
 for (my $i = 0; $i < @c; $i++) {
   my $ch = $c[$i];
-  open_heredoc($i) if !$powershell && $ch eq '<';
+  my ($opened, $opener_length) = !$powershell && $ch eq '<' ? open_heredoc($i) : ();
   if ($powershell && $ch eq '@' and my ($body, $length, $body_expands) = multiline_message($i)) {
     ($word, $in_word) = ($word . $body, 1);
     $expands ||= $body_expands;
@@ -240,7 +261,14 @@ for (my $i = 0; $i < @c; $i++) {
       && (my $end = index $command, '#>', $i + 2) >= 0) {
     $i = $end + 1;   # a block comment; one that never closes stays in the words
   } elsif ($ch =~ /[<>&0-9*]/ && (my $redirected = redirection_at($i))) {
+    $stdin_redirected{$#segments} = 1 if substr($command, $i, $redirected) =~ /^(?:0?<|0>)/;
     $i += $redirected - 1;
+  } elsif (!$powershell && !$in_word && ($opened || substr($command, $i, 3) eq '<<<')) {
+    # A heredoc or here-string that starts a word: the word holds what it is,
+    # for the commit's arguments, and is otherwise text like any other.
+    my $length = $opened ? $opener_length : 3;
+    push @{ $segments[-1] }, [substr($command, $i, $length), 0, $opened // 'here-string'];
+    $i += $length - 1;
   } elsif (($ch eq '(' && ($word =~ /\$$/ || $powershell && !$in_word) || !$powershell && $ch eq '`')
       && directory_argument() and my $substituted = substitution_at($i)) {
     # A directory the shell works out: one word, so the commit after it is
@@ -314,6 +342,9 @@ for (my $i = 0; $i < @c; $i++) {
   } elsif ($ch =~ /\s/) {
     $end_word->();
   } else {
+    # A Bash `<` that nothing above read, such as one glued to a word, still
+    # redirects standard input.
+    $stdin_redirected{$#segments} = 1 if !$powershell && $ch eq '<';
     $in_word = 1;
     $expands = 1 if ($ch eq '$' && expansion_at($i, $command)) || (!$powershell && $ch eq '`');
     $ticks++ if !$powershell && $ch eq '`';
@@ -339,6 +370,9 @@ my %short_value = (m => 'message', F => 'file', C => 'reuse', c => '', t => '');
 my %short_flag = (a => 'unseeable', i => 'unseeable', o => 'unseeable', p => 'unseeable',
   map { $_ => '' } qw(e s n q v z h));
 
+# The last -F or --file value of the commit being read.
+my $message_file = '';
+
 # Emits what one option means. A value the shell would expand can't be read.
 sub commit_option {
   my ($meaning, $value) = @_;
@@ -346,11 +380,29 @@ sub commit_option {
   return out('unseeable', '') if $meaning eq 'unseeable';
   return out('unreadable', '') if $value && $value->[1];
   out($meaning, $value ? $value->[0] : '');
+  $message_file = $value ? $value->[0] : '' if $meaning eq 'file';
+}
+
+# Whether the shell would change an unquoted heredoc's body: an expansion, or a
+# backslash it processes. A lone backslash stays as it is, unlike in
+# multiline_message, which counts any.
+sub body_expands {
+  my ($body) = @_;
+  return $body =~ /`|\$\[|\\[\$`\\\n]/ || grep { expansion_at($_, $body) } indexes($body);
 }
 
 # Emits what the commit's arguments mean for the check.
 sub parse_commit_args {
-  my @w = @_;
+  my ($stdin_redirected, @given) = @_;
+  # Heredocs and here-strings are the shell's: set them aside. @fed holds each
+  # one, undef for a here-string.
+  my (@w, @fed);
+  while (@given) {
+    my $word = shift @given;
+    if (!$word->[2]) { push @w, $word }
+    elsif (ref $word->[2]) { push @fed, $word->[2] }
+    else { push @fed, undef; shift @given }   # with the word it feeds
+  }
   while (@w) {
     my $arg = shift(@w)->[0];
     if ($arg eq '--') { out('unseeable', '') if @w; last }
@@ -376,6 +428,16 @@ sub parse_commit_args {
     } else {
       out('unseeable', '');   # a pathspec
     }
+  }
+  # Only -F - reads standard input, and only one heredoc that alone redirects it
+  # is read. Beside anything else, a heredoc leaves the commit unseeable.
+  if ($message_file eq '-') {
+    my $heredoc_fed = @fed == 1 && !$stdin_redirected ? $fed[0] : undef;
+    return unless $heredoc_fed;
+    my (undef, undef, $quoted, $body) = @$heredoc_fed;
+    out('stdin', $body) if defined $body && ($quoted || !body_expands($body));
+  } elsif (@fed) {
+    out('unseeable', '');
   }
 }
 
@@ -572,7 +634,7 @@ for my $k (0 .. $#segments) {
   $found = 1;
   # A $( … ) with blanks in it cuts the commit's arguments short.
   out('unseeable', '') if $changed_earlier || $redirected || ($separators[$k + 1] // '') eq '$(';
-  parse_commit_args(@w);
+  parse_commit_args($stdin_redirected{$k}, @w);
 }
 PERL
 
@@ -651,6 +713,8 @@ messages=()
 files=()
 reuses=()
 trailers=()
+has_stdin=0
+stdin_message=""
 amend=0
 no_edit=0
 unseeable=0
@@ -665,6 +729,7 @@ while IFS= read -r -d '' key && IFS= read -r -d '' value; do
     file) files+=("$value") ;;
     reuse) reuses+=("$value") ;;
     trailer) trailers+=("$value") ;;
+    stdin) has_stdin=1 stdin_message="$value" ;;
     amend) amend=1 ;;
     no_edit) no_edit=1 ;;
     unseeable) unseeable=1 ;;
@@ -745,8 +810,12 @@ if [ "${#messages[@]}" -gt 0 ]; then
   done
 elif [ "${#files[@]}" -gt 0 ]; then
   message_file="${files[-1]}"
-  [ "$message_file" != - ] || deny_no_message
-  message="$(cat -- "$(to_posix "$message_file")")"
+  if [ "$message_file" = - ]; then
+    [ "$has_stdin" -eq 1 ] || deny_no_message
+    message="$stdin_message"
+  else
+    message="$(cat -- "$(to_posix "$message_file")")"
+  fi
 elif [ "${#reuses[@]}" -gt 0 ]; then
   reuse="${reuses[-1]}"
   case "$reuse" in -*) exit 1 ;; esac   # a revision, never an option
