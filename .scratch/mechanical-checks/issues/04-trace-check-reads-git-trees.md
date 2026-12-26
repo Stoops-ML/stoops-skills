@@ -27,7 +27,7 @@ Status: resolved
 - **Drift check suite**, each run by itself with no other suite running (CPU 4–19% when sampled before and after): 471 s before (394 cases, the integration branch at ticket 03), 516 s after (398 cases). Other runs on a loaded machine (other agents' suites) ranged from 422 s to 903 s and aren't comparable.
 - **Full suite.** `bash tests/all.sh`: all 10 suites pass, `drift-check.test.sh` 398 passed, 650 s (over the 300 s budget).
 - **Differences from the checkouts.**
-  - Every tree is now read with `HEAD`'s `.drift-ignore`. Before, the staged checkout used the staged one. So a commit that adds a `.drift-ignore` pattern is checked without it: a `/conform` install or an added pattern that hides a stale Citation only takes effect from the next commit.
+  - Every tree is now read with `HEAD`'s `.drift-ignore`. Before, the staged checkout used the staged one. So a commit that adds a `.drift-ignore` pattern is checked without it: an added pattern that hides a stale Citation only takes effect from the next commit. The exception, added on 2026-12-26 after review: while `HEAD` has no requirements README, the commit installs the workflow and its own `.drift-ignore` applies.
   - Blobs are read as git stores them, so `ident`, `working-tree-encoding` and `eol` attributes no longer change what the check reads.
   - A Citation in a symlink's target is no longer read (`git grep` passes over symlinks).
   - Dot files such as `docs/requirements/.draft.md` are now area files for the trace check too, as they already were for the "shall" check.

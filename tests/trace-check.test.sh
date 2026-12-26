@@ -524,6 +524,21 @@ file docs/requirements/.drift-ignore 'tests/'
 expect_tree "tree: the tree being checked can't exempt its own test files" 1 \
 'tests/new.test.sh: req-aut-405: undefined' "$(snapshot)" "$base"
 
+# The one exception: while HEAD has no requirements README, the commit installs
+# the workflow, and its own .drift-ignore applies.
+new_repo install
+file vendor/x.py '# req-zzz-001'
+git reset -q -- docs; commit; base="$(snapshot)"
+git add docs
+file docs/requirements/.drift-ignore 'vendor/'
+expect_tree "tree: an install commit's own .drift-ignore applies" 0 '' "$(snapshot)" "$base"
+
+new_repo installunborn
+file vendor/x.py '# req-zzz-001'
+file docs/requirements/.drift-ignore 'vendor/'
+git add docs
+expect_tree "tree: so does the one in a repo's first commit" 0 '' "$(snapshot)"
+
 # CRLF blobs and .gitattributes give the findings the LF blobs do.
 new_repo treecrlf
 req authentication.md req-aut-001 implemented 'test: tests/a.test.sh "req-aut-001 a"'

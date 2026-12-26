@@ -1726,6 +1726,18 @@ if case_start "trace: a commit can't hide a Citation with its own .drift-ignore:
   case_end
 fi
 
+if case_start "trace: the commit that installs the workflow applies its own .drift-ignore" seed; then
+  write_and_stage vendor/x.py '# req-zzz-001'
+  git commit -q -m 'Vendor'
+  write_and_stage docs/requirements/README.md '# Requirements'
+  run_hook Bash 'git commit -m "Adopt requirements"'
+  assert_deny "$(deny_trace 'vendor/x.py: req-zzz-001: undefined')"
+  write_and_stage docs/requirements/.drift-ignore 'vendor/'
+  run_hook Bash 'git commit -m "Adopt requirements"'
+  assert_allow
+  case_end
+fi
+
 if case_start "trace: a test fixture holding a made-up ID can be committed once .drift-ignore lists it" traced; then
   write_and_stage tests/fixtures/sample.txt 'made-up req-aut-010'
   run_hook Bash 'git commit -m "Add fixture"'

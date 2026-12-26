@@ -57,7 +57,9 @@
 # Git trees: <tree> (any tree-ish) is read in place of the working tree, from
 # git's objects, with no checkout: "tracked" means in the tree, and content is
 # the blob's, so line endings and .gitattributes play no part. .drift-ignore is
-# read from HEAD, so the tree being checked can't exempt its own files.
+# read from HEAD, so the tree being checked can't exempt its own files. The one
+# exception: while HEAD has no requirements README (or there is no commit), the
+# tree installs the workflow, and its own .drift-ignore is read.
 # With <base> trees, only the findings that no base has are printed (a base the
 # check can't read counts as having none), and nothing is checked (exit 0)
 # unless a file differing between <tree> and the first base can change a trace:
@@ -167,8 +169,20 @@ if [ "${#trees[@]}" -eq 0 ]; then
   if [ -f "$ignore_file" ]; then
     drift_ignore="$(cat -- "$ignore_file")" || fail "can't read $ignore_file"
   fi
-elif git rev-parse -q --verify "HEAD:$ignore_file" >/dev/null 2>&1; then
-  drift_ignore="$(git cat-file blob "HEAD:$ignore_file")" || fail "can't read $ignore_file at HEAD"
+else
+  # HEAD's, unless HEAD has no requirements README: then the tree installs the
+  # workflow, and there is nothing older to hold it to.
+  ignore_rev=HEAD
+  if readme="$(git ls-tree --name-only --full-tree HEAD -- docs/requirements/README.md 2>/dev/null)"; then
+    [ -n "$readme" ] || ignore_rev="${trees[0]}"
+  elif git rev-parse -q --verify HEAD >/dev/null; then
+    fail "can't read HEAD"
+  else
+    ignore_rev="${trees[0]}"   # no commit yet
+  fi
+  if git rev-parse -q --verify "$ignore_rev:$ignore_file" >/dev/null 2>&1; then
+    drift_ignore="$(git cat-file blob "$ignore_rev:$ignore_file")" || fail "can't read $ignore_file"
+  fi
 fi
 matching_paths "$scratch/match" "${drift_ignore//$'\r'/}" < "$scratch/candidates" > "$scratch/ignored" ||
   fail "can't match the .drift-ignore patterns"
