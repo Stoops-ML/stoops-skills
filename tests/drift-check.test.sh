@@ -729,6 +729,19 @@ git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x
     fi
   done
 
+  # A substitution the hook can't find the end of doesn't hide what follows it.
+  if [ "$TOOL" = Bash ]; then
+    for COMMAND in 'x="$(echo $'\''it\'\''s'\'')"; git commit -m "Add app"' 'echo $'\''a\'\''b'\''; git commit -m "Add app"' \
+      $'echo "$(cat <<EOF\nit\'s\nEOF)"; git commit -m "Add app"'; do
+      if case_start "$TOOL: substitution: the commit after \`${COMMAND//$'\n'/ ⏎ }\` is still checked" adopted; then
+        stage src/app.ts
+        run_hook Bash "$COMMAND"
+        assert_deny "$(deny_1 'src/app.ts')"
+        case_end
+      fi
+    done
+  fi
+
   # The word around a substitution stays one word, and what follows it is read.
   if case_start "$TOOL: substitution: the command around one is read whole" adopted; then
     stage src/app.ts

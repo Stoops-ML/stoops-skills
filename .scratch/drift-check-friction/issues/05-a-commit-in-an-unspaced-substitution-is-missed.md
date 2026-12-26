@@ -16,7 +16,7 @@ The likely cause, from reading the parser and not yet confirmed: the `(` after `
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Comments
 
@@ -71,4 +71,6 @@ A commit the shell runs from a substitution is checked as the same commit on its
 
 ## Notes
 
-2026-12-26, base `030b065`. The parser now reads what each substitution runs as a script of its own and keeps the word around it whole. `bash tests/all.sh --since 030b065` and `bash tests/all.sh` pass; `drift-check.test.sh`: 481 passed, 0 failed.
+2026-12-26, base `030b065`. The parser now reads what each substitution runs as a script of its own and keeps the word around it whole. `bash tests/all.sh --since 030b065` and `bash tests/all.sh` pass; `drift-check.test.sh`: 484 passed, 0 failed (after the review fix).
+
+Review: two forms denied before this change had become allowed (a `$'...'` string with `\'`, and a heredoc closed by `EOF)`, each inside `"$(...)"`); both fixed, with cases. Left as before: a `case` pattern's `)` inside a quoted `$(...)` still hides the commit in that arm.

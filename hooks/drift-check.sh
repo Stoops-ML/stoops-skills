@@ -133,10 +133,9 @@ sub multiline_message {
   if (!$powershell && $rest =~ /^\$\(\s*cat\s+<<(-?)\s*(['"]?)(\w+)\2[ \t]*\r?\n(.*?)\r?\n\t*\3[ \t]*\r?\n\s*\)/s) {
     my ($strip, $quoted, $body, $length) = ($1, $2, $4, $+[0]);
     $body =~ s/^\t+//mg if $strip;
-    my $expands = !$quoted && ($body =~ /[`\\]/ || grep { expansion_at($_, $body) } indexes($body));
-    # One whose body runs something is read as any other substitution.
-    return if $expands;
-    return ($body, $length, $expands);
+    # One whose body the shell would change is read as any other substitution.
+    return if !$quoted && ($body =~ /[`\\]/ || grep { expansion_at($_, $body) } indexes($body));
+    return ($body, $length, 0);
   }
   if ($powershell && $rest =~ /^@(['"])[ \t]*\r?\n(.*?)\r?\n\1@/s) {
     my ($quote, $body, $length) = ($1, $2, $+[0]);
@@ -240,19 +239,22 @@ my @c = split //, $command;
 
 # Reads the substitution that opens at position $_[0] with a ( or a backtick,
 # files its script under the segment being read, and returns the position of its
-# closer; one that never closes runs to the end.
+# closer. Where no closer is found (the syntax is wrong, or more than the hook
+# parses), returns undef: the caller reads on as if nothing opened here, so what
+# follows isn't swallowed.
 sub substitution {
   my ($at) = @_;
   my ($script, $end) = read_script($at + 1, $c[$at] eq '(' ? ')' : '`');
+  return undef if $end >= @c;
   push @{ $substituted{$#segments} }, $script;
-  return $end < @c ? $end : $#c;
+  return $end;
 }
 
 # Adds the substitution at position $_[1], opened by the ( or backtick at
 # position $_[0], to the word being read, and returns where it ends.
 sub substituted_word {
   my ($open, $from) = @_;
-  my $end = substitution($open);
+  my $end = substitution($open) // return undef;
   ($word, $in_word, $expands) = ($word . substr($command, $from, $end - $from + 1), 1, 1);
   return $end;
 }
@@ -278,7 +280,7 @@ sub read_script {
       while ($raw =~ /^@"/ && $raw =~ /(`.)|\$\(/gs) {
         next if defined $1;
         my $open = $i + $-[0] + 1;
-        $done = substitution($open) if $open > $done;
+        $done = substitution($open) // $done if $open > $done;
       }
       $i += $length - 1;
     } elsif (!$in_word && $ch eq '#' && !(!$powershell && @unclosed && $unclosed[-1] eq '}')) {
@@ -299,14 +301,18 @@ sub read_script {
       $i += $length - 1;
     } elsif ($ch eq '`' && $closer eq '`') {
       last;
-    } elsif (!$powershell && $ch eq '`'
-        || $ch eq '(' && ($word =~ /\$$/ || $powershell && ($word =~ /\@$/ || !$in_word && directory_argument()))) {
+    } elsif ((!$powershell && $ch eq '`'
+          || $ch eq '(' && ($word =~ /\$$/ || $powershell && ($word =~ /\@$/ || !$in_word && directory_argument())))
+        && defined(my $closed = substituted_word($i, $i))) {
       # A substitution, or a directory PowerShell works out in ( … ): part of one
       # word, so what follows it still belongs to the command around it.
-      $i = substituted_word($i, $i);
+      $i = $closed;
     } elsif ($ch eq "'") {
       $in_word = 1;
+      # In Bash's $'…' a backslash escapes, so \' doesn't close it.
+      my $ansi = !$powershell && $i && $c[$i - 1] eq '$' && ($i < 2 || $c[$i - 2] ne '\\');
       while (++$i < @c) {
+        if ($ansi && $c[$i] eq '\\' && $i + 1 < @c) { $word .= $c[$i] . $c[++$i]; next }
         if ($c[$i] eq "'") {
           if ($powershell && $i + 1 < @c && $c[$i + 1] eq "'") { $word .= "'"; $i++; next }
           last;
@@ -321,15 +327,17 @@ sub read_script {
         if ($d eq '"') { $word .= '"'; $i++; next }
         if ($d eq '$' && $i + 1 < @c && $c[$i + 1] eq '(') {
           my @message = $powershell ? () : multiline_message($i);
-          if (!@message) { $i = substituted_word($i + 1, $i); next }
-          my ($body, $length, $body_expands) = @message;
-          $word .= $body;
-          $expands ||= $body_expands;
-          $i += $length - 1;
-          next;
+          if (@message) {
+            my ($body, $length, $body_expands) = @message;
+            $word .= $body;
+            $expands ||= $body_expands;
+            $i += $length - 1;
+            next;
+          }
+          if (defined(my $closed = substituted_word($i + 1, $i))) { $i = $closed; next }
         }
-        if (!$powershell && $d eq '`') { $i = substituted_word($i, $i); next }
-        $expands = 1 if $d eq '$' && expansion_at($i, $command);
+        if (!$powershell && $d eq '`' && defined(my $closed = substituted_word($i, $i))) { $i = $closed; next }
+        $expands = 1 if $d eq '$' && expansion_at($i, $command) || !$powershell && $d eq '`';
         if (!$powershell && $d eq '\\' && $i + 1 < @c && $c[$i + 1] =~ /[\\"\$`\n]/) {
           $i++;
           $word .= $c[$i] unless $c[$i] eq "\n";
@@ -382,7 +390,7 @@ sub read_script {
       # redirects standard input.
       $stdin_redirected{$#segments} = 1 if !$powershell && $ch eq '<';
       $in_word = 1;
-      $expands = 1 if $ch eq '$' && expansion_at($i, $command);
+      $expands = 1 if $ch eq '$' && expansion_at($i, $command) || !$powershell && $ch eq '`';
       $word .= $ch;
     }
   }
