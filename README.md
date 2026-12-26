@@ -63,8 +63,8 @@ flowchart TD
     fog(["Big foggy effort"]) --> way["/wayfinder"]
 
     way --> spec
-    grill --> spec
-    grill -- "small idea: no Spec or tickets" --> impl
+    grill -- "takes more than one session" --> spec
+    grill -- "fits in this session: no Spec or tickets" --> impl
     triage -- "agent-ready ticket" --> impl
 
     subgraph REQ ["Requirements first"]
