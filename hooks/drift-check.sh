@@ -209,7 +209,15 @@ sub skip_heredocs {
     my ($start, $end) = ($-[0], $+[0]);
     my $body = substr $command, $from, $start - $from;
     $body =~ s/^\t+//mg if $strip;
-    $open->[3] = $body;
+    # The body is kept only where bash surely ends it on this line: a closing
+    # line ends in CR just when the opener's line does (the command's last line
+    # may have neither), and no line before it starts "EOF)", which ends the
+    # body inside $( ).
+    my $crlf = substr($command, $_[0] - 1, 1) eq "\r";
+    my $close = substr $command, $start, $end - $start;
+    $open->[3] = $body
+      if ($close =~ /\r/ ? $crlf : !$crlf || $close !~ /\n/)
+      && $body !~ /^\Q$delimiter\E[ \t]*\)/m;
     my $run = $quoted ? '' : substitutions(substr $command, $from, $start - $from);
     if (!defined $run) { $from = $end; next }
     substr($command, $from, $end - $from) = $run;
@@ -334,6 +342,9 @@ for (my $i = 0; $i < @c; $i++) {
   } elsif ($ch =~ /\s/) {
     $end_word->();
   } else {
+    # A Bash `<` that nothing above read, such as one glued to a word, still
+    # redirects standard input.
+    $stdin_redirected{$#segments} = 1 if !$powershell && $ch eq '<';
     $in_word = 1;
     $expands = 1 if ($ch eq '$' && expansion_at($i, $command)) || (!$powershell && $ch eq '`');
     $ticks++ if !$powershell && $ch eq '`';
@@ -373,7 +384,8 @@ sub commit_option {
 }
 
 # Whether the shell would change an unquoted heredoc's body: an expansion, or a
-# backslash it processes.
+# backslash it processes. A lone backslash stays as it is, unlike in
+# multiline_message, which counts any.
 sub body_expands {
   my ($body) = @_;
   return $body =~ /`|\$\[|\\[\$`\\\n]/ || grep { expansion_at($_, $body) } indexes($body);

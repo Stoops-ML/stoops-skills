@@ -962,6 +962,22 @@ git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x
       done
       run_hook Bash $'git commit -F - <<A <<\'EOF\'\nx\nA\n'"$TRAILED"$'\nEOF'
       assert_deny "$DENY_NO_MESSAGE"
+      # A second one glued to a word, or one the parser doesn't recognise.
+      for COMMAND in "git commit -F - <<'EOF' -uno<msg.txt" "git commit -F - <<'EOF' -uno<<<x" \
+        "git commit -F - <<'EOF' --date=now<msg.txt" "git commit -F - <<'EOF' --date <>msg.txt"; do
+        feed "$COMMAND" '' "$TRAILED"
+        assert_deny "$DENY_NO_MESSAGE"
+      done
+      run_hook Bash $'git commit -F - <<\'EOF\' -uno<<\'B\'\n'"$TRAILED"$'\nEOF\nother\nB'
+      assert_deny "$DENY_NO_MESSAGE"
+      # Bash may end the body before the line the hook would: at EOF) inside a
+      # substitution, or past a closing line that differs in its CR.
+      run_hook Bash $'x=$( git commit -F - <<\'EOF\'\nSubject\nEOF)\n: <<X\n\n'"$TRAILER"$'\nEOF\nX'
+      assert_deny "$DENY_NO_MESSAGE"
+      run_hook Bash $'git commit -F - <<\'EOF\'\n'"$TRAILED"$'\nEOF\r\nmore\nEOF'
+      assert_deny "$DENY_NO_MESSAGE"
+      run_hook Bash $'git commit -F - <<\'EOF\'\r\n'"$TRAILED"$'\nEOF\nmore\r\nEOF\r\n'
+      assert_deny "$DENY_NO_MESSAGE"
       # On the block around the commit, or on another command.
       feed '{ git commit -F -; }' "<<'EOF'" "$TRAILED"
       assert_deny "$DENY_NO_MESSAGE"

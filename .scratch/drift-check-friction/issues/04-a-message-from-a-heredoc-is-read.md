@@ -6,7 +6,7 @@ This is ordinary work, so under `docs/adr/0003-drift-check-is-a-reminder.md` the
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] A commit whose `-F -`, `-qF -` or `--file=-` is fed by a heredoc (`<<'EOF'`, `<<"EOF"`, `<<\EOF`, `<<EOF`, or `<<-` with any of these) is checked as the same message passed with `-m` would be: allowed with an area file or a valid trailer, denied with message 1 without (`tests/drift-check.test.sh`; the case "a commit fed by one is still denied with message 2" changes)
@@ -20,5 +20,7 @@ This is ordinary work, so under `docs/adr/0003-drift-check-is-a-reminder.md` the
 ## Notes
 
 - `bash tests/all.sh --since dbbdbc1` ran all 10 suites (the untracked `.obsidian/` files select every suite) and passed: `drift-check.test.sh` 432 passed, 0 failed.
-- A heredoc counts only when its `<<` starts a word. One glued to the word before it (`-F -<<'EOF'`) is read as before and stays blocked.
+- A heredoc counts only when its `<<` starts a word. A commit whose only heredoc is glued (`-F -<<'EOF'`) is read as before and stays blocked.
+- Review found that a second redirection glued to an option (`-uno<msg.txt`) was allowed; any such `<` now counts.
+- Documented limit (ADR 0003): an arithmetic shift by a variable before the commit (`(( 1<<EOF ))`) is taken for a heredoc, and can take the commit's body.
 - `README.md` § The drift check says where the message is read from.
