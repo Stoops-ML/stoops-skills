@@ -13,7 +13,7 @@ Stop first if the working tree has uncommitted changes to the docs on the list, 
 
 Read the paths under `## Legacy requirements docs` in `.scratch/conform/progress.md`.
 
-When `progress.md` records no such section, propose a list now, with the rules of step 4's second paragraph in `SKILL.md` (the confirmed patterns are those under `## Legacy ID patterns`), plus every doc path named in a `Source:` line of the area files under `docs/requirements/`, bare or pinned (` @ <sha>` dropped), that names a doc in the sense of item 4 of "Upgrade" in `${CLAUDE_PLUGIN_ROOT}/skills/conform/rerun.md` and still exists. The user edits the list until they confirm it. A confirmed empty list ends the step: say there is nothing to retire and change nothing. Otherwise write the section, `State: pending` and the paths, before `## ADRs` (or before `## Open items` when there is no `## ADRs`).
+When `progress.md` records no such section, propose a list now, with the rules of step 4's second paragraph in `SKILL.md` (the confirmed patterns are those under `## Legacy ID patterns`), plus every doc path named in a `Source:` line of the area files under `docs/requirements/`, bare or pinned (values split on `; `, ` @ <sha>` dropped), that names a doc in the sense of item 4 of "Upgrade" in `${CLAUDE_PLUGIN_ROOT}/skills/conform/rerun.md` and still exists. The user edits the list until they confirm it. A confirmed empty list ends the step: say there is nothing to retire and change nothing. Otherwise write the section, `State: pending` and the paths, before `## ADRs` (or before `## Open items` when there is no `## ADRs`).
 
 Keep only the listed paths that still exist in the working tree; report the others as already gone.
 
@@ -69,7 +69,7 @@ Propose one fix per link, whichever leaves the reader somewhere useful:
 - **Pinned path**: the link becomes plain text naming `` `<path> @ <sha>` ``, `<sha>` being `git rev-parse HEAD` (the last commit holding the doc), with a note that the doc was deleted, so the reader knows to use `git show`.
 - **The requirement or ADR that replaced it**: a link to the area file under `docs/requirements/` naming the Requirement ID, or to the ADR, when one requirement, Area or ADR (step 3's included) now holds what the link pointed at.
 
-A bare `Source:` line naming a listed doc counts as a link: its fix is the pin of item 4 of "Upgrade" in `rerun.md` (the commit that added that line).
+A bare value on a `Source:` line naming a listed doc counts as a link: its fix is the pin of item 4 of "Upgrade" in `rerun.md` (the commit that added that line).
 
 Legacy ID tokens (such as `AUTH-12`) are not links: they stay as written everywhere, since they trace through the requirements that carry them.
 

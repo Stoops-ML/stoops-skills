@@ -16,14 +16,16 @@ Requirements in `docs/requirements/` must describe the code as it is. See
 4. Status:
    - Flag code that lands for a requirement still *proposed*.
    - Flag a requirement still *approved* at the end of the range when code for
-     it also lands in the range. With no code for it in the range, *approved*
+     it also lands in the range: code written or changed to satisfy it, not a
+     refactor or a Citation alone. With no such code in the range, *approved*
      is fine.
    - Flag an *implemented* requirement with verification method "test" whose
-     pass criterion names no test, or a test that does not exist. Inspection,
+     pass criterion, other than `TBD`, names no test that exists. Inspection,
      analysis and demonstration need no test.
-   - Flag a test added in the range for a requirement when its name lacks its
-     Requirement ID, whatever its `Source:`. Tests that existed before the
-     range keep their names.
+   - Flag a test added in the range that checks a requirement, listed in its
+     Verification or not, when its name lacks its Requirement ID, whatever its
+     `Source:`. Tests that existed before the range keep their names; one
+     renamed in the range counts as added.
    - Flag an *implemented* requirement whose pass criterion is still `TBD`.
 5. In each area file the range touches:
    - Per requirement: no "shall", more than one behaviour in one statement,

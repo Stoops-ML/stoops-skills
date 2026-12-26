@@ -80,7 +80,7 @@ echo "$source_attr" | grep -q -F 'one allowed edit' && echo "$source_attr" | gre
 echo "$source_attr" | grep -q -F 'appended to the same `Source:` line after `; `' && ok "README says how a second source is added" || fail 'README Source must say a second source is appended to the same `Source:` line after `; `'
 echo "$source_attr" | grep -q -F '`fix: <one-line description>`' && echo "$source_attr" | grep -q -F 'bug fix with no ticket' && ok "README gives the Source of a bug fix with no ticket" || fail 'README Source must give `fix: <one-line description>` for a bug fix with no ticket'
 lines "$section" | grep -E '^4\. ' | grep -q -F '`fix: <one-line description>`' && ok "rule 4 gives the Source of a fix with no ticket" || fail 'rule 4 must give `fix: <one-line description>` as the source of a fix with no ticket'
-lines "$readme" | grep -F -- '- **Rationale**' | grep -q -F 'docs/adr/'&& ok "README says a Rationale may link to an ADR" || fail "README Rationale must describe the ADR link"
+lines "$readme" | grep -F -- '- **Rationale**' | grep -q -F 'docs/adr/' && ok "README says a Rationale may link to an ADR" || fail "README Rationale must describe the ADR link"
 lines "$readme" | grep -F -- '- **Rationale**' | grep -q -F 'drift check ignores it' && ok "README says the drift check ignores the ADR link" || fail "README must say the drift check ignores the ADR link"
 # The one allowed mention is the legacy requirements docs step's list of directories it never proposes from.
 stories_mentions="$(grep -rn -F 'docs/stories' "$ROOT/skills/conform" | grep -v -F '`docs/stories/`, `docs/adr/` and `docs/agents/`' || true)"
@@ -96,7 +96,7 @@ lines "$readme" | grep -q -x '## Conventions' && ok "README has ## Conventions" 
 
 [ "$(lines "$T/coding-standards-requirements.md" | head -1)" = "## Requirements" ] && ok "CODING_STANDARDS text starts with ## Requirements" || fail "CODING_STANDARDS text heading"
 cs="$(lines "$T/coding-standards-requirements.md" | tr '\n' ' ' | tr -s ' ')"
-for w in 'a test added in the range' 'name lacks its Requirement ID' 'whatever its `Source:`' 'code for it also lands in the range' 'no "shall"' 'more than one behaviour in one statement' 'a requirement whose `Source:` names a path that does not exist' '`<path> @ <sha>`' '`git show <sha>:<path>`' 'after `; `' '`conform (…)`' '`fix: …`' 'area files the range does not touch'; do
+for w in 'a test added in the range' 'name lacks its Requirement ID' 'whatever its `Source:`' 'code for it also lands in the range' 'written or changed to satisfy it' 'renamed in the range counts as added' 'no "shall"' 'more than one behaviour in one statement' 'a requirement whose `Source:` names a path that does not exist' '`<path> @ <sha>`' '`git show <sha>:<path>`' 'after `; `' '`conform (…)`' '`fix: …`' 'area files the range does not touch'; do
   echo "$cs" | grep -q -F "$w" && ok "CODING_STANDARDS text mentions '$w'" || fail "CODING_STANDARDS text must mention '$w'"
 done
 

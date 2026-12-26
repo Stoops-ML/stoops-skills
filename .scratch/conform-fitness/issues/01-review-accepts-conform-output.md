@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] A `<path> @ <sha>` source that `git show` can read is not flagged; one it can't read is
 - [x] A Requirement ID is demanded only in the names of tests added in the range, whatever the `Source:`
@@ -19,3 +19,4 @@
 - Format v12 to v13. The v12 README, `CLAUDE.md` section and review text are frozen in `tests/fixtures/`.
 - Conventions trial, 2026-12-27, in `../stoops-trial-fitness-01` (a copy of `stoops-trial-08` at `main`), with the reworked `tests/conventions-trial-seed.sh`. The seed built the repo's commits, so they were not checked against the drift check. Both `/code-review` axes ran as sub-agents following the skill. Standards raised all 11 seeded faults and none of the OK cases; Spec flagged none of the OK cases.
 - Full run: every suite passed (`drift-check.test.sh` 484 passed, 0 failed).
+- After the review fixes reworded rule 4 of the review text, the seed was re-run and the Standards axis repeated: all 11 faults raised, none of the OK cases.

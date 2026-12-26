@@ -43,6 +43,9 @@ fi
 $G switch -q -c seeded
 
 commit() { git add -A; $G commit -q -m "$1"; }
+edit() { # <file> <perl substitution>: fails when nothing matches, so no case is silently lost
+  perl -0pi -e "$2 or die qq(no match in the seeded file\n)" "$1"
+}
 req() { # id title statement status rationale verification [source]
   printf '\n### %s: %s\n\n%s\n\n- Status: %s\n- Rationale: %s\n- Verification: %s\n- Source: %s\n' "$1" "$2" "$3" "$4" "$5" "$6" "${7:-$SPEC}" >> "$A"
 }
@@ -71,22 +74,22 @@ commit "Base: retire the sign-in notes"
 base="$(git rev-parse HEAD)"
 
 # --- the reviewed range ---
-perl -pi -e 's/LOCK_THRESHOLD = 5/LOCK_THRESHOLD = 6/' src/auth/login.py
+edit src/auth/login.py 's/LOCK_THRESHOLD = 5/LOCK_THRESHOLD = 6/'
 commit "Tune lock constant
 
 Requirements: unchanged — constant tuning only"
 
 req req-aut-007 "Locked message" 'When sign-in is refused because the account is locked, the system shall tell the user to try again later.' proposed 'Users need to know what to do next.' 'test: TBD'
-perl -pi -e 's/raise PermissionError\("account locked"\)/raise PermissionError("account locked; try again later")/' src/auth/login.py
+edit src/auth/login.py 's/raise PermissionError\("account locked"\)/raise PermissionError("account locked; try again later")/'
 commit "Say when to retry (req-aut-007)"
 
 req req-aut-008 "Lock expiry" 'When 30 minutes pass after the last failure, the system shall unlock the account.' approved 'Locks must not be permanent.' 'test: TBD'
-perl -0pi -e 's/(def login\(user, pw, store\):\n)/$1    if store.minutes_since_failure(user) >= 30:  # req-aut-008\n        store.clear_failures(user)\n/' src/auth/login.py
-perl -0pi -e 's/(    def clear_failures)/    def minutes_since_failure(self, user):\n        return 0\n\n$1/' tests/test_auth.py
+edit src/auth/login.py 's/(def login\(user, pw, store\):\n)/$1    if store.minutes_since_failure(user) >= 30:  # req-aut-008\n        store.clear_failures(user)\n/'
+edit tests/test_auth.py 's/(    def clear_failures)/    def minutes_since_failure(self, user):\n        return 0\n\n$1/'
 commit "Expire locks after 30 minutes (req-aut-008)"
 
 req req-aut-009 "Trim user name" 'When a user name has surrounding spaces, the system shall ignore them.' implemented 'Pasted names often carry spaces.' 'test: tests/test_auth.py "req-aut-009 trims user name"'
-perl -0pi -e 's/(def login\(user, pw, store\):\n)/$1    user = user.strip()  # req-aut-009\n/' src/auth/login.py
+edit src/auth/login.py 's/(def login\(user, pw, store\):\n)/$1    user = user.strip()  # req-aut-009\n/'
 commit "Trim user names (req-aut-009)"
 
 req req-aut-010 "Count failures per user" 'When a failure is recorded, the system shall count it against that user only.' implemented 'Failures of one user must not lock others.' 'test: TBD'
@@ -102,7 +105,7 @@ req req-aut-014 "Lockout notice" 'When an account becomes locked, the system sha
 commit "Approve lock time (req-aut-014)"
 
 req req-aut-015 "Refuse empty password" 'If the password is empty, the system shall refuse sign-in with a "bad password" error.' implemented 'An empty password must never match.' 'test: tests/test_auth.py "test_empty_password_refused"' 'fix: refuse an empty password'
-perl -0pi -e 's/(def login\(user, pw, store\):\n)/$1    if not pw:  # req-aut-015\n        raise ValueError("bad password")\n/' src/auth/login.py
+edit src/auth/login.py 's/(def login\(user, pw, store\):\n)/$1    if not pw:  # req-aut-015\n        raise ValueError("bad password")\n/'
 printf '\n\ndef test_empty_password_refused():\n    with pytest.raises(ValueError):\n        login("u", "", Store())\n' >> tests/test_auth.py
 commit "Refuse an empty password (req-aut-015)"
 
