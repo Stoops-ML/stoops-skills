@@ -164,8 +164,8 @@ got="$(lines "$readme_md" | grep -E '^## ' | sed 's/^## //' | paste -sd'|' -)"
 flow="$(lines "$readme_md" | sed -n '/^## The flow, idea to ship$/,/^Walking through it:$/p')"
 echo "$flow" | grep -q -F 'impl -- "next ticket, after /clear" --> impl' && echo "$flow" | grep -q -F 'impl --> ship' && ok "flow diagram leads /implement to the next ticket or /pr" || fail "flow diagram must lead /implement to the next ticket and to /pr"
 echo "$flow" | grep -q -F 'diag --> ship' && ! echo "$flow" | grep -q -F 'code-review' && ok "flow diagram has no review step for the user" || fail "flow diagram must lead /diagnosing-bugs to /pr with no /code-review step"
-step5="$(lines "$readme_md" | grep -E '^5\. \*\*Review and ship\.')"
-echo "$step5" | grep -q -F 'Claude reviews' && echo "$step5" | grep -q -F '/mattpocock-skills:code-review' && ! echo "$step5" | grep -q -F 'yourself. ' && ok "README step 5 says Claude runs the review" || fail "README step 5 must say Claude runs /mattpocock-skills:code-review"
+review_step="$(lines "$readme_md" | grep -E '^[0-9]+\. \*\*Review and ship\.')"
+echo "$review_step" | grep -q -F 'Claude reviews' && echo "$review_step" | grep -q -F '/mattpocock-skills:code-review' && ! echo "$review_step" | grep -q -F 'yourself. ' && ok "README review step says Claude runs the review" || fail "README review step must say Claude runs /mattpocock-skills:code-review"
 
 matt="$(ls -d "$HOME"/.claude/plugins/cache/*/mattpocock-skills/*/skills/*/* 2>/dev/null | xargs -n1 basename 2>/dev/null)"
 if [ -z "$matt" ]; then

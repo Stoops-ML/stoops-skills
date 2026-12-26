@@ -47,14 +47,17 @@ bash tests/drift-check.test.sh drift-ignore
 
 ## The flow, idea to ship
 
+Set up each repo first, new or existing: run `/setup-matt-pocock-skills`, then `/conform` (see [Conforming an existing repo](#conforming-an-existing-repo)). `/conform` installs the Requirements conventions; without it nothing enforces them.
+
 Follow the diagram: it shows what **you** do, in order. It is not a map of the steps inside each skill, so what a skill or Claude does on its own, such as updating requirements or marking a ticket `resolved`, isn't drawn.
 
 ```mermaid
 flowchart TD
-    setup["/setup-matt-pocock-skills"] --> conform["/conform"]
-    conform --> idea(("Idea"))
+    subgraph SETUP ["Once per repo"]
+        setup["/setup-matt-pocock-skills"] --> conform["/conform"]
+    end
 
-    idea --> grill["/grill-with-docs"]
+    idea(("Idea")) --> grill["/grill-with-docs"]
     bug(["Something is broken"]) --> diag["/diagnosing-bugs"]
     issues(["Issue backlog"]) --> triage["/triage"]
     fog(["Big foggy effort"]) --> way["/wayfinder"]
@@ -87,12 +90,11 @@ flowchart TD
 
 Walking through it:
 
-1. **Set up.** Run `/setup-matt-pocock-skills` once per repo, then run `/conform` in every repo, new or existing (see [Conforming an existing repo](#conforming-an-existing-repo)). It installs the Requirements conventions; without it nothing enforces them.
-2. **Shape the idea.** A scoped idea goes through `/grill-with-docs`; one small enough to build in that same session goes straight to `/implement`, with no Spec or tickets. A big, foggy effort goes through `/wayfinder` first, which charts a map and then joins the flow at `/to-spec`.
-3. **Write the Spec and tickets.** `/to-spec` writes the Spec and the new requirements as *proposed*. `/to-tickets` splits it into tickets; each ticket's first criterion is the requirements-first step.
-4. **Implement.** Pick one of two routes. `/implement` works one ticket: requirement, then tests, then code. Pick it to review each ticket before the next one starts. `/implement-spec` works all of a Spec's tickets in one run: subagents build the unblocked ones in parallel, each in its own worktree, and their work is merged onto one integration branch. Pick it to have the whole Spec built without stopping between tickets. It reviews once, at the end, rather than after each ticket, so its tickets are marked `resolved` before the review, where `/implement` resolves a ticket after it is committed and reviewed. Bugs and backlog issues skip the Spec. `/diagnosing-bugs` fixes the bug itself, restoring an existing requirement or writing one. `/triage` leaves an agent-ready ticket for `/implement`. A requirement written without a Spec goes straight in as *approved*.
-5. **Review and ship.** You don't run the review: after `/implement` or `/diagnosing-bugs` has committed, Claude reviews the work itself with `/mattpocock-skills:code-review`, over every commit since the one it started from. It fixes the findings in a follow-up commit, and only then resolves the ticket. `/implement` asks for a review before it commits, but `/code-review` compares only committed work, so Claude skips that one and reviews once, after committing. `/implement-spec` runs its own review on its integration branch. Then `/pr` or a merge lands the work. If you ever run the review yourself, type the full name: plain `/code-review` is Claude Code's built-in review, a different skill. Elsewhere in this README, `/code-review` means Matt's.
-6. **Close out.** `/retro`, then `/clear` for a fresh context and the next idea.
+1. **Shape the idea.** A scoped idea goes through `/grill-with-docs`; one small enough to build in that same session goes straight to `/implement`, with no Spec or tickets. A big, foggy effort goes through `/wayfinder` first, which charts a map and then joins the flow at `/to-spec`.
+2. **Write the Spec and tickets.** `/to-spec` writes the Spec and the new requirements as *proposed*. `/to-tickets` splits it into tickets; each ticket's first criterion is the requirements-first step.
+3. **Implement.** Pick one of two routes. `/implement` works one ticket: requirement, then tests, then code. Pick it to review each ticket before the next one starts. `/implement-spec` works all of a Spec's tickets in one run: subagents build the unblocked ones in parallel, each in its own worktree, and their work is merged onto one integration branch. Pick it to have the whole Spec built without stopping between tickets. It reviews once, at the end, rather than after each ticket, so its tickets are marked `resolved` before the review, where `/implement` resolves a ticket after it is committed and reviewed. Bugs and backlog issues skip the Spec. `/diagnosing-bugs` fixes the bug itself, restoring an existing requirement or writing one. `/triage` leaves an agent-ready ticket for `/implement`. A requirement written without a Spec goes straight in as *approved*.
+4. **Review and ship.** You don't run the review: after `/implement` or `/diagnosing-bugs` has committed, Claude reviews the work itself with `/mattpocock-skills:code-review`, over every commit since the one it started from. It fixes the findings in a follow-up commit, and only then resolves the ticket. `/implement` asks for a review before it commits, but `/code-review` compares only committed work, so Claude skips that one and reviews once, after committing. `/implement-spec` runs its own review on its integration branch. Then `/pr` or a merge lands the work. If you ever run the review yourself, type the full name: plain `/code-review` is Claude Code's built-in review, a different skill. Elsewhere in this README, `/code-review` means Matt's.
+5. **Close out.** `/retro`, then `/clear` for a fresh context and the next idea.
 
 Which skills you type yourself: `/setup-matt-pocock-skills`, `/conform`, `/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/implement-spec`, `/wayfinder`, `/triage`, `/retro` and `/clear` are user-only, so Claude can't start them and will tell you to type them. Claude can run `/diagnosing-bugs`, `/code-review`, `/prototype` and `/pr` itself. `/ticket-board` can be started by either of you.
 
@@ -161,7 +163,7 @@ flowchart TD
 
 ### The rules live in `CLAUDE.md`
 
-There is no requirements skill. `/conform` installs a section into your `CLAUDE.md` (between `stoops-skills:requirements` markers), and `/to-spec`, `/to-tickets` and `/implement` follow it because they read that file. So do the subagents `/implement-spec` starts, so what this section says of `/implement` holds for them too. The one exception is the review in [step 5](#the-flow-idea-to-ship): those subagents skip it, since `/implement-spec` reviews once, on the integration branch. `/conform` also adds a `## Requirements` section to `CODING_STANDARDS.md` for `/code-review`. Don't edit the marked text; `/conform` replaces it whole on every run.
+There is no requirements skill. `/conform` installs a section into your `CLAUDE.md` (between `stoops-skills:requirements` markers), and `/to-spec`, `/to-tickets` and `/implement` follow it because they read that file. So do the subagents `/implement-spec` starts, so what this section says of `/implement` holds for them too. The one exception is the review in [step 4](#the-flow-idea-to-ship): those subagents skip it, since `/implement-spec` reviews once, on the integration branch. `/conform` also adds a `## Requirements` section to `CODING_STANDARDS.md` for `/code-review`. Don't edit the marked text; `/conform` replaces it whole on every run.
 
 ### The drift check
 
