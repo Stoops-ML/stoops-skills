@@ -1777,6 +1777,12 @@ if case_start "trace: a test with no Requirement ID added on the other branch of
   if [ ! -e tests/lock.test.sh ]; then fail "the incoming test should be staged"; fi
   run_hook Bash 'git commit --no-edit'
   assert_allow
+  # One the resolution adds is new to every parent, so the rule did run.
+  write_and_stage tests/more.test.sh 'test "relocks"'
+  sed -i 's|"unlocks"$|&; tests/more.test.sh "relocks"|' docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_trace 'docs/requirements/auth.md: req-aut-001: new test "relocks" in tests/more.test.sh has no live Requirement ID in its name')"
   case_end
 fi
 

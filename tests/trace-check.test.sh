@@ -571,6 +571,15 @@ test "old unlisted"'
   git add -A; commit; base="$(snapshot)"
 }
 
+# also_new: lists one ID-less test that is new, so a case expecting only its
+# finding, $only_new, shows the rule ran and let the rest through.
+also_new() {
+  file tests/z.test.sh 'test "truly new"'
+  req authentication.md req-aut-003 implemented 'test: tests/z.test.sh "truly new"'
+  git add -A
+}
+only_new="$(nameless 003 'truly new' tests/z.test.sh)"
+
 name_repo names
 file tests/b.test.sh 'test "brand new"'
 req authentication.md req-aut-002 implemented 'test: tests/b.test.sh "brand new"'
@@ -610,15 +619,15 @@ $(nameless 002 test_req_aut-002_d tests/b.test.sh)" "$(snapshot)" "$base"
 
 name_repo nameold
 req authentication.md req-aut-002 implemented 'test: tests/a.test.sh "old unlisted"'
-git add -A
-expect_tree "name: an existing test, newly listed, passes" 0 '' "$(snapshot)" "$base"
+also_new
+expect_tree "name: an existing test, newly listed, passes" 1 "$only_new" "$(snapshot)" "$base"
 
 name_repo nameutf8
 file tests/c.test.sh 'test "-v locks — after ünlock"'
 git add -A; commit; base="$(snapshot)"
 req authentication.md req-aut-002 implemented 'test: tests/c.test.sh "-v locks — after ünlock"'
-git add -A
-expect_tree "name: so does one whose name starts with - and isn't ASCII" 0 '' "$(snapshot)" "$base"
+also_new
+expect_tree "name: so does one whose name starts with - and isn't ASCII" 1 "$only_new" "$(snapshot)" "$base"
 
 # An existing test in a file no pattern matches and no Verification named.
 new_repo nameinline
@@ -626,22 +635,22 @@ file src/lib.rs 'fn inline_test() {}'
 req authentication.md req-aut-001 approved 'test: TBD'
 git add -A; commit; base="$(snapshot)"
 sed -i 's|test: TBD|test: src/lib.rs "inline_test"|' docs/requirements/authentication.md
-git add -A
-expect_tree "name: so does one in a file only the new entry makes a test file" 0 '' "$(snapshot)" "$base"
+also_new
+expect_tree "name: so does one in a file only the new entry makes a test file" 1 "$only_new" "$(snapshot)" "$base"
 
 name_repo namesplit
 git rm -q tests/a.test.sh
 file tests/one.test.sh 'test "old listed"'
 file tests/two.test.sh 'test "old unlisted"'
 sed -i 's|tests/a.test.sh "old listed"|tests/one.test.sh "old listed"; tests/two.test.sh "old unlisted"|' docs/requirements/authentication.md
-git add -A
-expect_tree "name: splitting a test file and updating the entries passes" 0 '' "$(snapshot)" "$base"
+also_new
+expect_tree "name: splitting a test file and updating the entries passes" 1 "$only_new" "$(snapshot)" "$base"
 
 name_repo namecopy
 file tests/b.test.sh 'test "old unlisted"'
 req authentication.md req-aut-002 implemented 'test: tests/b.test.sh "old unlisted"'
-git add -A
-expect_tree "name: a name an unchanged test file without IDs holds counts as existing" 0 '' "$(snapshot)" "$base"
+also_new
+expect_tree "name: a name an unchanged test file without IDs holds counts as existing" 1 "$only_new" "$(snapshot)" "$base"
 
 name_repo namerename
 file tests/a.test.sh 'test "old renamed"
@@ -672,6 +681,8 @@ file tests/b.test.sh 'test "brand new"'
 req authentication.md req-aut-001 implemented 'test: tests/b.test.sh "brand new"'
 git add -A
 expect_tree "name: the commit that installs the workflow is exempt" 0 '' "$(snapshot)" "$base"
+expect_tree "name: but not beside a base that can't be read" 1 \
+"$(nameless 001 'brand new' tests/b.test.sh)" "$(snapshot)" "$base" 0000000000000000000000000000000000000000
 
 [ "$failed" = 0 ] && echo "all passed"
 exit "$failed"

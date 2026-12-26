@@ -334,6 +334,9 @@ perl -e '
   my %implemented_reason = (none => "implemented with no Verification", tbd => "implemented with Verification: TBD",
     "test-tbd" => "implemented with test: TBD", bad => "cannot parse Verification");
 
+  # A test: entry on a requirement, as one hash key.
+  sub entry_key { my ($r, $path, $name) = @_; join "\0", $r->{id}, $path, $name }
+
   # The requirements in what $view reads: "area_file" and "defined", to look
   # up an ID; "parsed", each live requirement with its Verification; "listed",
   # every test: entry of any requirement; "paths", the files those name.
@@ -386,7 +389,7 @@ perl -e '
     for my $r (grep { $is_area{$_->{file}} } @reqs) {
       my ($kind, @entries) = verification($r->{ver});
       push @verification_paths, map { $_->[0] } @entries;
-      $listed{ join "\0", $r->{id}, @$_ } = 1 for @entries;
+      $listed{ entry_key($r, @$_) } = 1 for @entries;
       push @parsed, [$r, $kind, @entries] unless $r->{retired};
     }
     return { area_file => \%area_file, defined => \%defined, parsed => \@parsed,
@@ -472,7 +475,7 @@ perl -e '
     print $list map { "$_\0" } @paths;
     close($list) or fail("$scratch/to-match: $!");
     open(STDIN, "<", "$scratch/to-match") or fail("$scratch/to-match: $!");
-    open(my $fh, "-|", $bash, "-c", q{. "$1" && matching_paths "$2" "$(cat "$3")"}, "match",
+    open(my $fh, "-|", $bash, "-c", q{. "$1" && patterns=$(cat "$3") && matching_paths "$2" "$patterns"}, "match",
       $paths_sh, "$scratch/match", $patterns) or fail("can not run bash: $!");
     binmode $fh;
     local $/;
@@ -522,7 +525,7 @@ perl -e '
     for my $view (@views) {
       my $old = eval { requirements($view) } or next;
       $named{$_} = 1 for @{ $old->{paths} };
-      @new = grep { !$old->{listed}{ join "\0", $_->[0]{id}, @$_[1, 2] } } @new;
+      @new = grep { !$old->{listed}{ entry_key(@$_) } } @new;
     }
     for my $view (@views) {
       my %held = map { $_ => 1 } names_in_test_files($view, \%named, map { $_->[2] } @new);

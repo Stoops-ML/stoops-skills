@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Why
 
@@ -92,5 +92,5 @@ Also:
 - Rule 5 in `lib/trace-check.sh`; the deny message's advice now says "put one in a new test's name". Requirements README format v12.
 - **Test files at a base** also count the files the checked tree's Verifications name, not only the base's. Without this an existing test in a file no pattern matches (a Rust `src/lib.rs`), newly listed, would be denied.
 - One `git grep` and one pattern match per base, however many entries are new, so a `/conform` Area commit listing many old tests stays quick.
-- `bash tests/all.sh`: all 10 suites pass, `drift-check.test.sh` 424 passed, 0 failed. It took 561 s, over the 300 s budget.
+- `bash tests/all.sh`: all 10 suites pass, `drift-check.test.sh` 424 passed, 0 failed. After the review fixes it took 683 s, over the 300 s budget.
 - Trial, followed by hand from `skills/conform/rerun.md` (the installed skill is an older copy): on `conform-trial-setup.sh ../stoops-trial-trace08 --installed`, the v1 to v12 upgrade commit was allowed by the hook and `conform-rerun-check.sh <repo> <before> upgrade` passed. `CODING_STANDARDS.md` was left as it was.
