@@ -408,7 +408,7 @@ deny_1() {
 }
 DENY_UNSEEABLE='Drift check can'\''t see what this commit will include. Stage files with git add in a separate command, then run git commit -m "…" with no paths and no -a.'
 DENY_NO_MESSAGE='Drift check needs the commit message up front. Pass it with -m or -F (or -C / --no-edit).'
-DENY_TRAILER='The Requirements trailer must be in the message'\''s final trailer block and give a reason of at least three words: "Requirements: unchanged — <reason>".'
+DENY_TRAILER='The Requirements trailer must be in the message'\''s final trailer block and give a reason of at least three words: "Requirements: unchanged — <reason>", or "Requirements: unchanged (xxx) — <reason>" for one Area.'
 
 # Message 1 as worded for a commit that finishes a merge.
 deny_merge() {
@@ -2622,7 +2622,10 @@ fi
 
 if case_start "owner: exempt files stay exempt whatever claims them" owned; then
   drift_ignore '/src/auth/generated/'
-  stage src/auth/lock.test.ts src/auth/notes.md src/auth/generated/client.ts
+  stage src/auth/lock.test.ts src/auth/notes.md src/auth/generated/client.ts src/auth/lock.ts
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$DENY_AUT"
+  git reset -q src/auth/lock.ts
   run_hook Bash "$(with_trailers)"
   assert_allow
   case_end
@@ -2670,6 +2673,9 @@ if case_start "owner: an unstaged table change claims nothing" owned; then
   stage src/export/csv.ts docs/requirements/auth.md
   run_hook Bash "$(with_trailers)"
   assert_allow
+  git add docs/requirements/README.md
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_areas 'exp export.md src/export/csv.ts')"
   case_end
 fi
 
@@ -2711,6 +2717,17 @@ if case_start "owner: an Area with no paths, or a table with no paths column, be
   stage src/billing/charge.ts docs/requirements/auth.md
   run_hook Bash "$(with_trailers)"
   assert_allow
+  case_end
+fi
+
+if case_start "owner: the Area table is found below another table in the section" owned; then
+  perl -pi -e 's/^## Areas$/## Areas\n\n| Term | Meaning |\n|---|---|\n| Area | A part of the system. |/' docs/requirements/README.md
+  if ! grep -q '| Term |' docs/requirements/README.md; then fail "the legend table should be in the README"; fi
+  git add docs/requirements/README.md
+  git commit -q -m 'Add a legend'
+  stage src/auth/lock.ts docs/requirements/billing.md
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$DENY_AUT"
   case_end
 fi
 

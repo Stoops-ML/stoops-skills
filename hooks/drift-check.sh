@@ -14,7 +14,7 @@
 # trailer that names it, as in "Requirements: unchanged (xxx) — <reason>", or
 # names none. Source no Area claims takes any area file or trailer. Ownership
 # of a path HEAD (an amend: HEAD's parent) has is read from the table there,
-# and of any other path from the staged table (docs/adr/0004).
+# and of any other path from the staged table.
 # A commit that stages an area file is denied when a requirement it adds, or
 # whose Statement it changes, has more than one "shall" (lib/req-check.sh).
 # A commit that stages an area file, the requirements README or a test file is
@@ -774,22 +774,25 @@ PERL
 IFS= read -r -d '' AREA_TABLE <<'PERL' || [ -n "$AREA_TABLE" ]   # 1 at EOF; empty fails
 binmode STDIN;
 binmode STDOUT;
-my ($in_areas, $header, $column);
+my ($in_areas, $column);
 while (my $line = <STDIN>) {
   $line =~ s/\r?\n\z//;
   if ($line =~ /^##\s/) {
     $in_areas = $line =~ /^##\s+Areas\s*$/;
-    ($header, $column) = ();
+    undef $column;
     next;
   }
   next unless $in_areas && $line =~ s/^\s*\|//;
   $line =~ s/\|\s*$//;
   my @cells = map { s/\A\s+|\s+\z//gr } split /(?<!\\)\|/, $line, -1;
-  if (!$header++) {
-    ($column) = grep { lc $cells[$_] eq 'paths' } 0 .. $#cells;
+  # A header is a row with a "Paths" cell that isn't an Area's own row, so
+  # another table above the Area table doesn't hide it.
+  if (@cells && $cells[0] !~ /^[a-z]{3}$/) {
+    my ($at) = grep { lc $cells[$_] eq 'paths' } 0 .. $#cells;
+    $column = $at if defined $at;
     next;
   }
-  next unless defined $column && @cells > $column && @cells >= 3 && $cells[0] =~ /^[a-z]{3}$/;
+  next unless defined $column && @cells > $column && @cells >= 3;
   my $file = $cells[2] =~ /^\[[^\]]*\]\(([^)\s]+)\)$/ ? $1 : $cells[2];
   $file =~ s{^\./}{};
   my @patterns = grep { length } map { s/\A[\s`]+|[\s`]+\z//gr } split /,/, $cells[$column];
@@ -1393,7 +1396,7 @@ trailer_lines="$(printf '%s' "$message" | perl -e "$TRAILER_CHECK" -- "${trailer
 case "$trailer_status" in
   0) exit 0 ;;
   1) ;;
-  2) deny "The Requirements trailer must be in the message's final trailer block and give a reason of at least three words: \"Requirements: unchanged — <reason>\"." ;;
+  2) deny "The Requirements trailer must be in the message's final trailer block and give a reason of at least three words: \"Requirements: unchanged — <reason>\", or \"Requirements: unchanged (xxx) — <reason>\" for one Area." ;;
   3) deny "The restored trailer must be in the message's final trailer block and name a Requirement ID: \"Requirements: restored — req-xxx-nnn\"." ;;
   10)
     trailed=1
