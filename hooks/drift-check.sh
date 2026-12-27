@@ -15,6 +15,9 @@
 # names none. Source no Area claims takes any area file or trailer. Ownership
 # of a path HEAD (an amend: HEAD's parent) has is read from the table there,
 # and of any other path from the staged table.
+# Such a commit is also denied, whatever its trailers say, when the staged table
+# still gives a path whose last file the commit removes, or when it renames a
+# file from an owned path to one no Area claims.
 # A commit that stages an area file is denied when a requirement it adds, or
 # whose Statement it changes, has more than one "shall" (lib/req-check.sh).
 # A commit that stages an area file, the requirements README or a test file is
@@ -1218,11 +1221,11 @@ new_matcher "$scratch"
 # "shall" and trace checks read the staged files either way.
 find_resolution
 if [ "$resolution_found" -eq 1 ]; then
-  subject="this merge's resolution"
+  subject="this merge's resolution" leaves="this merge's resolution leaves"
   sources=("${resolution_sources[@]+"${resolution_sources[@]}"}")
   answering=("${resolution_areas[@]+"${resolution_areas[@]}"}")
 else
-  subject="this commit"
+  subject="this commit" leaves="this commit leaves"
   sources=("${staged_sources[@]+"${staged_sources[@]}"}")
   answering=("${staged_areas[@]+"${staged_areas[@]}"}")
 fi
@@ -1286,6 +1289,36 @@ if [ "${#new_sources[@]}" -gt 0 ]; then read_table "" "$scratch/staged-table"; f
 # With no Area claiming anything, any area file answers for any source.
 [ -s "$scratch/base-table" ] || [ -s "$scratch/staged-table" ] || [ "${#answering[@]}" -eq 0 ] || exit 0
 
+# The sources the commit takes out of the index (removed), and each rename among
+# them (renamed_from, renamed_to), as git's own rename detection pairs them,
+# whatever the repo's config says. Finishing a merge, another parent's files
+# count too, and only what the resolution wrote.
+declare -A removed=() is_source=()
+renamed_from=()
+renamed_to=()
+if [ -s "$scratch/base-table" ] || [ -s "$scratch/staged-table" ]; then
+  for path in "${sources[@]}"; do is_source["$path"]=1; done
+  bases=("${diff_base[@]+"${diff_base[@]}"}")
+  [ "${#bases[@]}" -gt 0 ] || bases=("")
+  [ "$resolution_found" -eq 0 ] || bases=("" "${merge_parents[@]}")
+  for base in "${bases[@]}"; do
+    while IFS= read -r -d '' status && IFS= read -r -d '' path; do
+      to=""
+      [[ "$status" != R* ]] || IFS= read -r -d '' to
+      [ -n "${is_source["$path"]+set}" ] || continue
+      [ -z "${removed["$path"]+set}" ] || continue
+      removed["$path"]=1
+      if [ -n "$to" ] && [ -n "${is_source["$to"]+set}" ]; then
+        renamed_from+=("$path")
+        renamed_to+=("$to")
+      fi
+    done < <(git -C "$repo_root" diff --cached -M50% -l0 --no-rename-empty --name-status -z --diff-filter=DR ${base:+"$base"} --)
+    wait $!
+  done
+  # The staged table says what's left, and may not be read yet.
+  if [ "${#removed[@]}" -gt 0 ] && [ "${#new_sources[@]}" -eq 0 ]; then read_table "" "$scratch/staged-table"; fi
+fi
+
 # Whether ID $1 heads an active requirement in an area file at $2: a commit, or
 # --cached for the staged files.
 has_requirement() {
@@ -1341,8 +1374,6 @@ for path in "${sources[@]}"; do
   [ -n "${exempt["$path"]+set}" ] || checked_sources+=("$path")
 done
 
-[ "${#checked_sources[@]}" -gt 0 ] || exit 0
-
 # What each Area owns among the checked sources: owner_code, owner_file and
 # owner_sources, one entry for each Area and area file.
 owner_code=()
@@ -1350,6 +1381,7 @@ owner_file=()
 owner_count=()
 owner_shown=()
 declare -A owner_at=()
+declare -A claimed=()   # path → an Area that claims it
 # claim <records> <path>...: files the paths under the Areas whose patterns in
 # the records match them.
 claim() {
@@ -1365,6 +1397,7 @@ claim() {
         owner_at["$code $file"]="$i"
         owner_code[i]="$code" owner_file[i]="$file" owner_count[i]=0 owner_shown[i]=""
       fi
+      claimed["$path"]="$code"
       owner_count[i]=$((owner_count[i] + 1))
       case "${owner_count[i]}" in
         1) owner_shown[i]="$path" ;;
@@ -1376,6 +1409,39 @@ claim() {
 }
 claim "$scratch/base-table" "${old_sources[@]+"${old_sources[@]}"}"
 claim "$scratch/staged-table" "${new_sources[@]+"${new_sources[@]}"}"
+
+# Stale paths. No trailer answers for these: only the table does.
+stale=""
+add_stale() {
+  [ -z "$stale" ] || stale+="; "
+  stale+="$1"
+}
+if [ "${#removed[@]}" -gt 0 ]; then
+  # A path the staged table still gives that matched a file the commit removes,
+  # and matches none now. One that matched nothing before matches no removed file.
+  git -C "$repo_root" ls-files -z > "$scratch/index-paths"
+  while IFS= read -r -d '' code && IFS= read -r -d '' file && IFS= read -r -d '' patterns; do
+    while IFS= read -r pattern; do
+      [[ "$pattern" != '!'* ]] || continue
+      printf '%s\0' "${!removed[@]}" | matching_paths "$scratch" "$pattern" > "$scratch/matched"
+      [ -s "$scratch/matched" ] || continue
+      matching_paths "$scratch" "$pattern" < "$scratch/index-paths" > "$scratch/matched"
+      [ -s "$scratch/matched" ] || add_stale "$code's path $pattern matches no file"
+    done <<< "$patterns"
+  done < "$scratch/staged-table"
+fi
+moved=0
+for i in "${!renamed_from[@]}"; do
+  from="${renamed_from[i]}" to="${renamed_to[i]}"
+  [ -n "${claimed["$from"]+set}" ] && [ -z "${claimed["$to"]+set}${exempt["$to"]+set}" ] || continue
+  moved=$((moved + 1))
+  [ "$moved" -gt 2 ] || add_stale "$from (${claimed["$from"]}) moved to $to, which no Area claims"
+done
+[ "$moved" -le 2 ] || add_stale "+$((moved - 2)) more moved"
+[ -z "$stale" ] ||
+  deny "Drift check: $leaves Area paths stale: $stale. Update the Paths column of the Area table in $readme in this same commit: change or drop a path that matches no file, and add a moved file's new path to an Area. No trailer overrides this."
+
+[ "${#checked_sources[@]}" -gt 0 ] || exit 0
 
 # The Areas whose file the commit doesn't change.
 declare -A answered_by_file=()
