@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: templates/ skills/*/SKILL.md skills/conform/ lib/req-check.sh lib/trace-check.sh lib/paths.sh tests/fixtures/ references/ README.md
+# Covers: templates/ skills/*/SKILL.md skills/conform/ lib/req-check.sh lib/trace-check.sh lib/paths.sh tests/fixtures/ references/ README.md .claude-plugin/
 # Checks the installed-convention templates and the /conform skill's links to them.
 # These are the files conform copies into a user's repo, so a slip here ships to
 # every install. Runs under bash with grep and coreutils only.
@@ -177,6 +177,11 @@ readme_md="$ROOT/README.md"
 want="Install|The flow, idea to ship|The requirements-first step|Conforming an existing repo|The ticket board|Matt's other skills"
 got="$(lines "$readme_md" | grep -E '^## ' | sed 's/^## //' | paste -sd'|' -)"
 [ "$got" = "$want" ] && ok "README has the guide sections in order" || fail "README sections are '$got', want '$want'"
+# The opening and the plugin descriptions say what is enforced, not that the Requirements always match.
+for f in README.md .claude-plugin/plugin.json .claude-plugin/marketplace.json; do
+  case "$f" in README.md) said="$(lines "$ROOT/$f" | sed -n '/^## /q;p')" ;; *) said="$(lines "$ROOT/$f" | grep -F '"description": "A ')" ;; esac
+  echo "$said" | grep -q -F "Claude's commits are checked and reviewed" && ! echo "$said" | grep -q -i -F 'always' && ok "$f says Claude's commits are checked and reviewed" || fail "$f must say Claude's commits are checked and reviewed, not that the Requirements always match"
+done
 # The review after /implement is mandatory, and Claude runs it, so the diagram has no step for it.
 [ -s "$section" ] && [ -s "$readme_md" ] && ! grep -q -i -F 'if you review' "$section" "$readme_md" && ok "no 'if you review' wording in the installed rules or the README" || fail "'if you review' wording in the installed rules or the README"
 flow="$(lines "$readme_md" | sed -n '/^## The flow, idea to ship$/,/^Walking through it:$/p')"
