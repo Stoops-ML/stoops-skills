@@ -2782,6 +2782,178 @@ if case_start "owner: a resolution edit to a file the other branch added is judg
   case_end
 fi
 
+# The deny for stale Area paths, from the findings joined as given, and the
+# words for what leaves them.
+deny_stale() {
+  echo "Drift check: ${2:-this commit leaves} Area paths stale: $1. Update the Paths column of the Area table in docs/requirements/README.md in this same commit: change or drop a path that matches no file, and add a moved file's new path to an Area. No trailer overrides this."
+}
+MERGE_LEAVES="this merge's resolution leaves"
+NO_AUT="aut's path /src/auth/ matches no file"
+MOVED_LOCK='src/auth/lock.ts (aut) moved to lib/lock.ts, which no Area claims'
+
+# A second file for aut, so that moving or deleting one leaves its path matched.
+second_auth_file() {
+  write_and_stage src/auth/token.ts 'token one
+token two
+token three'
+  commit_side 'Add token'
+}
+move() {
+  mkdir -p "$(dirname "$2")"
+  git mv "$1" "$2"
+}
+# The staged table with aut's paths cell set to $1, and bil as it was.
+stage_aut_paths() {
+  area_table "aut auth.md $1" "$BIL" > docs/requirements/README.md
+  git add docs/requirements/README.md
+}
+
+if case_start "smoke: stale: removing the last file an Area path matches is denied until the table is updated" owned; then
+  git rm -q src/auth/lock.ts
+  stage docs/requirements/auth.md
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_stale "$NO_AUT")"
+  run_hook Bash "$(with_trailers "$TRAILER" "$UNCHANGED_AUT")"
+  assert_deny "$(deny_stale "$NO_AUT")"
+  run_hook Bash "$(with_trailers 'Requirements: restored — req-aut-004')"
+  assert_deny "$(deny_stale "$NO_AUT")"
+  stage_aut_paths ''
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+if case_start "stale: a path that keeps a file is not a finding" owned; then
+  second_auth_file
+  git rm -q src/auth/lock.ts
+  run_hook Bash "$(with_trailers "$UNCHANGED_AUT")"
+  assert_allow
+  case_end
+fi
+
+if case_start "stale: each emptied path is named, and one that already matched nothing is not" owned; then
+  stage_aut_paths '/src/auth/, /src/gone/, /bin/run.sh'
+  write_and_stage bin/run.sh run
+  commit_side 'Widen aut'
+  git rm -q bin/run.sh
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "$(deny_stale "aut's path /bin/run.sh matches no file")"
+  git rm -q src/billing/charge.ts
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "$(deny_stale "aut's path /bin/run.sh matches no file; bil's path /src/billing/ matches no file")"
+  case_end
+fi
+
+if case_start "smoke: stale: moving a file to an unclaimed path is denied until the table claims it" owned; then
+  second_auth_file
+  move src/auth/lock.ts lib/lock.ts
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "$(deny_stale "$MOVED_LOCK")"
+  stage docs/requirements/auth.md
+  run_hook Bash "$(with_trailers "$UNCHANGED_AUT")"
+  assert_deny "$(deny_stale "$MOVED_LOCK")"
+  stage_aut_paths '/src/auth/, /lib/lock.ts'
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+if case_start "stale: moving a whole Area folder names the emptied path and each move" owned; then
+  second_auth_file
+  move src/auth lib
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "$(deny_stale "$NO_AUT; $MOVED_LOCK; src/auth/token.ts (aut) moved to lib/token.ts, which no Area claims")"
+  stage_aut_paths '/lib/'
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_allow
+  case_end
+fi
+
+if case_start "stale: the message names two moved files and counts the rest" owned; then
+  second_auth_file
+  write_and_stage src/auth/a.ts 'only a'
+  write_and_stage src/auth/b.ts 'only b'
+  commit_side 'Add more'
+  for f in a b lock; do move "src/auth/$f.ts" "lib/$f.ts"; done
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "$(deny_stale 'src/auth/a.ts (aut) moved to lib/a.ts, which no Area claims; src/auth/b.ts (aut) moved to lib/b.ts, which no Area claims; +1 more moved')"
+  case_end
+fi
+
+if case_start "stale: a move into another Area's path, or to an exempt path, is not a finding" owned; then
+  second_auth_file
+  move src/auth/lock.ts src/billing/lock.ts
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_allow
+  git reset -q --hard
+  move src/auth/lock.ts docs/lock.ts
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_allow
+  case_end
+fi
+
+if case_start "stale: rename settings in the repo's config don't hide a move" owned; then
+  second_auth_file
+  git config diff.renames false
+  git config diff.renameLimit 1
+  move src/auth/lock.ts lib/lock.ts
+  move src/billing/charge.ts lib/charge.ts
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "$(deny_stale "bil's path /src/billing/ matches no file; src/billing/charge.ts (bil) moved to lib/charge.ts, which no Area claims; $MOVED_LOCK")"
+  case_end
+fi
+
+if case_start "stale: an empty file deleted beside an empty one added is not a move" owned; then
+  second_auth_file
+  : > src/auth/__init__.py
+  git add src/auth/__init__.py
+  commit_side 'Add package file'
+  git rm -q src/auth/__init__.py
+  mkdir -p lib
+  : > lib/__init__.py
+  git add lib/__init__.py
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_allow
+  case_end
+fi
+
+if case_start "stale: an amend that empties a path is denied" owned; then
+  stage docs/requirements/auth.md
+  commit_side 'Edit auth'
+  git rm -q src/auth/lock.ts
+  run_hook Bash "git commit --amend -m \"Edit auth\" -m \"$TRAILER\""
+  assert_deny "$(deny_stale "$NO_AUT")"
+  case_end
+fi
+
+if case_start "stale: a merge resolution is held to what it removed or moved, not what the other branch did" owned; then
+  second_auth_file
+  branch_feature
+  git rm -q src/billing/charge.ts
+  leave_feature
+  start_merge
+  run_hook Bash "git commit -m Merge -m \"$TRAILER\""
+  assert_allow
+  move src/auth/lock.ts lib/lock.ts
+  run_hook Bash "git commit -m Merge -m \"$TRAILER\""
+  assert_deny "$(deny_stale "$MOVED_LOCK" "$MERGE_LEAVES")"
+  git rm -q -f src/auth/token.ts
+  run_hook Bash "git commit -m Merge -m \"$TRAILER\""
+  assert_deny "$(deny_stale "$NO_AUT; $MOVED_LOCK" "$MERGE_LEAVES")"
+  case_end
+fi
+
+if case_start "stale: a resolution move of a file the other branch added is denied" owned; then
+  branch_feature
+  write_and_stage src/auth/new.ts 'only new'
+  leave_feature
+  start_merge
+  move src/auth/new.ts lib/new.ts
+  run_hook Bash "git commit -m Merge -m \"$TRAILER\""
+  assert_deny "$(deny_stale 'src/auth/new.ts (aut) moved to lib/new.ts, which no Area claims' "$MERGE_LEAVES")"
+  case_end
+fi
+
 if case_start "hooks.json registers the hook for Bash|PowerShell and blocks on failure"; then
   HOOK_ENTRY="$(perl -MJSON::PP -e '
     local $/; open my $f, "<", $ARGV[0] or die; my $j = decode_json(<$f>);

@@ -189,6 +189,13 @@ The rest of the rules:
 - Finishing a merge, the same rules apply to what the resolution wrote.
 - A new Area's paths are added by the commit that first lands its code.
 
+Moving or removing code can't leave the table stale. Two commits are denied until the table is updated in that same commit, and no trailer overrides either:
+
+- one that removes the last file an Area path matches (a path that already matched nothing is left alone);
+- one that renames a file from a path an Area owns to a path no Area claims. A move to another Area's path, or to an exempt path, passes this.
+
+A rename is what `git diff -M` reports, so a file that is moved and heavily rewritten in one commit can slip past the second.
+
 The drift check is a reminder, not a gate: it catches an ordinary commit that forgets the Requirements, not a command written to get past it. `/code-review` is the backstop. These are its limits:
 
 - A commit run through a wrapper such as `bash -c`, `env` or `timeout`, a heredoc fed to a shell, or a git alias isn't checked.

@@ -100,6 +100,9 @@ lines "$section" | grep -E '^5\. ' | grep -q -F '`Requirements: unchanged (xxx) 
 for w in 'Paths' 'commit that first lands its code'; do
   echo "$rule6" | grep -q -F "$w" && ok "Area-creation rule mentions '$w'" || fail "Area-creation rule must mention '$w'"
 done
+for w in 'moves or removes code' 'in the same commit' 'matching no file' 'a path no Area claims'; do
+  echo "$rule6" | grep -q -F "$w" && ok "rule 6 on keeping paths current mentions '$w'" || fail "rule 6 must mention '$w'"
+done
 grep -q -F '| <scope> | /src/auth/ |' "$ROOT/skills/conform/SKILL.md" && ok "conform's install row has the paths cell" || fail "SKILL.md step 5 must show a table row with its paths"
 lines "$readme" | grep -q -x '## Conventions' && ok "README has ## Conventions" || fail "README ## Conventions"
 
