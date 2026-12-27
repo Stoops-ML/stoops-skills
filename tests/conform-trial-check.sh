@@ -52,7 +52,7 @@ fi
 # --standards <before> <yes|no>: a yes appends the plugin's section and keeps every
 # earlier byte; a no leaves the file as it was.
 if [ "$code" = "--standards" ]; then
-  before="${file:?commit before the run}"; answer="${reviewed_src:?answer (yes or no)}"
+  before="${3:?commit before the run}"; answer="${4:?answer (yes or no)}"
   cs=CODING_STANDARDS.md
   git cat-file -e "$before:$cs" 2>/dev/null || { fail "fixture: no $cs at $before"; exit 1; }
   git show "$before:$cs" | grep -q '^## Requirements' && { fail "fixture: $cs already has the section at $before"; exit 1; }
@@ -83,7 +83,7 @@ fi
 # --adrs <base>: the ADR pass on a repo built with `conform-trial-setup.sh <dir> --adrs`,
 # <base> being the commit before the ADR pass (the install commit).
 if [ "$code" = "--adrs" ]; then
-  base="${file:?base commit (the install commit)}"
+  base="${3:?base commit (the install commit)}"
   n="$(git log --format=%s "$base..HEAD" | grep -c -x 'Conform ADRs: fix filenames and titles')"
   [ "$n" = 1 ] && ok "exactly one ADR commit after the install commit" || fail "ADR commits: $n"
   adr_commit="$(git log --format=%H --grep='^Conform ADRs: fix filenames and titles$' "$base..HEAD" | head -1)"

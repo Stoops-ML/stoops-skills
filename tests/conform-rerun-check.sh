@@ -13,10 +13,11 @@
 #            Paths column gains one (repo built with --installed or --v12): each
 #            live Area's cell claims its own source and no other's, a retired or
 #            declined Area's cell is empty (name the declined codes after
-#            <case>), the pending block and progress.md agree with the cells, and
-#            the drift check asks an approved Area, not a declined one, to answer
-#            for itself; with the
-#            --legacy fixture, aut's bare doc Source: entries each pinned to
+#            <case>), progress.md agrees with the cells, .drift-ignore is as it
+#            was, a tracked progress.md is left committed, and the drift check
+#            asks an approved Area, not a declined one, to answer for itself;
+#            with the --legacy fixture, aut's bare doc Source: entries each
+#            pinned to
 #            the commit that added that line, in the upgrade commit, its other
 #            Source: entries (derived from code, already pinned, a Spec, a
 #            stories file) unchanged
@@ -37,7 +38,7 @@
 
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-repo="${1:?usage: conform-rerun-check.sh <trial-repo> <before-commit> <same|upgrade|adrs|kept|retire|resume>}"
+repo="${1:?usage: conform-rerun-check.sh <trial-repo> <before-commit> <same|upgrade|adrs|kept|retire|resume> [<declined-code>…]}"
 before="${2:?before-commit}"; case_="${3:?case}"
 declined=" ${*:4} "
 failed=0
@@ -77,14 +78,14 @@ check_paths() {
     [ -n "$matched" ] && [ -z "$(printf '%s\n' "$matched" | grep -v "^${dirs[$code]}/" || true)" ] \
       && ok "$code's paths claim only its own source ($cell)" || fail "$code's paths '$cell' claim: $(echo $matched)"
     owned="$owned$matched"$'\n'
-    block="$(tr -d '\r' < docs/requirements/.drift-ignore | sed -n "/^# $code: /,/^# /p" | grep -v '^#' || true)"
-    [ -z "$block" ] || { [ "$block" = "$pats" ] && ok "$code's pending-block lines match its cell" || fail "$code's pending block has '$(echo $block)', its cell '$cell'"; }
     was="$(printf '%s\n' "$progress" | sed -n "/^[0-9]*\. $code /{n;s/^ *- paths: //p;}" | tr -d ' `' | tr ',' '\n')"
     [ -z "$was" ] || { [ "$was" = "$pats" ] && ok "$code's paths in progress.md match its cell" || fail "progress.md has '$(echo $was)' for $code, the table '$cell'"; }
   done <<< "$rows"
   [ -z "$(printf '%s' "$owned" | grep . | sort | uniq -d)" ] && ok "no source path has two owners" || fail "paths with two owners: $(printf '%s' "$owned" | sort | uniq -d | tr '\n' ' ')"
   [ -z "$(git status --porcelain -- "$readme")" ] && git log --format=%s "$before..HEAD" -- "$readme" | grep -q '^Upgrade stoops-skills conventions to v' \
     && ok "paths are in the upgrade commit" || fail "paths are not committed in the upgrade commit"
+  git diff --quiet "$before" -- docs/requirements/.drift-ignore \
+    && ok ".drift-ignore is as it was: pending Areas stay exempt" || fail ".drift-ignore changed"
   # The drift check: a source change answered only by another Area's file. A
   # pending Area is exempt, so only the reviewed ones show the difference.
   for code in "${!dirs[@]}"; do
@@ -158,6 +159,8 @@ case "$case_" in
       echo "info - no legacy fixture doc: pin checks skipped"
     fi
     [ -z "$added_paths" ] || check_paths
+    [ -z "$(git status --porcelain --untracked-files=no -- .scratch/conform/progress.md)" ] \
+      && ok "no tracked progress.md is left modified" || fail "progress.md is left modified"
     ;;
   adrs)
     # After an upgrade re-run on a repo built with --installed --adrs: the ADR commit

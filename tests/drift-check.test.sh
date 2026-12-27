@@ -2506,18 +2506,21 @@ fi
 
 # --- Areas own source paths --------------------------------------------------
 
-# The deny for Areas that haven't answered, from "<code> <area-file> <files>"
-# arguments; $SUBJECT words a merge.
-deny_areas() {
-  local code file files list=""
+# The deny for Areas that haven't answered, from the words for what changes the
+# source and "<code> <area-file> <files>" arguments.
+deny_areas_for() {
+  local subject="$1" code file files list=""
+  shift
   while [ $# -gt 0 ]; do
     read -r code file files <<< "$1"
     [ -z "$list" ] || list+="; "
     list+="$code ($files) needs docs/requirements/$file"
     shift
   done
-  echo "Drift check: ${SUBJECT:-this commit changes} source files of Areas that haven't answered: $list. Update the affected requirement in each of those files in this same commit, or, if the Area's observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged (xxx) — <reason>\", one for each Area (without \"(xxx)\" it covers every Area); if it fixes code to match an existing requirement, \"Requirements: restored — req-xxx-nnn\"."
+  echo "Drift check: $subject source files of Areas that haven't answered: $list. Update the affected requirement in each of those files in this same commit, or, if the Area's observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged (xxx) — <reason>\", one for each Area (without \"(xxx)\" it covers every Area); if it fixes code to match an existing requirement, \"Requirements: restored — req-xxx-nnn\"."
 }
+deny_areas() { deny_areas_for 'this commit changes' "$@"; }
+MERGE_CHANGES="this merge's resolution changes"
 # The commit command with each argument as a trailer.
 with_trailers() {
   local command='git commit -m "Change"' trailers="" line
@@ -2756,11 +2759,10 @@ if case_start "owner: a merge resolution is held to the Area of what it wrote" o
   write_and_stage src/auth/lock.ts ours
   commit_side 'Change on main'
   start_merge
-  SUBJECT="this merge's resolution changes"
   write_and_stage src/auth/lock.ts resolved
   write_and_stage docs/requirements/billing.md '# Billing'
   run_hook Bash 'git commit --no-edit'
-  assert_deny "$(deny_areas 'aut auth.md src/auth/lock.ts')"
+  assert_deny "$(deny_areas_for "$MERGE_CHANGES" 'aut auth.md src/auth/lock.ts')"
   write_and_stage docs/requirements/auth.md '# Auth'
   run_hook Bash 'git commit --no-edit'
   assert_allow
@@ -2774,11 +2776,10 @@ if case_start "owner: a resolution edit to a file the other branch added is judg
   write_and_stage src/export/csv.ts theirs
   leave_feature
   start_merge
-  SUBJECT="this merge's resolution changes"
   write_and_stage src/export/csv.ts resolved
   write_and_stage docs/requirements/auth.md '# Auth'
   run_hook Bash 'git commit --no-edit'
-  assert_deny "$(deny_areas 'exp export.md src/export/csv.ts')"
+  assert_deny "$(deny_areas_for "$MERGE_CHANGES" 'exp export.md src/export/csv.ts')"
   case_end
 fi
 
@@ -2828,6 +2829,9 @@ if case_start "stale: a path that keeps a file is not a finding" owned; then
   git rm -q src/auth/lock.ts
   run_hook Bash "$(with_trailers "$UNCHANGED_AUT")"
   assert_allow
+  git rm -q src/auth/token.ts
+  run_hook Bash "$(with_trailers "$UNCHANGED_AUT")"
+  assert_deny "$(deny_stale "$NO_AUT")"
   case_end
 fi
 
@@ -2889,6 +2893,10 @@ if case_start "stale: a move into another Area's path, or to an exempt path, is 
   move src/auth/lock.ts docs/lock.ts
   run_hook Bash "$(with_trailers "$TRAILER")"
   assert_allow
+  git reset -q --hard
+  move src/auth/lock.ts lib/lock.ts
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "$(deny_stale "$MOVED_LOCK")"
   case_end
 fi
 
@@ -2914,6 +2922,19 @@ if case_start "stale: an empty file deleted beside an empty one added is not a m
   git add lib/__init__.py
   run_hook Bash "$(with_trailers "$TRAILER")"
   assert_allow
+  move src/auth/lock.ts lib/lock.ts
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "$(deny_stale "$MOVED_LOCK")"
+  case_end
+fi
+
+if case_start "stale: a path left matching only files its cell negates is stale" owned; then
+  stage_aut_paths '/src/auth/*, !/src/auth/gen.py'
+  write_and_stage src/auth/gen.py gen
+  commit_side 'Add generated file'
+  git rm -q src/auth/lock.ts
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "$(deny_stale "aut's path /src/auth/* matches no file")"
   case_end
 fi
 

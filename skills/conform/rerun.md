@@ -2,7 +2,7 @@
 
 Step 7 of `/conform`, read from `SKILL.md` when `docs/requirements/README.md` already exists. Terms are in the plugin's `GLOSSARY.md`; installed text lives in `${CLAUDE_PLUGIN_ROOT}/templates/`.
 
-Stop first if the working tree has uncommitted changes to the instructions file, `CODING_STANDARDS.md`, `docs/requirements/README.md` or `.drift-ignore`, so the re-run commit holds only this skill's changes. A `drafted` Area's own draft file and `progress.md` are expected to be uncommitted; leave them alone.
+Stop first if the working tree has uncommitted changes to the instructions file, `CODING_STANDARDS.md`, `docs/requirements/README.md` or `.drift-ignore`, so the re-run commit holds only this skill's changes. A `drafted` Area's own draft file and `progress.md` are expected to be uncommitted; the draft stays that way.
 
 ## Which case
 
@@ -48,12 +48,12 @@ Do these, then commit once (`Upgrade stoops-skills conventions to vN`, body list
 
    Then confirm no value on a `Source:` line in the area files (values are separated by `; `) holds ` @ ` twice.
 
-5. **`.scratch/conform/progress.md`**, when it exists: set its `Format version:` line to the new version. The file is expected to be uncommitted, so leave it out of the commit.
+5. **`.scratch/conform/progress.md`**, when it exists: set its `Format version:` line to the new version. The upgrade commit takes the file whenever git tracks it; if `.scratch/` is ignored, say so.
 
 6. **Area paths**, when the README's area table has no `Paths` column. Add the column, then fill it for every Area the table lists, so this needs no `progress.md`. A retired Area's cell stays empty.
    - **Propose** each Area's paths in the form step 2 of `SKILL.md` gives. Start from its `paths:` line in `progress.md` or its lines in the pending block, where there are any; otherwise from the code its area file's requirements and their tests point to. Check either against the tracked files, since code moves.
-   - **No path has two owners**: for every tracked, non-exempt path (step 2 says which are exempt), at most one Area's patterns match. `MSYS_NO_PATHCONV=1 git ls-files -c -i --exclude='<pattern>'` lists what a pattern matches (the variable stops Git Bash rewriting a leading `/`). Fix any overlap before showing the proposal, and list the paths no Area claims.
-   - **Ask.** Show code, name and proposed paths, and wait for the answer before committing. Write only the paths the user approves, checking their edits for two owners too. A declined or unanswered Area's cell stays empty, and the drift check treats it as before.
-   - **Match the records** for each approved Area: its `paths:` line in `progress.md`, when the file exists, and, for a pending Area, its lines in the pending block hold the same patterns as its cell.
+   - **Check** the proposal's coverage as step 2 of `SKILL.md` says, with one difference: a path no Area claims is allowed here, so list those. `MSYS_NO_PATHCONV=1 git ls-files -c -i --exclude='<pattern>'` lists what a pattern matches (the variable stops Git Bash rewriting a leading `/`). Fix the rest before showing the proposal.
+   - **Ask.** Show code, name and proposed paths, and wait for the answer before committing. Write only the paths the user approves, checking their edits the same way. A declined or unanswered Area's cell stays empty, and the drift check treats it as before.
+   - **Match the record**: when `progress.md` exists, each approved Area's `paths:` line holds the same patterns as its cell. The pending block in `.drift-ignore` stays as it is, so a pending Area stays exempt as before the upgrade.
 
 Report each Area whose cell is empty (the user can fill it in the table later). Report what was replaced, what was left alone, and the answer on `CODING_STANDARDS.md`. List each pinned entry (area file, Requirement ID, path, sha) and each doc `Source:` left bare with the reason (no commit holds the doc, or a `drafted` Area's file), so the user can pin it by hand.

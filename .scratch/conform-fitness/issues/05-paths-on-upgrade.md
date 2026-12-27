@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Each Area answers for its own source).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The upgrade proposes paths for each Area, checks that no path has two owners, and writes only approved ones
 - [x] It works with and without a progress file

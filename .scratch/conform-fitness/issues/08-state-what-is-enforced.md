@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The README's opening says Claude's commits are checked and reviewed
 - [x] The plugin description says the same

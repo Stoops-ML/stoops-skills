@@ -1221,11 +1221,11 @@ new_matcher "$scratch"
 # "shall" and trace checks read the staged files either way.
 find_resolution
 if [ "$resolution_found" -eq 1 ]; then
-  subject="this merge's resolution" leaves="this merge's resolution leaves"
+  subject="this merge's resolution"
   sources=("${resolution_sources[@]+"${resolution_sources[@]}"}")
   answering=("${resolution_areas[@]+"${resolution_areas[@]}"}")
 else
-  subject="this commit" leaves="this commit leaves"
+  subject="this commit"
   sources=("${staged_sources[@]+"${staged_sources[@]}"}")
   answering=("${staged_areas[@]+"${staged_areas[@]}"}")
 fi
@@ -1286,8 +1286,11 @@ done
 if [ -n "$table_base" ] && [ "${#old_sources[@]}" -gt 0 ]; then read_table "$table_base" "$scratch/base-table"; fi
 if [ "${#new_sources[@]}" -gt 0 ]; then read_table "" "$scratch/staged-table"; fi
 
+# Whether a table read so far holds an Area's paths.
+has_area_paths() { [ -s "$scratch/base-table" ] || [ -s "$scratch/staged-table" ]; }
+
 # With no Area claiming anything, any area file answers for any source.
-[ -s "$scratch/base-table" ] || [ -s "$scratch/staged-table" ] || [ "${#answering[@]}" -eq 0 ] || exit 0
+has_area_paths || [ "${#answering[@]}" -eq 0 ] || exit 0
 
 # The sources the commit takes out of the index (removed), and each rename among
 # them (renamed_from, renamed_to), as git's own rename detection pairs them,
@@ -1296,7 +1299,7 @@ if [ "${#new_sources[@]}" -gt 0 ]; then read_table "" "$scratch/staged-table"; f
 declare -A removed=() is_source=()
 renamed_from=()
 renamed_to=()
-if [ -s "$scratch/base-table" ] || [ -s "$scratch/staged-table" ]; then
+if has_area_paths; then
   for path in "${sources[@]}"; do is_source["$path"]=1; done
   bases=("${diff_base[@]+"${diff_base[@]}"}")
   [ "${#bases[@]}" -gt 0 ] || bases=("")
@@ -1419,15 +1422,22 @@ add_stale() {
 if [ "${#removed[@]}" -gt 0 ]; then
   # A path the staged table still gives that matched a file the commit removes,
   # and matches none now. One that matched nothing before matches no removed file.
+  # Each path is matched with the cell's later `!` patterns, which narrow it.
   git -C "$repo_root" ls-files -z > "$scratch/index-paths"
   while IFS= read -r -d '' code && IFS= read -r -d '' file && IFS= read -r -d '' patterns; do
-    while IFS= read -r pattern; do
+    mapfile -t cell <<< "$patterns"
+    for i in "${!cell[@]}"; do
+      pattern="${cell[i]}"
       [[ "$pattern" != '!'* ]] || continue
-      printf '%s\0' "${!removed[@]}" | matching_paths "$scratch" "$pattern" > "$scratch/matched"
+      narrowed="$pattern"
+      for later in "${cell[@]:i+1}"; do
+        [[ "$later" != '!'* ]] || narrowed+=$'\n'"$later"
+      done
+      printf '%s\0' "${!removed[@]}" | matching_paths "$scratch" "$narrowed" > "$scratch/matched"
       [ -s "$scratch/matched" ] || continue
-      matching_paths "$scratch" "$pattern" < "$scratch/index-paths" > "$scratch/matched"
+      matching_paths "$scratch" "$narrowed" < "$scratch/index-paths" > "$scratch/matched"
       [ -s "$scratch/matched" ] || add_stale "$code's path $pattern matches no file"
-    done <<< "$patterns"
+    done
   done < "$scratch/staged-table"
 fi
 moved=0
@@ -1439,7 +1449,7 @@ for i in "${!renamed_from[@]}"; do
 done
 [ "$moved" -le 2 ] || add_stale "+$((moved - 2)) more moved"
 [ -z "$stale" ] ||
-  deny "Drift check: $leaves Area paths stale: $stale. Update the Paths column of the Area table in $readme in this same commit: change or drop a path that matches no file, and add a moved file's new path to an Area. No trailer overrides this."
+  deny "Drift check: $subject leaves Area paths stale: $stale. Update the Paths column of the Area table in $readme in this same commit: change or drop a path that matches no file, and add a moved file's new path to an Area. No trailer overrides this."
 
 [ "${#checked_sources[@]}" -gt 0 ] || exit 0
 

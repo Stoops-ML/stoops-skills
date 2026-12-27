@@ -1,6 +1,6 @@
 # Stoops Skills
 
-A Claude Code plugin that sits on top of mattpocock-skills and adds a spec-driven workflow, where the documented requirements always match the code.
+A Claude Code plugin that sits on top of mattpocock-skills and adds a spec-driven workflow, where Claude's commits are checked and reviewed against the documented Requirements.
 
 ## Language
 

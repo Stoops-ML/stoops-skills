@@ -56,15 +56,15 @@ Set each requirement's status from its evidence:
 | Evidence | Status | Verification |
 |---|---|---|
 | a test covers it | `implemented` | `test: <path> "<name as it is>"` |
-| nothing covers it | `approved` | `test: TBD`, or an honest `inspection: <criterion>` when a test isn't the right check. Add it to the gap list |
-| rationale is `unknown (derived from code)` | stays `proposed`, whatever its coverage; if nothing covers it, it still goes on the gap list | the covering test as in row 1, else `test: TBD` |
+| nothing covers it | `approved` | `test: TBD`, or an honest `inspection: <criterion>` when a test isn't the right check. It is a verification gap |
+| rationale is `unknown (derived from code)` | stays `proposed`, whatever its coverage; if nothing covers it, it is still a verification gap | the covering test as in row 1, else `test: TBD` |
 
 ### File issues
 
 File them in the tracker and with the label that step 1 of `SKILL.md` gives. In the local-markdown tracker that is a file under `.scratch/conform/issues/` with a `Status: needs-triage` line.
 
 - **One bug issue per suspected bug** the user agrees is one: what the code does, what the doc or test says, and the requirement that follows the code.
-- **One verification-gaps issue for the Area**: the gap list, each as requirement ID, title, and the behaviour a test needs to check; then the **Tests that don't assert their behaviour**, each by path and test name, so they can be fixed. Skip it when both are empty.
+- **One verification-gaps issue for the Area**: each verification gap (table above) as requirement ID, title, and the behaviour a test needs to check; then the **Tests that don't assert their behaviour**, each by path and test name, so they can be fixed. Skip it when both are empty.
 
 ### Bookkeeping and commit
 

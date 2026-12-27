@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Each Area answers for its own source).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] A commit that removes the last file an Area path matches is denied until the table is updated
 - [x] A commit that renames a file from an owned path to an unclaimed one is denied until the table is updated

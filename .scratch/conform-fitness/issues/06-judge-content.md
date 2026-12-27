@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] A doc section is covered only when the requirements it maps to state what it says; a shared Legacy ID only finds candidates
 - [x] Each section-to-requirement match is shown, and a shortfall is treated as uncovered

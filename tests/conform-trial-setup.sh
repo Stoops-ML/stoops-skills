@@ -253,20 +253,19 @@ fi
 # Area's commit leaves a repo. With --legacy, progress.md lists the fixture doc
 # as pending and aut's area file pins a Source: to it, for the retire step.
 if [ "${2:-}" = "--reviewed" ] || [ "${2:-}" = "--v12" ]; then
-  T="$ROOT/templates"
-  readme_t="$T/requirements-readme.md"; section_t="$T/claude-md-section.md"; review_t="$T/coding-standards-requirements.md"
   if [ "$2" = "--v12" ]; then
     F="$ROOT/tests/fixtures"
     readme_t="$F/requirements-readme.v12.md"; section_t="$F/claude-md-section.v12.md"; review_t="$F/coding-standards-requirements.v12.md"
+    rows='| aut | Authentication | authentication.md | Sign-in |\n| bil | Billing | billing.md | Charges |\n| cfg | Configuration | configuration.md | Settings |\n| exp | Export (retired) | export.md | Nightly export |'
+  else
+    T="$ROOT/templates"
+    readme_t="$T/requirements-readme.md"; section_t="$T/claude-md-section.md"; review_t="$T/coding-standards-requirements.md"
+    rows='| aut | Authentication | authentication.md | Sign-in | /src/auth/ |\n| bil | Billing | billing.md | Charges | /src/billing/ |\n| cfg | Configuration | configuration.md | Settings | /src/config/ |'
   fi
   ver="$(grep -o -m1 'stoops-skills:format v[0-9]*' "$readme_t" | grep -o 'v[0-9]*$')"
   init="$(git rev-parse HEAD)"
   mkdir -p docs/requirements .scratch/conform/issues
   { printf '\n'; tr -d '\r' < "$section_t"; } >> CLAUDE.md
-  rows='| aut | Authentication | authentication.md | Sign-in | /src/auth/ |\n| bil | Billing | billing.md | Charges | /src/billing/ |\n| cfg | Configuration | configuration.md | Settings | /src/config/ |'
-  if [ "$2" = "--v12" ]; then
-    rows='| aut | Authentication | authentication.md | Sign-in |\n| bil | Billing | billing.md | Charges |\n| cfg | Configuration | configuration.md | Settings |\n| exp | Export (retired) | export.md | Nightly export |'
-  fi
   tr -d '\r' < "$readme_t" | awk -v rows="$rows" '{ if ($0 == "{{AREA_ROWS}}") { gsub(/\\n/, "\n", rows); print rows } else print }' > docs/requirements/README.md
   [ -f CODING_STANDARDS.md ] || { printf '# Coding standards\n\n'; tr -d '\r' < "$review_t"; } > CODING_STANDARDS.md
   printf '# Vendored code\n/vendor/\n# Build output\n/dist/\n' > docs/requirements/.drift-ignore

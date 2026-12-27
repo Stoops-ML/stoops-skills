@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Review stops flagging `/conform`'s own output).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Install, on a file with no `## Requirements` section, shows the text and appends it only on a yes, leaving the rest of the file unchanged
 - [x] Upgrade does the same for a repo whose file lacks the section

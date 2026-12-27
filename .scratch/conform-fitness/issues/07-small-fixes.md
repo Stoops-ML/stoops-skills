@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The ADR pass commits the progress file when git tracks it
 - [x] Filing an issue in a repo with no triage-labels doc uses the default label strings
