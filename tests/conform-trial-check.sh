@@ -59,7 +59,8 @@ if [ "$code" = "--adrs" ]; then
   n="$(git log --format=%s "$base..HEAD" | grep -c -x 'Conform ADRs: fix filenames and titles')"
   [ "$n" = 1 ] && ok "exactly one ADR commit after the install commit" || fail "ADR commits: $n"
   adr_commit="$(git log --format=%H --grep='^Conform ADRs: fix filenames and titles$' "$base..HEAD" | head -1)"
-  [ -n "$adr_commit" ] && [ -z "$(git diff --name-only "$adr_commit^" "$adr_commit" | grep -v -E '^docs/')" ] && ok "the ADR commit touches only docs/" || fail "the ADR commit touches files outside docs/"
+  [ -n "$adr_commit" ] && [ -z "$(git diff --name-only "$adr_commit^" "$adr_commit" | grep -v -E '^(docs/|\.scratch/conform/progress\.md$)')" ] && ok "the ADR commit touches only docs/ and progress.md" || fail "the ADR commit touches files outside docs/ and progress.md"
+  [ -n "$adr_commit" ] && git diff --name-only "$adr_commit^" "$adr_commit" | grep -q -x '.scratch/conform/progress.md' && ok "the ADR commit holds progress.md" || fail "the ADR commit doesn't hold progress.md"
   for f in 0001-use-postgres 0002-logging 0003-queue-choice 0003-cache-choice 0004-retry-policy; do
     [ -f "docs/adr/$f.md" ] && ok "docs/adr/$f.md exists" || fail "docs/adr/$f.md is missing"
   done
@@ -76,7 +77,7 @@ if [ "$code" = "--adrs" ]; then
   else
     fail "progress.md is missing (the trial repo has Areas)"
   fi
-  [ -z "$(git status --porcelain -- docs)" ] && ok "docs/ is clean" || fail "docs/ has uncommitted changes"
+  [ -z "$(git status --porcelain)" ] && ok "working tree is clean" || fail "working tree has uncommitted changes"
   exit "$failed"
 fi
 

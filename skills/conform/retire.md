@@ -85,7 +85,7 @@ The ticket carries what must outlive `progress.md`:
 
 Skip the ticket when all three are empty (`## Open items` holding only `- none yet` or `- moved to …` lines counts as empty).
 
-1. File it in the tracker `docs/agents/issue-tracker.md` describes, with the role label from `docs/agents/triage-labels.md` for `needs-triage`. In the local-markdown tracker that is a new file under `.scratch/conform/issues/`, numbered after the highest one there, with a `Status: needs-triage` line, the title `Conform follow-ups`, and the three lists under their names.
+1. File it in the tracker and with the label that step 1 of `SKILL.md` gives. In the local-markdown tracker that is a new file under `.scratch/conform/issues/`, numbered after the highest one there, with a `Status: needs-triage` line, the title `Conform follow-ups`, and the three lists under their names.
 2. In `progress.md`, replace the moved open items under `## Open items` (or `- none yet`) with one line, `- moved to <ticket path or link>`. Write it even when no open item moved, so a resumed session doesn't file the ticket twice.
 3. Commit the ticket file on its own, staging and committing as in step 5 of `SKILL.md` (it is exempt, so no trailer); message `File conform follow-ups`. Skip the commit when git ignores the file, and say so.
 

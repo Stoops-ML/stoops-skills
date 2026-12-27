@@ -103,7 +103,7 @@ case "$case_" in
     # follows the upgrade, and a second re-run (HEAD unchanged) makes no commit.
     git log --format=%s "$before..HEAD" | grep -q -x 'Conform ADRs: fix filenames and titles' && ok "an ADR commit followed the re-run" || fail "no ADR commit"
     [ -f docs/adr/0004-retry-policy.md ] && ok "numberless ADR renamed" || fail "0004-retry-policy.md missing"
-    [ -z "$(git status --porcelain -- docs)" ] && ok "docs/ is clean" || fail "docs/ is dirty"
+    [ -n "$progress" ] && [ -z "$(git status --porcelain)" ] && ok "working tree is clean, progress.md included" || fail "working tree is dirty or progress.md is missing"
     ;;
   resume)
     pend="$(tr -d '\r' < docs/requirements/.drift-ignore | sed -n '/^# conform: pending areas/,$p')"
