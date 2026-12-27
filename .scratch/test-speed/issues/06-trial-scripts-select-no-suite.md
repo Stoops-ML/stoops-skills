@@ -8,8 +8,12 @@ Found while building `.scratch/conform-fitness/`: parallel builds changed these 
 
 **Status:** ready-for-agent
 
-- [ ] A change to any of the four trial scripts selects only the suites that run on every selective run, and names no unmapped file
-- [ ] A change to one of them together with a covered file still selects that file's suites
-- [ ] A new script under `tests/` that no header matches and the ignore list doesn't name still selects every suite
-- [ ] `tests/runner.test.sh` covers the first two, and passes
-- [ ] The workflow doc's list of ignored files names them
+- [x] A change to any of the four trial scripts selects only the suites that run on every selective run, and names no unmapped file
+- [x] A change to one of them together with a covered file still selects that file's suites
+- [x] A new script under `tests/` that no header matches and the ignore list doesn't name still selects every suite
+- [x] `tests/runner.test.sh` covers the first two, and passes
+- [x] The workflow doc's list of ignored files names them
+
+## Notes
+
+`tests/runner.test.sh` also covers the third criterion. Full run: all 10 suites passed, `drift-check.test.sh` 518 passed, 0 failed; 785 s, over the 300 s budget. No skill changed, so no trial.

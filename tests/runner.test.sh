@@ -152,6 +152,8 @@ mkdir -p lib skills/c other docs .scratch .claude-plugin tests
 for f in lib/a.sh lib/b.sh skills/c/run.sh other/x.txt docs/d.md .scratch/t.md \
          GLOSSARY.md CODING_STANDARDS.md CLAUDE.md .claude-plugin/plugin.json \
          tests/page-check.sh tests/page-check.py; do echo x > "$f"; done
+TRIALS='tests/conform-trial-setup.sh tests/conform-trial-check.sh tests/conform-rerun-check.sh tests/conventions-trial-seed.sh'
+for f in $TRIALS; do echo x > "$f"; done
 COVERS=always stub fast 0 0 "fast passed"
 COVERS=lib/a.sh stub a 0 0 "a passed"
 COVERS='lib/b*.sh' stub b 0 0 "b passed"
@@ -188,6 +190,19 @@ run --since "$base"
 check "since: files on the ignore list select nothing (only the always-run suite ran)" ran_only fast
 check "since: with only ignored changes, the skipped line names every other suite" \
   has_line "Skipped, as no changed file is in their # Covers: header: a b c"
+
+for f in $TRIALS; do
+  reset; echo y >> "$f"; run --since "$base"
+  check "since: a change to $f selects only the always-run suite" ran_only fast
+  check "since: $f is not named as unmapped" bash -c '! printf "%s\n" "$1" | grep -q "no # Covers: header matches"' _ "$out"
+done
+
+reset; echo y >> tests/conform-trial-setup.sh; echo y >> lib/a.sh; run --since "$base"
+check "since: a trial script with a covered file still selects that file's suite" ran_only a fast
+
+reset; echo y > tests/new-trial.sh; run --since "$base"
+check "since: a new script under tests/ that nothing names selects every suite" ran_only a b c fast
+check "since: names the new script" has_line "Every suite: no # Covers: header matches tests/new-trial.sh"
 
 reset; echo y >> other/x.txt; echo y >> lib/a.sh; run --since "$base"
 check "since: a file no header matches selects every suite" ran_only a b c fast
