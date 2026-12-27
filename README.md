@@ -100,7 +100,7 @@ Which skills you type yourself: `/setup-matt-pocock-skills`, `/conform`, `/grill
 
 ## The requirements-first step
 
-**Requirements** describe what each part of the system does *now*, one Area at a time, in `docs/requirements/<area>.md`. The README in that folder holds the area table and the file format. A **Spec** is different: it is the plan for one change, and lives in `.scratch/` or your tracker. A Spec says what to change; Requirements say what is true.
+**Requirements** describe what each part of the system does *now*, one Area at a time, in `docs/requirements/<area>.md`. The README in that folder holds the area table, with the source paths each Area owns, and the file format. A **Spec** is different: it is the plan for one change, and lives in `.scratch/` or your tracker. A Spec says what to change; Requirements say what is true.
 
 One requirement:
 
@@ -167,7 +167,27 @@ There is no requirements skill. `/conform` installs a section into your `CLAUDE.
 
 ### The drift check
 
-The plugin ships a `PreToolUse` hook that checks each `git commit` Claude runs. A commit that stages a source file must also change a Requirements area file (any `docs/requirements/*.md` other than `README.md`). If observable behaviour doesn't change, the commit message can end with the trailer `Requirements: unchanged — <reason>` instead. A fix that brings the code back in line with an existing, unchanged requirement ends with `Requirements: restored — req-xxx-nnn` instead; the ID must head an active (not retired) requirement in an area file at `HEAD`. Finishing a merge, it may instead be active in another parent of the merge, and must still be active in the staged files. A scaffold commit made before any idea (such as one from `npm init`) passes the same way, with that trailer; there is no separate exemption for scaffolds.
+The plugin ships a `PreToolUse` hook that checks each `git commit` Claude runs. A commit that stages a source file must also change a Requirements area file (any `docs/requirements/*.md` other than `README.md`), and, for source that an Area owns, that Area's file ([Areas own source paths](#areas-own-source-paths)). If observable behaviour doesn't change, the commit message can end with the trailer `Requirements: unchanged — <reason>` instead. A fix that brings the code back in line with an existing, unchanged requirement ends with `Requirements: restored — req-xxx-nnn` instead; the ID must head an active (not retired) requirement in an area file at `HEAD`. Finishing a merge, it may instead be active in another parent of the merge, and must still be active in the staged files. A scaffold commit made before any idea (such as one from `npm init`) passes the same way, with that trailer; there is no separate exemption for scaffolds.
+
+#### Areas own source paths
+
+The Area table in `docs/requirements/README.md` has a `Paths` column: the source each Area owns, as comma-separated, gitignore-style patterns anchored at the repo root, such as `/src/auth/, /bin/export.sh`. `/conform` fills it with the paths you approve. No source path should have two owners.
+
+Each Area whose source a commit changes has to answer for itself, so an edit to the billing requirements no longer excuses a change to sign-in. Any of these answers for Area `aut`:
+
+- a change to `aut`'s area file
+- the trailer `Requirements: unchanged (aut) — <reason>`, one for each Area that didn't change
+- the trailer `Requirements: unchanged — <reason>`, which names no Area and so covers them all
+- the trailer `Requirements: restored — req-aut-nnn`, naming one of its requirements
+
+The rest of the rules:
+
+- Source that no Area claims is answered by any area file or trailer, so scaffolding and ordinary new files aren't blocked. `/code-review` flags new source files that no Area claims.
+- Exempt files stay exempt, whatever Area's paths match them.
+- A file that `HEAD` already has is judged by the table as committed in `HEAD`, so a commit can't remap files to get past the check. Only a path `HEAD` doesn't have is judged by the staged table, so a new path and its table row land together. An amend uses `HEAD`'s parent.
+- A table with no `Paths` column, or an Area with an empty cell, claims nothing: any area file answers for that source.
+- Finishing a merge, the same rules apply to what the resolution wrote.
+- A new Area's paths are added by the commit that first lands its code.
 
 The drift check is a reminder, not a gate: it catches an ordinary commit that forgets the Requirements, not a command written to get past it. `/code-review` is the backstop. These are its limits:
 
@@ -208,12 +228,13 @@ The `## Requirements` section of `CODING_STANDARDS.md` tells `/code-review` to:
 - check that each behaviour-changing commit added, changed or retired the matching requirement, in the right area file;
 - flag status problems: code landing for a *proposed* requirement, code landing for a requirement still *approved* at the end of the range, an *implemented* `test` requirement whose test doesn't exist, a test added in the range without its requirement's ID in its name, and an *implemented* requirement whose pass criterion is still `TBD`;
 - flag requirement quality in each touched area file: no "shall", several behaviours in one statement, missing or restated rationale, contradictions, duplicates and unspecified failure behaviour;
-- flag a `Source:` in a touched area file that names a missing path, or a `<path> @ <sha>` that `git show` can't read.
+- flag a `Source:` in a touched area file that names a missing path, or a `<path> @ <sha>` that `git show` can't read;
+- flag a source file added in the range that no Area's paths claim, when the Area table gives any.
 
 ## Conforming an existing repo
 
 1. **Run `/setup-matt-pocock-skills`.** You start it; Claude can't. `/conform` stops with that instruction if Matt's setup hasn't run.
-2. **Run `/conform` and approve the Areas.** It proposes Areas, `.drift-ignore` patterns, Legacy ID patterns and the repo's legacy requirements docs (older docs, such as those under `docs/specs/`, that the Requirements will replace), and you edit them until you approve. It then installs the conventions in one commit, which switches the drift check on. Until you review an Area, the drift check ignores its files.
+2. **Run `/conform` and approve the Areas.** It proposes Areas, `.drift-ignore` patterns, Legacy ID patterns and the repo's legacy requirements docs (older docs, such as those under `docs/specs/`, that the Requirements will replace), and you edit them until you approve. It then installs the conventions in one commit, recording each Area's paths in the Area table, which switches the drift check on. Until you review an Area, the drift check ignores its files.
 3. **Review each Area.** `/conform` drafts that Area's requirements from the code, fixes any broken trace the trace check finds in the draft (such as a mistyped test name in a Verification), shows them with the conflicts, stale docs and suspected bugs it found, and commits them once you approve. One Area per commit; you can stop and carry on in a later session.
 4. **Re-run `/conform`** to resume the next pending Area, or to upgrade the installed conventions when the plugin's format version has moved on. If nothing has changed it says so and does nothing.
 5. **Retire the legacy requirements docs.** Once every Area is reviewed, `/conform` offers this step: right after the last Area's commit, and again on each later re-run until you finish or decline it. It lists each doc's sections that no requirement covers, asks you per section for an ADR, a *proposed* requirement or discard, and commits what you keep. When there are follow-ups (the new requirements, content that fits no Area, the remaining open items), it files them in one `needs-triage` ticket. It then shows the files it would delete and waits for an explicit yes; nothing is deleted without it. The delete commit removes the docs and `.scratch/conform/progress.md` and fixes links to the docs; Legacy IDs such as `AUTH-12` stay as written. If tickets must land first, add `Blocked by: NN, NN` (tickets in `.scratch/conform/issues/`) under the section's `State:` line in `progress.md`: the step isn't offered until they are `resolved` or `wontfix`, though you can still ask for it. You can decline: the docs are kept, `/conform` stops offering, and you can still ask for the step later.

@@ -8,6 +8,13 @@
 # brings the code back in line with that active, unchanged requirement).
 # Files that can't change behaviour (tests, lockfiles, docs, plumbing, and the
 # repo's own docs/requirements/.drift-ignore patterns) don't count as source.
+# Where the requirements README's Area table gives an Area source paths, each
+# Area whose source is staged answers for itself: with a change to its area
+# file, a "restored" trailer naming one of its requirements, or an "unchanged"
+# trailer that names it, as in "Requirements: unchanged (xxx) — <reason>", or
+# names none. Source no Area claims takes any area file or trailer. Ownership
+# of a path HEAD (an amend: HEAD's parent) has is read from the table there,
+# and of any other path from the staged table (docs/adr/0004).
 # A commit that stages an area file is denied when a requirement it adds, or
 # whose Statement it changes, has more than one "shall" (lib/req-check.sh).
 # A commit that stages an area file, the requirements README or a test file is
@@ -701,18 +708,19 @@ walk($script);
 PERL
 
 # Reads a commit message on stdin, adds the --trailer values given as arguments
-# the way git does, and looks for the trailer
-# "Requirements: unchanged — <reason>" (`-` or `--` in place of the em dash).
-# Exits 0 if it sits in the final trailer block with a reason of at least three
-# words, 2 if a "Requirements: unchanged" line appears anywhere else or
-# malformed, and 1 if there's none. Failing that it looks for
-# "Requirements: restored — req-xxx-nnn" in the final trailer block: it prints
-# each such ID and exits 10 (the caller checks the IDs name active
-# requirements), or exits 3 if a "Requirements: restored" line appears anywhere
-# else or malformed. (Exit 10 is just a code that can't be mistaken for a
-# crash: perl dies with 255, and 1-3 already mean "no trailer", "bad
-# unchanged" and "bad restored".) The final trailer block is the last
-# paragraph, when it isn't the subject paragraph and every line in it is
+# the way git does, and looks in the final trailer block for
+# "Requirements: unchanged — <reason>" (`-` or `--` in place of the em dash),
+# with a reason of at least three words. Exits 0 for one that names no Area.
+# Failing that it collects the ones that name an Area,
+# "Requirements: unchanged (xxx) — <reason>", and each
+# "Requirements: restored — req-xxx-nnn"; with any, it prints a line for each,
+# "unchanged xxx" or "restored req-xxx-nnn", and exits 10 (the caller checks
+# the IDs name active requirements). With none it exits 2 if a
+# "Requirements: unchanged" line appears anywhere else or malformed, 3 for such
+# a "restored" line, and 1 if there's neither. (Exit 10 is just a code that
+# can't be mistaken for a crash: perl dies with 255, and 1-3 already mean "no
+# trailer", "bad unchanged" and "bad restored".) The final trailer block is the
+# last paragraph, when it isn't the subject paragraph and every line in it is
 # "Token: value" or a folded continuation of one.
 IFS= read -r -d '' TRAILER_CHECK <<'PERL' || [ -n "$TRAILER_CHECK" ]   # 1 at EOF; empty fails
 binmode STDIN;
@@ -734,19 +742,60 @@ if (@ARGV) {
   else { push @paragraphs, [@ARGV] }
   $has_block = @paragraphs >= 2 && $is_block->(@{ $paragraphs[-1] });
 }
+my @named;
 for ($has_block ? @{ $paragraphs[-1] } : ()) {
-  next unless /^Requirements:[ \t]*unchanged[ \t]+(?:\xE2\x80\x94|--?)[ \t]+(.*)$/;
-  my @words = split ' ', $1;
-  exit 0 if @words >= 3;
+  next unless /^Requirements:[ \t]*unchanged(?:[ \t]*\(([a-z]{3})\))?[ \t]+(?:\xE2\x80\x94|--?)[ \t]+(.*)$/;
+  my ($code, $reason) = ($1, $2);
+  my @words = split ' ', $reason;
+  next unless @words >= 3;
+  exit 0 unless defined $code;
+  push @named, $code;
 }
 my @restored;
 for ($has_block ? @{ $paragraphs[-1] } : ()) {
   push @restored, $1 if /^Requirements:[ \t]*restored[ \t]+(?:\xE2\x80\x94|--?)[ \t]+(req-[a-z]{3}-[0-9]{3})[ \t]*$/;
 }
 my @lines = map { @$_ } @paragraphs;
-exit 2 if grep { /^[ \t]*Requirements[ \t]*:[ \t]*unchanged\b/i } @lines;
-if (@restored) { print "$_\n" for @restored; exit 10 }
+exit 2 if !@named && grep { /^[ \t]*Requirements[ \t]*:[ \t]*unchanged\b/i } @lines;
+if (@named || @restored) {
+  print "unchanged $_\n" for @named;
+  print "restored $_\n" for @restored;
+  exit 10;
+}
 exit(grep(/^[ \t]*Requirements[ \t]*:[ \t]*restored\b/i, @lines) ? 3 : 1);
+PERL
+
+# Reads a requirements README on stdin and prints, NUL-terminated, for each row
+# of its Area table that gives source paths: the Area code, its area file and
+# its patterns, one per line. The paths are the column headed "Paths",
+# comma-separated gitignore patterns, anchored at the repo root here and with
+# any backticks around them dropped. Rows are read as lib/trace-check.sh reads
+# them.
+IFS= read -r -d '' AREA_TABLE <<'PERL' || [ -n "$AREA_TABLE" ]   # 1 at EOF; empty fails
+binmode STDIN;
+binmode STDOUT;
+my ($in_areas, $header, $column);
+while (my $line = <STDIN>) {
+  $line =~ s/\r?\n\z//;
+  if ($line =~ /^##\s/) {
+    $in_areas = $line =~ /^##\s+Areas\s*$/;
+    ($header, $column) = ();
+    next;
+  }
+  next unless $in_areas && $line =~ s/^\s*\|//;
+  $line =~ s/\|\s*$//;
+  my @cells = map { s/\A\s+|\s+\z//gr } split /(?<!\\)\|/, $line, -1;
+  if (!$header++) {
+    ($column) = grep { lc $cells[$_] eq 'paths' } 0 .. $#cells;
+    next;
+  }
+  next unless defined $column && @cells > $column && @cells >= 3 && $cells[0] =~ /^[a-z]{3}$/;
+  my $file = $cells[2] =~ /^\[[^\]]*\]\(([^)\s]+)\)$/ ? $1 : $cells[2];
+  $file =~ s{^\./}{};
+  my @patterns = grep { length } map { s/\A[\s`]+|[\s`]+\z//gr } split /,/, $cells[$column];
+  s{^(!?)/?}{$1/} for @patterns;
+  print join("\0", $cells[0], "docs/requirements/$file", join("\n", @patterns)), "\0" if @patterns;
+}
 PERL
 
 # Prints the PreToolUse deny JSON for the UTF-8 reason in $1.
@@ -1177,8 +1226,62 @@ fi
 
 if [ "${#staged_areas[@]}" -gt 0 ]; then check_shalls; fi
 check_traces
-if [ "${#answering[@]}" -gt 0 ]; then exit 0; fi
 [ "${#sources[@]}" -gt 0 ] || exit 0
+
+readme=docs/requirements/README.md
+
+# The tree that holds what the commit builds on: HEAD, or HEAD's parent when
+# amending; empty before the first commit.
+table_base=""
+if [ "$amend" -eq 1 ]; then
+  table_base="${diff_base[0]}"
+elif git -C "$repo_root" rev-parse -q --verify 'HEAD^{commit}' >/dev/null; then
+  table_base=HEAD
+fi
+
+# Writes the Area table's records (AREA_TABLE) of the README at tree $1, or of
+# the staged one when $1 is empty, to the file $2: nothing when there is no
+# README there. Any other failure to read it fails the hook.
+read_table() {
+  local listed
+  if [ -n "$1" ]; then
+    listed="$(git -C "$repo_root" ls-tree --name-only --full-tree "$1" -- "$readme")"
+  else
+    listed="$(git -C "$repo_root" ls-files -- "$readme")"
+  fi
+  : > "$2"
+  [ -n "$listed" ] || return 0
+  git -C "$repo_root" cat-file blob "$1:$readme" > "$scratch/readme"
+  perl -e "$AREA_TABLE" < "$scratch/readme" > "$2"
+}
+
+# The sources HEAD doesn't have: the ones the commit adds and, finishing a
+# merge, those another parent added.
+declare -A new_path=()
+while IFS= read -r -d '' path; do
+  new_path["$path"]=1
+done < <(git -C "$repo_root" -c core.quotePath=false diff --cached --name-only -z --no-renames --diff-filter=A "${diff_base[@]+"${diff_base[@]}"}" --)
+wait $!
+for parent in "${merge_parents[@]+"${merge_parents[@]}"}"; do
+  while IFS= read -r -d '' path; do
+    new_path["$path"]=1
+  done < <(git -C "$repo_root" diff-tree -r -z --name-only --no-renames --diff-filter=A HEAD "$parent")
+  wait $!
+done
+
+old_sources=()
+new_sources=()
+for path in "${sources[@]}"; do
+  if [ -n "${new_path["$path"]+set}" ]; then new_sources+=("$path"); else old_sources+=("$path"); fi
+done
+
+: > "$scratch/base-table"
+: > "$scratch/staged-table"
+if [ -n "$table_base" ] && [ "${#old_sources[@]}" -gt 0 ]; then read_table "$table_base" "$scratch/base-table"; fi
+if [ "${#new_sources[@]}" -gt 0 ]; then read_table "" "$scratch/staged-table"; fi
+
+# With no Area claiming anything, any area file answers for any source.
+[ -s "$scratch/base-table" ] || [ -s "$scratch/staged-table" ] || [ "${#answering[@]}" -eq 0 ] || exit 0
 
 # Whether ID $1 heads an active requirement in an area file at $2: a commit, or
 # --cached for the staged files.
@@ -1236,18 +1339,69 @@ for path in "${sources[@]}"; do
 done
 
 [ "${#checked_sources[@]}" -gt 0 ] || exit 0
+
+# What each Area owns among the checked sources: owner_code, owner_file and
+# owner_sources, one entry for each Area and area file.
+owner_code=()
+owner_file=()
+owner_count=()
+owner_shown=()
+declare -A owner_at=()
+# claim <records> <path>...: files the paths under the Areas whose patterns in
+# the records match them.
+claim() {
+  local table="$1" code file patterns path i
+  shift
+  [ $# -gt 0 ] || return 0
+  while IFS= read -r -d '' code && IFS= read -r -d '' file && IFS= read -r -d '' patterns; do
+    while IFS= read -r -d '' path; do
+      [ -z "${exempt["$path"]+set}" ] || continue
+      i="${owner_at["$code $file"]-}"
+      if [ -z "$i" ]; then
+        i="${#owner_code[@]}"
+        owner_at["$code $file"]="$i"
+        owner_code[i]="$code" owner_file[i]="$file" owner_count[i]=0 owner_shown[i]=""
+      fi
+      owner_count[i]=$((owner_count[i] + 1))
+      case "${owner_count[i]}" in
+        1) owner_shown[i]="$path" ;;
+        2) owner_shown[i]+=", $path" ;;
+      esac
+    done < <(printf '%s\0' "$@" | matching_paths "$scratch" "$patterns")
+    wait $!
+  done < "$table"
+}
+claim "$scratch/base-table" "${old_sources[@]+"${old_sources[@]}"}"
+claim "$scratch/staged-table" "${new_sources[@]+"${new_sources[@]}"}"
+
+# The Areas whose file the commit doesn't change.
+declare -A answered_by_file=()
+for path in "${answering[@]+"${answering[@]}"}"; do
+  answered_by_file["$path"]=1
+done
+unanswered=()
+for i in "${!owner_code[@]}"; do
+  [ -n "${answered_by_file["${owner_file[i]}"]+set}" ] || unanswered+=("$i")
+done
+if [ "${#unanswered[@]}" -eq 0 ] && [ "${#answering[@]}" -gt 0 ]; then exit 0; fi
+
+# Whether a trailer answers for the source no Area claims, and for which Areas.
+trailed=0
+declare -A covered=()
 trailer_status=0
-restored_ids="$(printf '%s' "$message" | perl -e "$TRAILER_CHECK" -- "${trailers[@]+"${trailers[@]}"}")" || trailer_status=$?
+trailer_lines="$(printf '%s' "$message" | perl -e "$TRAILER_CHECK" -- "${trailers[@]+"${trailers[@]}"}")" || trailer_status=$?
 case "$trailer_status" in
   0) exit 0 ;;
   1) ;;
   2) deny "The Requirements trailer must be in the message's final trailer block and give a reason of at least three words: \"Requirements: unchanged — <reason>\"." ;;
   3) deny "The restored trailer must be in the message's final trailer block and name a Requirement ID: \"Requirements: restored — req-xxx-nnn\"." ;;
   10)
+    trailed=1
     # Each ID must head an active (not retired) requirement in an area file at
     # HEAD, so a commit can't vouch for a requirement it adds itself. Finishing
     # a merge: at HEAD or another parent, and still in the staged files.
-    while IFS= read -r id; do
+    while read -r kind id; do
+      if [ "$kind" = unchanged ]; then covered["$id"]=1; continue; fi
       found=0
       for base in HEAD "${merge_parents[@]+"${merge_parents[@]}"}"; do
         if has_requirement "$id" "$base"; then found=1; break; fi
@@ -1255,11 +1409,26 @@ case "$trailer_status" in
       if [ "${#merge_parents[@]}" -gt 0 ] && ! has_requirement "$id" --cached; then found=0; fi
       [ "$found" -eq 1 ] ||
         deny "The restored trailer names $id, which is not an active requirement in docs/requirements/. Name the requirement the fix restores."
-    done <<< "$restored_ids"
-    exit 0
+      code="${id#req-}"
+      covered["${code%-*}"]=1
+    done <<< "$trailer_lines"
     ;;
   *) exit 1 ;;
 esac
+
+# An Area still to answer denies the commit. With none, a trailer answers for
+# the unclaimed source.
+list=""
+for i in "${unanswered[@]+"${unanswered[@]}"}"; do
+  [ -z "${covered["${owner_code[i]}"]+set}" ] || continue
+  [ -z "$list" ] || list+="; "
+  list+="${owner_code[i]} (${owner_shown[i]}"
+  [ "${owner_count[i]}" -le 2 ] || list+=", +$((owner_count[i] - 2)) more"
+  list+=") needs ${owner_file[i]}"
+done
+[ -z "$list" ] ||
+  deny "Drift check: $subject changes source files of Areas that haven't answered: $list. Update the affected requirement in each of those files in this same commit, or, if the Area's observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged (xxx) — <reason>\", one for each Area (without \"(xxx)\" it covers every Area); if it fixes code to match an existing requirement, \"Requirements: restored — req-xxx-nnn\"."
+[ "$trailed" -eq 0 ] || exit 0
 
 source_summary="${checked_sources[0]}"
 if [ "${#checked_sources[@]}" -ge 2 ]; then source_summary+=", ${checked_sources[1]}"; fi

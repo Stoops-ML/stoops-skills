@@ -4,7 +4,9 @@ Requirements in `docs/requirements/` must describe the code as it is. See
 `docs/requirements/README.md` for the format. When reviewing a range:
 
 1. Read every commit message in full (`git log --format=full <range>`).
-2. For each commit with `Requirements: unchanged — <reason>`, read its diff.
+2. For each commit with `Requirements: unchanged — <reason>`, or
+   `unchanged (xxx) — <reason>` for the source of Area `xxx` alone, read its
+   diff.
    Flag it if the diff changes behaviour a requirement describes, or adds
    observable behaviour no requirement covers. Refactors, renames and
    performance work with the same observable results are fine.
@@ -38,3 +40,7 @@ Requirements in `docs/requirements/` must describe the code as it is. See
    `git show <sha>:<path>` reads it, even if the file is since deleted, and is
    flagged when it can't. Skip values of the form `conform (…)` and `fix: …`,
    which are not paths, and area files the range does not touch.
+7. When the Area table in `docs/requirements/README.md` gives any Area `Paths`,
+   flag a source file added in the range that no Area's Paths claim. Tests,
+   docs, lockfiles, repo plumbing and files that
+   `docs/requirements/.drift-ignore` matches are not source.

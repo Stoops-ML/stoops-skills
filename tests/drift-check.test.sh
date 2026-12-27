@@ -22,6 +22,8 @@
 #   restored  adopted plus an auth area with req-aut-004 active and
 #             req-aut-002 retired (restored_repo)
 #   traced    adopted plus a traced requirement and its test (trace_repo)
+#   owned     adopted plus an Area table with paths: aut owns /src/auth/ and
+#             bil owns /src/billing/ (owned_repo)
 #
 # Cases run in parallel: -j N workers (default: the number of CPUs), each
 # taking the next case no worker has claimed, so at most N cases run at once.
@@ -144,6 +146,34 @@ trace_repo() {
   git commit -q -m 'Add traced requirement'
 }
 
+# The README's Area table, with a paths column, from "<code> <file> <paths>"
+# arguments.
+area_table() {
+  local code file paths
+  printf '# Requirements\n\n## Areas\n\n| Code | Area | File | Scope | Paths |\n|---|---|---|---|---|\n'
+  while [ $# -gt 0 ]; do
+    read -r code file paths <<< "$1"
+    printf '| %s | Area %s | %s | Scope. | %s |\n' "$code" "$code" "$file" "$paths"
+    shift
+  done
+}
+
+AUT='aut auth.md /src/auth/'
+BIL='bil billing.md /src/billing/'
+
+# Commit two owned Areas, each with its area file (req-aut-004 and
+# req-bil-001) and one source file.
+owned_repo() {
+  area_table "$AUT" "$BIL" > docs/requirements/README.md
+  printf '# Auth\n\n## Requirements\n\n### req-aut-004: Lock\n' > docs/requirements/auth.md
+  printf '# Billing\n\n## Requirements\n\n### req-bil-001: Charge\n' > docs/requirements/billing.md
+  mkdir -p src/auth src/billing
+  echo lock > src/auth/lock.ts
+  echo charge > src/billing/charge.ts
+  git add docs/requirements src
+  git commit -q -m 'Add owned areas'
+}
+
 # Build every fixture once: seed, then each one from the one it extends.
 build_fixtures() {
   mkdir -p "$FIXTURES/seed"
@@ -164,9 +194,11 @@ build_fixtures() {
   (cd "$FIXTURES/adopted" && adopt) || return 1
   cp -r "$FIXTURES/adopted" "$FIXTURES/restored"
   cp -r "$FIXTURES/adopted" "$FIXTURES/traced"
+  cp -r "$FIXTURES/adopted" "$FIXTURES/owned"
   (cd "$FIXTURES/restored" && restored_repo) &
   (cd "$FIXTURES/traced" && trace_repo) &
-  wait %1 && wait %2
+  (cd "$FIXTURES/owned" && owned_repo) &
+  wait %1 && wait %2 && wait %3
 }
 
 # print_file <path>: print a file and set LAST_LINE to its last line. Builtin
@@ -2469,6 +2501,267 @@ if case_start "merge: a custom merge driver's result is denied" adopted; then
   if [ "$(cat src/app.ts)" != driven ]; then fail "the driver should have written the file"; fi
   run_hook Bash 'git commit --no-edit'
   assert_deny "$(deny_merge 'src/app.ts')"
+  case_end
+fi
+
+# --- Areas own source paths --------------------------------------------------
+
+# The deny for Areas that haven't answered, from "<code> <area-file> <files>"
+# arguments; $SUBJECT words a merge.
+deny_areas() {
+  local code file files list=""
+  while [ $# -gt 0 ]; do
+    read -r code file files <<< "$1"
+    [ -z "$list" ] || list+="; "
+    list+="$code ($files) needs docs/requirements/$file"
+    shift
+  done
+  echo "Drift check: ${SUBJECT:-this commit changes} source files of Areas that haven't answered: $list. Update the affected requirement in each of those files in this same commit, or, if the Area's observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged (xxx) — <reason>\", one for each Area (without \"(xxx)\" it covers every Area); if it fixes code to match an existing requirement, \"Requirements: restored — req-xxx-nnn\"."
+}
+# The commit command with each argument as a trailer.
+with_trailers() {
+  local command='git commit -m "Change"' trailers="" line
+  for line in "$@"; do trailers+="$line"$'\n'; done
+  [ -z "$trailers" ] || command+=" -m \"${trailers%$'\n'}\""
+  printf '%s' "$command"
+}
+UNCHANGED_AUT='Requirements: unchanged (aut) — pure rename, no behaviour'
+UNCHANGED_BIL='Requirements: unchanged (bil) — pure rename, no behaviour'
+DENY_AUT="$(deny_areas 'aut auth.md src/auth/lock.ts')"
+
+if case_start "smoke: owner: another Area's file doesn't answer" owned; then
+  stage src/auth/lock.ts docs/requirements/billing.md
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$DENY_AUT"
+  case_end
+fi
+
+if case_start "owner: the Area's own file answers" owned; then
+  stage src/auth/lock.ts docs/requirements/auth.md
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+if case_start "owner: a trailer naming the Area, or naming none, answers; one naming another doesn't" owned; then
+  stage src/auth/lock.ts
+  run_hook Bash "$(with_trailers "$UNCHANGED_AUT")"
+  assert_allow
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_allow
+  run_hook Bash "$(with_trailers "$UNCHANGED_BIL")"
+  assert_deny "$DENY_AUT"
+  run_hook Bash 'git commit -m "Change" --trailer "Requirements: unchanged (aut) — pure rename, no behaviour"'
+  assert_allow
+  case_end
+fi
+
+if case_start "owner: a named trailer needs a reason of three words and a lower-case code" owned; then
+  stage src/auth/lock.ts
+  run_hook Bash "$(with_trailers 'Requirements: unchanged (aut) — renamed')"
+  assert_deny "$DENY_TRAILER"
+  run_hook Bash "$(with_trailers 'Requirements: unchanged (AUT) — pure rename, no behaviour')"
+  assert_deny "$DENY_TRAILER"
+  case_end
+fi
+
+if case_start "owner: several Areas are denied until each has answered" owned; then
+  stage src/auth/lock.ts src/billing/charge.ts
+  BOTH="$(deny_areas 'aut auth.md src/auth/lock.ts' 'bil billing.md src/billing/charge.ts')"
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$BOTH"
+  run_hook Bash "$(with_trailers "$UNCHANGED_AUT")"
+  assert_deny "$(deny_areas 'bil billing.md src/billing/charge.ts')"
+  run_hook Bash "$(with_trailers "$UNCHANGED_AUT" "$UNCHANGED_BIL")"
+  assert_allow
+  stage docs/requirements/auth.md
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_areas 'bil billing.md src/billing/charge.ts')"
+  run_hook Bash "$(with_trailers "$UNCHANGED_BIL")"
+  assert_allow
+  stage docs/requirements/billing.md
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+if case_start "owner: the message names two of an Area's files and counts the rest" owned; then
+  stage src/auth/a.ts src/auth/b.ts src/auth/c.ts
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_areas 'aut auth.md src/auth/a.ts, src/auth/b.ts, +1 more')"
+  case_end
+fi
+
+if case_start "owner: restored answers only for the Area of its requirement" owned; then
+  stage src/auth/lock.ts
+  run_hook Bash "$(with_trailers 'Requirements: restored — req-aut-004')"
+  assert_allow
+  run_hook Bash "$(with_trailers 'Requirements: restored — req-bil-001')"
+  assert_deny "$DENY_AUT"
+  stage src/billing/charge.ts
+  run_hook Bash "$(with_trailers 'Requirements: restored — req-bil-001' "$UNCHANGED_AUT")"
+  assert_allow
+  run_hook Bash "$(with_trailers 'Requirements: restored — req-bil-009' "$UNCHANGED_AUT")"
+  assert_deny 'The restored trailer names req-bil-009, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
+  case_end
+fi
+
+if case_start "owner: an unclaimed file is answered by any area file or trailer" owned; then
+  stage src/main.ts
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_1 'src/main.ts')"
+  run_hook Bash "$(with_trailers "$UNCHANGED_BIL")"
+  assert_allow
+  run_hook Bash "$(with_trailers 'Requirements: restored — req-bil-001')"
+  assert_allow
+  stage docs/requirements/billing.md
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+if case_start "owner: exempt files stay exempt whatever claims them" owned; then
+  drift_ignore '/src/auth/generated/'
+  stage src/auth/lock.test.ts src/auth/notes.md src/auth/generated/client.ts
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+if case_start "owner: patterns are comma-separated, anchored at the root and may be backticked" owned; then
+  area_table 'aut auth.md `/src/auth/`, `bin/run.sh` , *.sql' "$BIL" > docs/requirements/README.md
+  git add docs/requirements/README.md
+  git commit -q -m 'Widen aut'
+  stage bin/run.sh schema.sql
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_areas 'aut auth.md bin/run.sh, schema.sql')"
+  git reset -q
+  stage tools/bin/run.sh db/schema.sql
+  run_hook Bash "$(with_trailers "$UNCHANGED_BIL")"
+  assert_allow
+  case_end
+fi
+
+if case_start "owner: an existing file is judged by the table at HEAD" owned; then
+  area_table 'aut auth.md /src/login/' 'bil billing.md /src/billing/, /src/auth/' > docs/requirements/README.md
+  git add docs/requirements/README.md
+  stage src/auth/lock.ts docs/requirements/billing.md
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$DENY_AUT"
+  run_hook Bash "$(with_trailers "$UNCHANGED_AUT")"
+  assert_allow
+  case_end
+fi
+
+if case_start "owner: a new path is judged by the staged table" owned; then
+  area_table "$AUT" "$BIL" 'exp export.md /src/export/' > docs/requirements/README.md
+  git add docs/requirements/README.md
+  stage src/export/csv.ts docs/requirements/auth.md
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_areas 'exp export.md src/export/csv.ts')"
+  stage docs/requirements/export.md
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+if case_start "owner: an unstaged table change claims nothing" owned; then
+  area_table "$AUT" "$BIL" 'exp export.md /src/export/' > docs/requirements/README.md
+  stage src/export/csv.ts docs/requirements/auth.md
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+if case_start "owner: an amend is judged by the table at HEAD's parent" owned; then
+  stage src/auth/lock.ts docs/requirements/auth.md
+  git commit -q -m 'Change lock'
+  git reset -q HEAD~1 -- docs/requirements/auth.md
+  stage docs/requirements/billing.md
+  run_hook Bash 'git commit --amend -m "Change lock"'
+  assert_deny "$DENY_AUT"
+  case_end
+fi
+
+if case_start "owner: the commit that installs the table claims only its new files" adopted; then
+  write_and_stage src/auth/old.ts old
+  commit_side 'Add source'
+  area_table "$AUT" > docs/requirements/README.md
+  git add docs/requirements/README.md
+  stage src/auth/old.ts docs/requirements/other.md
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  stage src/auth/new.ts
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_areas 'aut auth.md src/auth/new.ts')"
+  case_end
+fi
+
+if case_start "owner: an Area with no paths, or a table with no paths column, behaves as before" owned; then
+  area_table 'aut auth.md' "$BIL" > docs/requirements/README.md
+  git add docs/requirements/README.md
+  git commit -q -m 'Drop the paths of aut'
+  stage src/auth/lock.ts docs/requirements/billing.md
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  git reset -q
+  printf '# Requirements\n\n## Areas\n\n| Code | Area | File | Scope |\n|---|---|---|---|\n| bil | Billing | billing.md | /src/billing/ |\n' > docs/requirements/README.md
+  git add docs/requirements/README.md
+  git commit -q -m 'Drop the column'
+  stage src/billing/charge.ts docs/requirements/auth.md
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+if case_start "owner: a CRLF table and a linked area file are read" owned; then
+  area_table 'aut [auth](./auth.md) /src/auth/' | sed 's/$/\r/' > docs/requirements/README.md
+  git add docs/requirements/README.md
+  git commit -q -m 'CRLF table'
+  stage src/auth/lock.ts docs/requirements/billing.md
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$DENY_AUT"
+  case_end
+fi
+
+if case_start "owner: a failure reading the table at HEAD fails the hook" owned; then
+  stage src/auth/lock.ts docs/requirements/billing.md
+  run_hook_with_git 'case " $* " in *" cat-file blob "*"README.md"*) exit 128 ;; esac' "$(with_trailers)"
+  assert_failed
+  case_end
+fi
+
+if case_start "owner: a merge resolution is held to the Area of what it wrote" owned; then
+  branch_feature
+  write_and_stage src/auth/lock.ts theirs
+  commit_side 'Change on feature'
+  git checkout -q "$MAIN"
+  write_and_stage src/auth/lock.ts ours
+  commit_side 'Change on main'
+  start_merge
+  SUBJECT="this merge's resolution changes"
+  write_and_stage src/auth/lock.ts resolved
+  write_and_stage docs/requirements/billing.md '# Billing'
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_areas 'aut auth.md src/auth/lock.ts')"
+  write_and_stage docs/requirements/auth.md '# Auth'
+  run_hook Bash 'git commit --no-edit'
+  assert_allow
+  case_end
+fi
+
+if case_start "owner: a resolution edit to a file the other branch added is judged by the staged table" owned; then
+  branch_feature
+  area_table "$AUT" "$BIL" 'exp export.md /src/export/' > docs/requirements/README.md
+  git add docs/requirements/README.md
+  write_and_stage src/export/csv.ts theirs
+  leave_feature
+  start_merge
+  SUBJECT="this merge's resolution changes"
+  write_and_stage src/export/csv.ts resolved
+  write_and_stage docs/requirements/auth.md '# Auth'
+  run_hook Bash 'git commit --no-edit'
+  assert_deny "$(deny_areas 'exp export.md src/export/csv.ts')"
   case_end
 fi
 

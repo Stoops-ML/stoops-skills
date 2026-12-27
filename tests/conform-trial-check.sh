@@ -129,6 +129,19 @@ report="$(printf '%s\n' "$text" | awk '
   END { flush() }')"
 [ -z "$report" ] && ok "attributes complete, in order, statuses consistent" || fail "$report"
 
+# Each row of the Area table holds the Area's paths, as progress.md records them.
+table="$(tr -d '\r' < docs/requirements/README.md | sed -n '/^## Areas$/,$p')"
+printf '%s\n' "$table" | grep -q -x '| Code | Area | File | Scope | Paths |' && ok "Area table has the paths column" || fail "Area table lacks the Paths column"
+rows="$(printf '%s\n' "$table" | grep -E '^\| [a-z]{3} \|' || true)"
+[ -n "$rows" ] || fail "Area table has no rows"
+while IFS='|' read -r _ acode _ _ _ paths _; do
+  [ -n "$acode" ] || continue
+  acode="${acode// /}"
+  want="$(tr -d '\r' < .scratch/conform/progress.md | sed -n "/^[0-9]*\. $acode /{n;s/^ *- paths: //p;}" | tr -d ' `')"
+  got="$(printf '%s' "$paths" | tr -d ' `')"
+  [ -n "$want" ] && [ "$got" = "$want" ] && ok "$acode's row holds its paths ($got)" || fail "$acode's paths cell is '$got', progress.md has '$want'"
+done <<< "$rows"
+
 pend="$(tr -d '\r' < docs/requirements/.drift-ignore | sed -n '/^# conform: pending areas/,$p')"
 printf '%s\n' "$pend" | grep -q -E "^# $code: " && fail "$code is still in the pending block" || ok "$code is out of the pending block"
 tr -d '\r' < .scratch/conform/progress.md | grep -q -E "^[0-9]+\. $code .* reviewed\$" && ok "progress.md marks $code reviewed" || fail "progress.md does not mark $code reviewed"

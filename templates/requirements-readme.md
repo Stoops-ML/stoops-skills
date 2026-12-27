@@ -27,14 +27,15 @@ When a user fails sign-in 5 times within 15 minutes, the system shall lock the a
   The trace check (`lib/trace-check.sh`) fails when a `test:` pass criterion or a Requirement ID cited in a test or in source code (a Citation) doesn't resolve. On a commit, it also fails when a new test listed here has no live Requirement ID in its name (`req-xxx-nnn` or `req_xxx_nnn`).
 - **Source** is required and append-only: the stories file (`docs/stories/<slug>.md`) of the Spec that wrote the requirement, or the ticket when there was no Spec, or `fix: <one-line description>` (with no `;` in it) for a bug fix with no ticket, or `conform (derived from code)`. A second source is appended to the same `Source:` line after `; `. A `Source:` drawn from any other doc is written `<path> @ <sha>`, `<sha>` being the commit the doc was read at, so `git show <sha>:<path>` still finds it after the doc is deleted. Entries written before the stories files existed stay as written; the one allowed edit to an existing entry is appending ` @ <sha>` to a bare doc path.
 - **Legacy ID** is history: it stays as written, even after the old scheme retires, splits or replaces that ID. While the old scheme is still maintained (until its docs are retired), record what replaced a retired ID in the old scheme itself, such as a `Replaced by:` clause on the retired entry, so tools and readers can follow it.
+- **Paths** (a column of the Area table below): the source the Area owns, as comma-separated, gitignore-style patterns anchored at the repo root, such as `/src/auth/, /bin/export.sh`; no source path has two owners. The drift check asks each Area whose source a commit changes to answer for itself. An Area with no code yet has an empty cell, and a retired Area's paths are removed.
 - **Retired**: the heading becomes `### ~~req-aut-002~~: <title> (retired)` with a `Retired:` attribute giving the reason and the Spec or issue.
 - One "shall" per requirement. Error or rejection behaviour is its own requirement.
 <!-- /stoops-skills:format -->
 
 ## Areas
 
-| Code | Area | File | Scope |
-|---|---|---|---|
+| Code | Area | File | Scope | Paths |
+|---|---|---|---|---|
 {{AREA_ROWS}}
 
 Retired area codes stay in the table, marked retired.

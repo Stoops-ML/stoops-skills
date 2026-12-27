@@ -19,7 +19,9 @@
 #   - a Source naming a stories file that doesn't exist (014)
 #   - a test added without its Requirement ID (015)
 #   - a `<path> @ <sha>` Source that git show can't read (016)
+#   - a new source file that no Area's Paths claim (src/sessions/expiry.py)
 # OK (not findings)
+#   - a new source file under aut's Paths (src/auth/limits.py)
 #   - `fix: …` as a Source (015)
 #   - an existing test without an ID, and a second Source after `; ` (017)
 #   - an approved requirement with no code in the range, and a `<path> @ <sha>`
@@ -58,6 +60,13 @@ span() { # <file> <template> <open-regex> <close-regex>
 }
 span docs/requirements/README.md "$T/requirements-readme.md" '^<!-- stoops-skills:format v' '<!-- /stoops-skills:format -->'
 span CLAUDE.md "$T/claude-md-section.md" '^<!-- stoops-skills:requirements -->' '<!-- /stoops-skills:requirements -->'
+# The Paths column: aut owns /src/auth/, and any other Area owns nothing.
+perl -pi -e '
+  s/^(\| Code \| Area \| File \| Scope \|)/$1 Paths |/;
+  s/^(\|---\|---\|---\|---\|)/$1---|/;
+  s{^(\| ([a-z]{3}) \|.*\|)(\r?)$}{$1 . ($2 eq "aut" ? " /src/auth/ |" : "  |") . $3}e;
+' docs/requirements/README.md
+grep -q '| /src/auth/ |' docs/requirements/README.md || { echo "no aut row in the Area table" >&2; exit 1; }
 { tr -d '\r' < CODING_STANDARDS.md | awk '/^## Requirements$/ { skip = 1; next } /^## / { skip = 0 } !skip'
   tr -d '\r' < "$T/coding-standards-requirements.md"; } > CODING_STANDARDS.new
 mv CODING_STANDARDS.new CODING_STANDARDS.md
@@ -113,6 +122,13 @@ req req-aut-016 "Keep sign-in notes" 'When sign-in succeeds, the system shall le
 req req-aut-017 "Report success" 'When a user signs in with a correct password, the system shall return true.' implemented 'Callers need to know that sign-in worked.' 'test: tests/test_auth.py "test_correct_password_returns_true"' "$SPEC; $DOC @ $pin"
 req req-aut-018 "Answer lock status" 'When asked whether a user is locked, the system shall answer from the same limit that sign-in applies.' approved 'Support must see what the user sees.' 'test: TBD' "$DOC @ $pin"
 commit "Record sign-in requirements from the notes"
+
+mkdir -p src/sessions
+printf '"""Sign-in limits."""\n\nFAILURE_WINDOW_MINUTES = 30\n' > src/auth/limits.py
+printf '"""Session expiry settings."""\n\nSESSION_MINUTES = 60\n' > src/sessions/expiry.py
+commit "Add limit and expiry constants, not yet used
+
+Requirements: unchanged — constants nothing reads yet"
 
 git log --oneline "$base"..HEAD
 echo "review $base..seeded"

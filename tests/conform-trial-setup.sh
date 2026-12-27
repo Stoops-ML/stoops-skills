@@ -223,7 +223,7 @@ if [ "${2:-}" = "--reviewed" ]; then
   init="$(git rev-parse HEAD)"
   mkdir -p docs/requirements .scratch/conform/issues
   { printf '\n'; tr -d '\r' < "$T/claude-md-section.md"; } >> CLAUDE.md
-  rows='| aut | Authentication | authentication.md | Sign-in |\n| bil | Billing | billing.md | Charges |\n| cfg | Configuration | configuration.md | Settings |'
+  rows='| aut | Authentication | authentication.md | Sign-in | /src/auth/ |\n| bil | Billing | billing.md | Charges | /src/billing/ |\n| cfg | Configuration | configuration.md | Settings | /src/config/ |'
   tr -d '\r' < "$T/requirements-readme.md" | awk -v rows="$rows" '{ if ($0 == "{{AREA_ROWS}}") { gsub(/\\n/, "\n", rows); print rows } else print }' > docs/requirements/README.md
   { printf '# Coding standards\n\n'; tr -d '\r' < "$T/coding-standards-requirements.md"; } > CODING_STANDARDS.md
   printf '# Vendored code\n/vendor/\n# Build output\n/dist/\n' > docs/requirements/.drift-ignore

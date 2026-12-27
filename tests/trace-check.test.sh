@@ -71,6 +71,17 @@ check() {
 }
 has_cr() { [ "$(tr -cd '\r' < "$1" | wc -c)" -gt 0 ]; }
 
+# --- The Area table ---
+
+new_repo paths
+printf '# Requirements\n\n## Areas\n\n| Code | Area | File | Scope | Paths |\n|---|---|---|---|---|\n| aut | Authentication | authentication.md | Sign-in \\| sign-out. | /src/auth/, /bin/login.sh |\n| pay | Payments | payments.md | Paying. |  |\n' > docs/requirements/README.md
+file tests/auth.test.sh '# req-aut-001 req-pay-001 req-aut-009'
+req authentication.md req-aut-001 approved
+req payments.md req-pay-001 approved
+check "table: the README has the paths column" grep -q '| Paths |' docs/requirements/README.md
+expect "table: a paths column changes nothing: each Area's IDs resolve and an unknown one doesn't" 1 \
+'tests/auth.test.sh: req-aut-009: undefined'
+
 # --- Direction 1: Verification → test ---
 
 new_repo d1

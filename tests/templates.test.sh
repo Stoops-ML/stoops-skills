@@ -90,13 +90,22 @@ lines "$readme" | grep -q -x '<!-- /stoops-skills:format -->' && ok "README clos
 [ "$(lines "$readme" | grep -c -F '{{AREA_ROWS}}')" -eq 1 ] && ok "README has one area-rows placeholder" || fail "README needs exactly one {{AREA_ROWS}}"
 # With no Areas the placeholder line is dropped: the table must then be header and separator only.
 table="$(lines "$readme" | grep -v -F '{{AREA_ROWS}}' | sed -n '/^## Areas$/,/^Retired area codes/p' | grep '^|')"
-[ "$(echo "$table" | grep -c '')" -eq 2 ] && echo "$table" | head -1 | grep -q '^| Code | Area | File | Scope |$' && ok "README renders a header-only Area table with no Areas" || fail "README with no Area rows must leave a header and separator only"
+[ "$(echo "$table" | grep -c '')" -eq 2 ] && echo "$table" | head -1 | grep -q '^| Code | Area | File | Scope | Paths |$' && ok "README renders a header-only Area table with no Areas" || fail "README with no Area rows must leave a header and separator only"
 [ "$(lines "$readme" | grep -A1 -m1 '^|---' | tail -1)" = '{{AREA_ROWS}}' ] && ok "placeholder sits directly under the table separator" || fail "{{AREA_ROWS}} must sit right under the separator row"
+paths_attr="$(lines "$readme" | grep -F -- '- **Paths**')"
+for w in 'comma-separated' 'anchored at the repo root' 'no source path has two owners' 'Area table'; do
+  echo "$paths_attr" | grep -q -F "$w" && ok "README Paths bullet mentions '$w'" || fail "README Paths bullet must mention '$w'"
+done
+lines "$section" | grep -E '^5\. ' | grep -q -F '`Requirements: unchanged (xxx) — <reason>`' && ok "rule 5 gives the trailer for one Area" || fail 'rule 5 must give `Requirements: unchanged (xxx) — <reason>`'
+for w in 'Paths' 'commit that first lands its code'; do
+  echo "$rule6" | grep -q -F "$w" && ok "Area-creation rule mentions '$w'" || fail "Area-creation rule must mention '$w'"
+done
+grep -q -F '| <scope> | /src/auth/ |' "$ROOT/skills/conform/SKILL.md" && ok "conform's install row has the paths cell" || fail "SKILL.md step 5 must show a table row with its paths"
 lines "$readme" | grep -q -x '## Conventions' && ok "README has ## Conventions" || fail "README ## Conventions"
 
 [ "$(lines "$T/coding-standards-requirements.md" | head -1)" = "## Requirements" ] && ok "CODING_STANDARDS text starts with ## Requirements" || fail "CODING_STANDARDS text heading"
 cs="$(lines "$T/coding-standards-requirements.md" | tr '\n' ' ' | tr -s ' ')"
-for w in 'a test added in the range' 'name lacks its Requirement ID' 'whatever its `Source:`' 'code for it also lands in the range' 'written or changed to satisfy it' 'renamed in the range counts as added' 'no "shall"' 'more than one behaviour in one statement' 'a requirement whose `Source:` names a path that does not exist' '`<path> @ <sha>`' '`git show <sha>:<path>`' 'after `; `' '`conform (…)`' '`fix: …`' 'area files the range does not touch'; do
+for w in 'a test added in the range' 'name lacks its Requirement ID' 'whatever its `Source:`' 'code for it also lands in the range' 'written or changed to satisfy it' 'renamed in the range counts as added' 'no "shall"' 'more than one behaviour in one statement' 'a requirement whose `Source:` names a path that does not exist' '`<path> @ <sha>`' '`git show <sha>:<path>`' 'after `; `' '`conform (…)`' '`fix: …`' 'area files the range does not touch' 'source file added in the range' "no Area's Paths" '.drift-ignore' 'unchanged (xxx)'; do
   echo "$cs" | grep -q -F "$w" && ok "CODING_STANDARDS text mentions '$w'" || fail "CODING_STANDARDS text must mention '$w'"
 done
 
