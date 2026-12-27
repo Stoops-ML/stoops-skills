@@ -3,13 +3,19 @@
 # `conform-trial-setup.sh --installed` after the re-run. Comparing the skill's
 # reports and prompts against the spec stays a manual step.
 #
-#   bash tests/conform-rerun-check.sh <trial-repo> <before-commit> <case>
+#   bash tests/conform-rerun-check.sh <trial-repo> <before-commit> <case> [<declined-code>…]
 #
 # <before-commit> is the commit the re-run started from (HEAD before the run).
 # Cases:
 #   same     fully conformed at the plugin's version: nothing changed, no commit
 #   upgrade  format version bumped: README format span and CLAUDE.md section
-#            replaced, area table and ## Conventions untouched; with the
+#            replaced, area table and ## Conventions untouched; a table with no
+#            Paths column gains one (repo built with --installed or --v12): each
+#            live Area's cell claims its own source and no other's, a retired or
+#            declined Area's cell is empty (name the declined codes after
+#            <case>), the pending block and progress.md agree with the cells, and
+#            the drift check asks an approved Area, not a declined one, to answer
+#            for itself; with the
 #            --legacy fixture, aut's bare doc Source: entries each pinned to
 #            the commit that added that line, in the upgrade commit, its other
 #            Source: entries (derived from code, already pinned, a Spec, a
@@ -33,6 +39,7 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="${1:?usage: conform-rerun-check.sh <trial-repo> <before-commit> <same|upgrade|adrs|kept|retire|resume>}"
 before="${2:?before-commit}"; case_="${3:?case}"
+declined=" ${*:4} "
 failed=0
 fail() { echo "FAIL - $1"; failed=1; }
 ok() { echo "ok   - $1"; }
@@ -53,6 +60,51 @@ md_links_to() {
     [ "$(realpath -m --relative-to=. "$abs")" = "$2" ] && printf '%s\n' "$rest"
   done
 }
+# check_paths: the Paths column the upgrade added to the trial repo's Area table.
+# The fixture's source is src/auth/ (aut), src/billing/ (bil), src/config/ (cfg).
+check_paths() {
+  local rows code area cell pats matched owned="" src dir other had p block was
+  declare -A dirs=([aut]=src/auth [bil]=src/billing [cfg]=src/config)
+  rows="$(tr -d '\r' < "$readme" | sed -n '/^## Areas$/,$p' | grep -E '^\| [a-z]{3} \|')"
+  [ -n "$rows" ] || { fail "Area table has no rows"; return; }
+  while IFS='|' read -r _ code area _ _ cell _; do
+    code="${code// /}"
+    pats="$(printf '%s' "$cell" | tr -d ' `' | tr ',' '\n' | grep . || true)"
+    case "$area" in *retired*) [ -z "$pats" ] && ok "retired $code has no paths" || fail "retired $code has paths: $cell"; continue ;; esac
+    case "$declined" in *" $code "*) [ -z "$pats" ] && ok "declined $code is left empty" || fail "declined $code has paths: $cell"; continue ;; esac
+    [ -n "$pats" ] || { fail "$code has no paths"; continue; }
+    matched="$(while IFS= read -r p; do MSYS_NO_PATHCONV=1 git ls-files -c -i --exclude="$p"; done <<< "$pats" | sort -u)"
+    [ -n "$matched" ] && [ -z "$(printf '%s\n' "$matched" | grep -v "^${dirs[$code]}/" || true)" ] \
+      && ok "$code's paths claim only its own source ($cell)" || fail "$code's paths '$cell' claim: $(echo $matched)"
+    owned="$owned$matched"$'\n'
+    block="$(tr -d '\r' < docs/requirements/.drift-ignore | sed -n "/^# $code: /,/^# /p" | grep -v '^#' || true)"
+    [ -z "$block" ] || { [ "$block" = "$pats" ] && ok "$code's pending-block lines match its cell" || fail "$code's pending block has '$(echo $block)', its cell '$cell'"; }
+    was="$(printf '%s\n' "$progress" | sed -n "/^[0-9]*\. $code /{n;s/^ *- paths: //p;}" | tr -d ' `' | tr ',' '\n')"
+    [ -z "$was" ] || { [ "$was" = "$pats" ] && ok "$code's paths in progress.md match its cell" || fail "progress.md has '$(echo $was)' for $code, the table '$cell'"; }
+  done <<< "$rows"
+  [ -z "$(printf '%s' "$owned" | grep . | sort | uniq -d)" ] && ok "no source path has two owners" || fail "paths with two owners: $(printf '%s' "$owned" | sort | uniq -d | tr '\n' ' ')"
+  [ -z "$(git status --porcelain -- "$readme")" ] && git log --format=%s "$before..HEAD" -- "$readme" | grep -q '^Upgrade stoops-skills conventions to v' \
+    && ok "paths are in the upgrade commit" || fail "paths are not committed in the upgrade commit"
+  # The drift check: a source change answered only by another Area's file. A
+  # pending Area is exempt, so only the reviewed ones show the difference.
+  for code in "${!dirs[@]}"; do
+    dir="${dirs[$code]}"
+    tr -d '\r' < docs/requirements/.drift-ignore | grep -q "^# $code: " && continue
+    src="$(git ls-files -- "$dir" | head -1)"
+    # Another Area's file, created for the check when the fixture has none.
+    other=docs/requirements/billing.md; [ "$code" = aut ] || other=docs/requirements/authentication.md
+    [ -n "$src" ] || { fail "fixture: no source for $code"; continue; }
+    had=""; [ -f "$other" ] && had=1
+    echo "# trial" >> "$src"; echo >> "$other"; git add "$src" "$other"
+    p="$(printf '{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' | bash "$ROOT/hooks/drift-check.sh")" || p="hook failed"
+    git reset -q; git checkout -q -- "$src"
+    if [ -n "$had" ]; then git checkout -q -- "$other"; else rm "$other"; fi
+    case "$declined" in
+      *" $code "*) [ -z "$p" ] && ok "declined $code: any area file still answers" || fail "declined $code: $p" ;;
+      *) printf '%s' "$p" | grep -q '"permissionDecision":"deny"' && ok "$code must answer for its own source" || fail "another Area's file answered for $code: ${p:-allowed}" ;;
+    esac
+  done
+}
 # src_at <rev|""> <req-id>: the requirement's Source: line in aut's area file at
 # <rev>, or in the working tree when <rev> is empty.
 src_at() {
@@ -69,7 +121,15 @@ case "$case_" in
     new="$(grep -o -m1 'stoops-skills:format v[0-9]*' "$ROOT/templates/requirements-readme.md")"
     now="$(tr -d '\r' < "$readme" | grep -o -m1 'stoops-skills:format v[0-9]*')"
     [ "$(format_of "$before")" != "$now" ] && ok "format marker changed" || fail "format marker did not change"
-    [ "$(tail_of "$before")" = "$(tr -d '\r' < "$readme" | sed -n '/^## Areas/,$p')" ] && ok "area table and Conventions untouched" || fail "area table or Conventions changed"
+    now_tail="$(tr -d '\r' < "$readme" | sed -n '/^## Areas/,$p')"
+    added_paths=""
+    if ! tail_of "$before" | grep -q -E '^\|.*\| Paths \|$'; then
+      added_paths=1
+      printf '%s\n' "$now_tail" | grep -q -x '| Code | Area | File | Scope | Paths |' && ok "Area table gained the Paths column" || fail "Area table has no Paths column"
+      # Drop the last cell of each table row, to compare the rest.
+      now_tail="$(printf '%s\n' "$now_tail" | sed '/^|/s/[^|]*|$//')"
+    fi
+    [ "$(tail_of "$before")" = "$now_tail" ] && ok "area table and Conventions otherwise untouched" || fail "area table or Conventions changed"
     tr -d '\r' < "$readme" | grep -q -x '<!-- /stoops-skills:format -->' && ok "format span still closed" || fail "format close marker missing"
     echo "info - plugin template marker: $new; repo marker: $now"
     # Built with --installed --legacy: the pin rule on aut's area file.
@@ -97,6 +157,7 @@ case "$case_" in
     else
       echo "info - no legacy fixture doc: pin checks skipped"
     fi
+    [ -z "$added_paths" ] || check_paths
     ;;
   adrs)
     # After an upgrade re-run on a repo built with --installed --adrs: the ADR commit

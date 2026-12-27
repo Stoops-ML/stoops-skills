@@ -38,7 +38,7 @@ In both, check step 9's "When to offer" in `SKILL.md` last.
 
 Do these, then commit once (`Upgrade stoops-skills conventions to vN`, body listing what changed). When the upgrade is part of a partly conformed re-run, this is the one commit: skip "Partly conformed" step 4 for these files.
 
-1. **README format part.** Replace everything from the `<!-- stoops-skills:format vOLD -->` line to the `<!-- /stoops-skills:format -->` line inclusive with the same span from the plugin's template, which carries the new marker. Leave the area table, `Retired area codes…` line and `## Conventions` exactly as they are, whatever the template says there.
+1. **README format part.** Replace everything from the `<!-- stoops-skills:format vOLD -->` line to the `<!-- /stoops-skills:format -->` line inclusive with the same span from the plugin's template, which carries the new marker. Leave the area table, `Retired area codes…` line and `## Conventions` exactly as they are, whatever the template says there (item 6 adds the table's paths).
 2. **`CLAUDE.md` section**: replace between its markers as in "Partly conformed", step 1.
 3. **`CODING_STANDARDS.md` `## Requirements`**: never overwrite it. Compare the file's `## Requirements` section (to the next `##` heading or end of file) with `${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md`. If they differ, show the diff, explain what changed, and ask whether to apply the plugin's text, keep the user's, or merge by hand. Apply only on a yes, and only to that section. If they are identical, or the file has no such section, say so (offer the text if it's missing) and write nothing. This file may be changed after the upgrade commit if the user answers later; commit it alone as `Update CODING_STANDARDS Requirements section`.
 
@@ -50,4 +50,10 @@ Do these, then commit once (`Upgrade stoops-skills conventions to vN`, body list
 
 5. **`.scratch/conform/progress.md`**, when it exists: set its `Format version:` line to the new version. The file is expected to be uncommitted, so leave it out of the commit.
 
-Report what was replaced, what was left alone, and the answer on `CODING_STANDARDS.md`. List each pinned entry (area file, Requirement ID, path, sha) and each doc `Source:` left bare with the reason (no commit holds the doc, or a `drafted` Area's file), so the user can pin it by hand.
+6. **Area paths**, when the README's area table has no `Paths` column. Add the column, then fill it for every Area the table lists, so this needs no `progress.md`. A retired Area's cell stays empty.
+   - **Propose** each Area's paths in the form step 2 of `SKILL.md` gives. Start from its `paths:` line in `progress.md` or its lines in the pending block, where there are any; otherwise from the code its area file's requirements and their tests point to. Check either against the tracked files, since code moves.
+   - **No path has two owners**: for every tracked, non-exempt path (step 2 says which are exempt), at most one Area's patterns match. `MSYS_NO_PATHCONV=1 git ls-files -c -i --exclude='<pattern>'` lists what a pattern matches (the variable stops Git Bash rewriting a leading `/`). Fix any overlap before showing the proposal, and list the paths no Area claims.
+   - **Ask.** Show code, name and proposed paths, and wait for the answer before committing. Write only the paths the user approves, checking their edits for two owners too. A declined or unanswered Area's cell stays empty, and the drift check treats it as before.
+   - **Match the records** for each approved Area: its `paths:` line in `progress.md`, when the file exists, and, for a pending Area, its lines in the pending block hold the same patterns as its cell.
+
+Report each Area whose cell is empty (the user can fill it in the table later). Report what was replaced, what was left alone, and the answer on `CODING_STANDARDS.md`. List each pinned entry (area file, Requirement ID, path, sha) and each doc `Source:` left bare with the reason (no commit holds the doc, or a `drafted` Area's file), so the user can pin it by hand.

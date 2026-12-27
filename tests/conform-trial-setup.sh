@@ -7,6 +7,9 @@
 # trials of re-runs. Pass --reviewed for a repo with every Area reviewed at the
 # plugin's current format and two open items (a third with --legacy, naming the
 # legacy doc), for the retire step (step 9).
+# Pass --v12 for the same repo as the previous version left it (frozen text in
+# tests/fixtures/, no Paths column, a retired Area), for the upgrade that adds
+# Area paths; add --no-progress to leave out progress.md. Not with --legacy.
 # Pass --empty for a repo with no source (docs and Matt's setup only), for the
 # no-source path.
 # Add --adrs (after the first option, or alone) to include docs/adr/ for the ADR pass.
@@ -15,11 +18,12 @@
 # --adrs; without it there is no docs/adr/). With
 # --installed it also commits aut's area file with a bare Source: to that doc,
 # for the upgrade's pin rule.
-#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --empty] [--adrs] [--legacy]
+#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --v12 | --empty] [--adrs] [--legacy] [--no-progress]
 
 set -eu
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --empty] [--adrs] [--legacy]}"
+dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --v12 | --empty] [--adrs] [--legacy] [--no-progress]}"
+case " $* " in *" --v12 "*) case " $* " in *" --legacy "*) echo "--v12 does not combine with --legacy" >&2; exit 1 ;; esac ;; esac
 case " $* " in *" --legacy "*) case " $* " in *" --empty "*) echo "--legacy needs source; it does not combine with --empty" >&2; exit 1 ;; esac ;; esac
 [ ! -e "$dir" ] || { echo "$dir already exists" >&2; exit 1; }
 mkdir -p "$dir"
@@ -217,15 +221,23 @@ fi
 # --reviewed: every Area reviewed, at the plugin's current format, as the last
 # Area's commit leaves a repo. With --legacy, progress.md lists the fixture doc
 # as pending and aut's area file pins a Source: to it, for the retire step.
-if [ "${2:-}" = "--reviewed" ]; then
+if [ "${2:-}" = "--reviewed" ] || [ "${2:-}" = "--v12" ]; then
   T="$ROOT/templates"
-  ver="$(grep -o -m1 'stoops-skills:format v[0-9]*' "$T/requirements-readme.md" | grep -o 'v[0-9]*$')"
+  readme_t="$T/requirements-readme.md"; section_t="$T/claude-md-section.md"; review_t="$T/coding-standards-requirements.md"
+  if [ "$2" = "--v12" ]; then
+    F="$ROOT/tests/fixtures"
+    readme_t="$F/requirements-readme.v12.md"; section_t="$F/claude-md-section.v12.md"; review_t="$F/coding-standards-requirements.v12.md"
+  fi
+  ver="$(grep -o -m1 'stoops-skills:format v[0-9]*' "$readme_t" | grep -o 'v[0-9]*$')"
   init="$(git rev-parse HEAD)"
   mkdir -p docs/requirements .scratch/conform/issues
-  { printf '\n'; tr -d '\r' < "$T/claude-md-section.md"; } >> CLAUDE.md
+  { printf '\n'; tr -d '\r' < "$section_t"; } >> CLAUDE.md
   rows='| aut | Authentication | authentication.md | Sign-in | /src/auth/ |\n| bil | Billing | billing.md | Charges | /src/billing/ |\n| cfg | Configuration | configuration.md | Settings | /src/config/ |'
-  tr -d '\r' < "$T/requirements-readme.md" | awk -v rows="$rows" '{ if ($0 == "{{AREA_ROWS}}") { gsub(/\\n/, "\n", rows); print rows } else print }' > docs/requirements/README.md
-  { printf '# Coding standards\n\n'; tr -d '\r' < "$T/coding-standards-requirements.md"; } > CODING_STANDARDS.md
+  if [ "$2" = "--v12" ]; then
+    rows='| aut | Authentication | authentication.md | Sign-in |\n| bil | Billing | billing.md | Charges |\n| cfg | Configuration | configuration.md | Settings |\n| exp | Export (retired) | export.md | Nightly export |'
+  fi
+  tr -d '\r' < "$readme_t" | awk -v rows="$rows" '{ if ($0 == "{{AREA_ROWS}}") { gsub(/\\n/, "\n", rows); print rows } else print }' > docs/requirements/README.md
+  { printf '# Coding standards\n\n'; tr -d '\r' < "$review_t"; } > CODING_STANDARDS.md
   printf '# Vendored code\n/vendor/\n# Build output\n/dist/\n' > docs/requirements/.drift-ignore
   src='conform (derived from code)'
   case " $* " in *" --legacy "*) src="docs/specs/authentication.md @ $init" ;; esac
@@ -271,6 +283,7 @@ MD
     # A stale-docs item naming the listed doc: the follow-ups ticket must pin it.
     case " $* " in *" --legacy "*) printf -- '- Stale docs: docs/specs/authentication.md (lockout at 5; the code locks at 3)\n' ;; esac
   } > .scratch/conform/progress.md
+  case " $* " in *" --no-progress "*) rm .scratch/conform/progress.md ;; esac
   git add -A
   git -c user.name=trial -c user.email=trial@example.com commit -q -m "Conform all Areas (trial fixture)"
 fi
