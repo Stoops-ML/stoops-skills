@@ -15,7 +15,7 @@ Read the Area's code (its paths in `progress.md`), the tests that exercise it, a
 - **Source**: `conform (derived from code)`, or `<path> @ <sha>` for the doc the requirement drew on, `<sha>` being the commit at `HEAD` when you read the doc (`git rev-parse HEAD`). Read the committed doc: if it has uncommitted changes, ask the user to commit them first, so the pin holds the text you read.
 - **Rationale**: write one only when a doc, comment or test name states the reason. Otherwise `unknown (derived from code)`. Never invent a reason.
 - **ADR link**: read `docs/adr/` once per Area you draft (skip it when the directory doesn't exist). Where an ADR clearly states why a requirement exists, end its Rationale with `See docs/adr/<NNNN-slug.md>`, and let that ADR's stated reason count as the rationale. Never link an ADR that merely touches the topic. Only `pending` or `drafted` Areas get links; leave `reviewed` Areas alone unless the user asks.
-- **Verification**: if an existing test covers the behaviour, `test: <path> "<test name exactly as it is>"`; when several do, list each one, `test: <path> "<name>"; <path> "<name>"`. Otherwise `test: TBD`. Never rename a test, and never put the Requirement ID into an existing test.
+- **Verification**: a test covers a behaviour only when its body asserts it. Read each candidate test's body; its name, comments and any ID in them only make it a candidate. If an existing test covers the behaviour, `test: <path> "<test name exactly as it is>"`; when several do, list each one, `test: <path> "<name>"; <path> "<name>"`. Otherwise `test: TBD`. Never rename a test, and never put the Requirement ID into an existing test.
 - **Legacy ID**: for each pattern in `progress.md`, map the tokens found near this Area's code, tests and docs onto the requirement they describe. One requirement can carry several (comma-separated); one Legacy ID can appear on several requirements when it was split. Don't invent a token.
 
 ### Check
@@ -23,7 +23,7 @@ Read the Area's code (its paths in `progress.md`), the tests that exercise it, a
 Before showing anything, check the draft and fix what the checks find:
 
 1. Run `bash ${CLAUDE_PLUGIN_ROOT}/lib/req-check.sh docs/requirements/<file>.md`. Each line it prints, `<file>: <req-id>: <n> "shall"s`, is a requirement whose Statement has more than one "shall": split it into one requirement per "shall", giving each new one the next free Requirement ID. Exit 2 is an error its message names, such as a heading that isn't `### req-<code>-<nnn>: <title>`: fix it. Run the script again after every change to the file.
-2. Run the checks from the repo's `CODING_STANDARDS.md` `## Requirements` section:
+2. Run the checks from the repo's `CODING_STANDARDS.md` `## Requirements` section, or, when the repo has none, from the plugin's copy, `${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md`:
    - Per requirement: a Statement with a "shall", one behaviour, a real rationale (not a restatement of the Statement).
    - Across the file: contradictions, duplicates, failure behaviour nobody specified (a failure path in the code with no requirement of its own).
 3. Run `bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh` from the repo root. It reads the whole repo, untracked draft included, and prints `<file>: <req-id>: <reason>` per broken trace. The Area's findings are the lines whose `<file>` is `docs/requirements/<file>.md`, and the lines for a test file whose `<req-id>` is `req-<code>-<nnn>` with this Area's area code; the others belong to other Areas. Fix each in the draft: correct a mistyped path or test name in a Verification to the test as it is, or, where no test covers the requirement, write `test: TBD`. A test citing an ID the draft lacks: when the test checks a behaviour the draft has under another ID, or one it is missing, renumber or add that requirement; otherwise list the citation under **Unresolved citations** for review. Exit 2 naming a file it can't parse is a draft error: fix it; any other error, stop and report it. Run the script again after every change to the file.
@@ -33,7 +33,7 @@ Done when:
 - `req-check.sh` exits 0 on the file as it stands after the last fix;
 - every `trace-check.sh` finding for the Area is fixed, or listed as **Unresolved citations** for review;
 - every failure path in the Area's code has a requirement of its own;
-- every test that exercises the Area is on a requirement's Verification, or listed as **Tests with no requirement** for review;
+- every test that exercises the Area is on a requirement's Verification, or listed as **Tests with no requirement** or **Tests that don't assert their behaviour** for review;
 - every token matching a `progress.md` Legacy ID pattern near the Area is on a requirement, or listed as **Unmapped Legacy IDs** for review.
 
 ### Review
@@ -44,6 +44,7 @@ Show the draft requirement by requirement, with its evidence (file and test) and
 - **Stale docs**: docs that describe behaviour the code doesn't have.
 - **Suspected bugs**: code that looks wrong rather than just different from its docs or tests.
 - **Unknown rationales.**
+- **Tests that don't assert their behaviour**: each test whose name or comments claim a behaviour its body doesn't assert, with what it does assert and the requirement it appears to be for.
 - **Tests with no requirement**, **Unmapped Legacy IDs** and **Unresolved citations**, from the Check. For each unresolved citation the user decides: a requirement for it, or a fix to the test's citation in its own commit before the Area commit (this skill never edits a test).
 
 The user edits wording, splits, merges, drops, or answers rationales. Iterate until they approve the file. Nothing is written as approved before that.
@@ -60,10 +61,10 @@ Set each requirement's status from its evidence:
 
 ### File issues
 
-Issues go in the tracker `docs/agents/issue-tracker.md` describes, with the role label from `docs/agents/triage-labels.md` for `needs-triage`. In the local-markdown tracker that is a file under `.scratch/conform/issues/` with a `Status: needs-triage` line.
+File them in the tracker and with the label that step 1 of `SKILL.md` gives. In the local-markdown tracker that is a file under `.scratch/conform/issues/` with a `Status: needs-triage` line.
 
 - **One bug issue per suspected bug** the user agrees is one: what the code does, what the doc or test says, and the requirement that follows the code.
-- **One verification-gaps issue for the Area**: the gap list, each as requirement ID, title, and the behaviour a test needs to check. Skip it when there are no gaps.
+- **One verification-gaps issue for the Area**: the gap list, each as requirement ID, title, and the behaviour a test needs to check; then the **Tests that don't assert their behaviour**, each by path and test name, so they can be fixed. Skip it when both are empty.
 
 ### Bookkeeping and commit
 

@@ -4,7 +4,7 @@ Step 9 of `/conform`, read from `SKILL.md` when the retire step is offered and a
 
 Stop first if the working tree has uncommitted changes to the docs on the list, to a tracked file that links to them, to an area file under `docs/requirements/` or under `docs/adr/`, so each commit holds only this step's changes. A lost session leaves state this step picks up from:
 
-- **Uncovered sections already listed** under the doc paths in `## Legacy requirements docs` (state `drafted`, or `kept` after a decline that followed them): skip step 2's "Sections" and "Record", show the list as recorded, answers and targets included, and carry on at "Answers".
+- **Uncovered sections already listed** under the doc paths in `## Legacy requirements docs` (state `drafted`, or `kept` after a decline that followed them): skip step 2's "Record", show the matches of "Sections" again (a section the user moves back joins the list), then the list as recorded, answers and targets included, and carry on at "Answers".
 - **ADRs and requirements named on `→` lines** (step 3): these uncommitted files are expected. Carry on at step 3's "Write", which writes only the targets missing from disk, then commits.
 - **A `- moved to <ticket>` line** under `## Open items` (step 5): the ticket is filed. Commit it if it is uncommitted (step 5's item 3), and skip step 5.
 - **Deleted listed docs and the link fixes and pins of step 4**: the session was inside step 7. Show them and ask for the yes of step 6 again before committing.
@@ -21,9 +21,9 @@ Keep only the listed paths that still exist in the working tree; report the othe
 
 Find what the docs say that no requirement holds, and ask the user what to keep.
 
-**Sections.** Split each listed doc into its sections, by its headings (for a binary doc such as a `.docx` or `.pdf` that can't be read, ask the user for its sections). Leave out sections with nothing to keep: a title, a table of contents, an introduction that states no behaviour or reason. A section is covered when a requirement in an area file under `docs/requirements/` carries one of its Legacy IDs. A section with no Legacy ID is covered when a requirement whose `Source:` names this doc states its behaviour; show those matches (section → Requirement ID) so the user can move one back. The rest are its uncovered sections.
+**Sections.** Split each listed doc into its sections, by its headings (for a binary doc such as a `.docx` or `.pdf` that can't be read, ask the user for its sections). Leave out sections with nothing to keep: a title, a table of contents, an introduction that states no behaviour or reason. A section maps to the requirements in the area files under `docs/requirements/` that carry one of its Legacy IDs; a section with no Legacy ID maps to those whose `Source:` names this doc and whose behaviour it describes. A shared Legacy ID or `Source:` only finds these candidates. Read each candidate's Statement against the section: the section is covered when, between them, they state everything it says (each behaviour, condition and value). Anything missing or different is a shortfall, and the section is uncovered. Show every match (section → Requirement IDs), with the shortfall where there is one, so the user can move a wrong one back to uncovered. The rest are its uncovered sections.
 
-**Record.** Show the uncovered sections per doc: the heading, one line on what it says, the Area whose scope it fits (or "no Area"), and a proposed answer:
+**Record.** Show the uncovered sections per doc: the heading, one line on what it says (for a shortfall, what the matches leave out or state differently), the Area whose scope it fits (or "no Area"), and a proposed answer:
 
 - **requirement**: it states behaviour the system should have;
 - **ADR**: it states a decision or the reason for one;
@@ -56,7 +56,7 @@ Skip this step when no answer is `ADR` or `requirement (<code>)`. A `requirement
 **Write.** For each target not yet on disk (all of them, unless resuming), read the section from the committed doc and pin it as `draft-area.md`'s Source rule says:
 
 - **ADR**: create `docs/adr/` if it is missing. The file holds `# <title>`, the section's text below its heading as written (Legacy ID tokens kept), then a line `Drawn from <path> @ <sha>, section "<heading>".`
-- **requirement**: appended to the area file in the README's format: `Status: proposed`, `Verification: test: TBD`, and Rationale, Source and Legacy ID as in `draft-area.md`'s Draft rules.
+- **requirement**: stating what the section says and its matches don't, appended to the area file in the README's format: `Status: proposed`, `Verification: test: TBD`, and Rationale, Source and Legacy ID as in `draft-area.md`'s Draft rules.
 
 **Commit** the new ADRs and area files on their own, staging and committing as in step 5 of `SKILL.md`; leave `progress.md` unstaged. Every file is exempt (`docs/**`), so no trailer. Message: `Keep uncovered sections of legacy requirements docs`, with a body listing each ADR and Requirement ID and the doc section it came from. When every target is already committed, there is nothing to commit: go on to step 4.
 
@@ -85,7 +85,7 @@ The ticket carries what must outlive `progress.md`:
 
 Skip the ticket when all three are empty (`## Open items` holding only `- none yet` or `- moved to …` lines counts as empty).
 
-1. File it in the tracker `docs/agents/issue-tracker.md` describes, with the role label from `docs/agents/triage-labels.md` for `needs-triage`. In the local-markdown tracker that is a new file under `.scratch/conform/issues/`, numbered after the highest one there, with a `Status: needs-triage` line, the title `Conform follow-ups`, and the three lists under their names.
+1. File it in the tracker and with the label that step 1 of `SKILL.md` gives. In the local-markdown tracker that is a new file under `.scratch/conform/issues/`, numbered after the highest one there, with a `Status: needs-triage` line, the title `Conform follow-ups`, and the three lists under their names.
 2. In `progress.md`, replace the moved open items under `## Open items` (or `- none yet`) with one line, `- moved to <ticket path or link>`. Write it even when no open item moved, so a resumed session doesn't file the ticket twice.
 3. Commit the ticket file on its own, staging and committing as in step 5 of `SKILL.md` (it is exempt, so no trailer); message `File conform follow-ups`. Skip the commit when git ignores the file, and say so.
 

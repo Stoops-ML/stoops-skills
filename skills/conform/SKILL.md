@@ -14,6 +14,8 @@ This covers the first run (the install commit, then drafting and reviewing Areas
 
 Apply `${CLAUDE_PLUGIN_ROOT}/references/matt-setup.md`. If Matt's setup hasn't run, say what it says and stop: write nothing, and never write Matt's docs. (The one exception is the ADR pass, step 8, which fixes filenames and titles under `docs/adr/` after the user approves the list.)
 
+Every issue `/conform` files goes in the tracker `docs/agents/issue-tracker.md` describes, with the role label `docs/agents/triage-labels.md` gives for `needs-triage`; when that doc is absent, the label is `needs-triage`.
+
 If `docs/requirements/README.md` already exists, the install has run: this is a re-run, so go to step 7 and skip steps 2 to 5.
 
 Otherwise, stop if the working tree has uncommitted changes to files the install would write (the instructions file, `CODING_STANDARDS.md`, anything under `docs/requirements/`), so the install commit holds only this skill's changes. Ask the user to commit or stash them.
@@ -48,10 +50,10 @@ Once the patterns are confirmed, propose the repo's legacy requirements docs: tr
 
 ## 5. Install, in one commit
 
-Write these in order, then commit them together. Use Edit/Write for all files. Commit straight after writing `docs/requirements/README.md` (item 5): the drift check switches on when that file exists, so a half-finished install would block the user's own commits. If anything fails before the commit, delete the files written so far (and revert the instructions file) and tell the user.
+Write these in order, then commit them together. Use Edit/Write for all files. Commit straight after writing `docs/requirements/README.md` (item 5): the drift check switches on when that file exists, so a half-finished install would block the user's own commits. If anything fails before the commit, delete the files the install created, revert the ones it changed (the instructions file, `CODING_STANDARDS.md`) and tell the user.
 
 1. **Instructions section.** In the instructions file named by the setup check, add `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-section.md` verbatim immediately before the next `##` heading after Matt's `## Agent skills` section, or at the end of the file if there is none, so it never lands inside Matt's `###` subsections. Match the file's line endings: if it uses CRLF, write the section with CRLF too, so the file doesn't end up mixed. If the stoops markers are already there, stop: this repo was already installed.
-2. **`CODING_STANDARDS.md`**: only if it doesn't exist, create it with a `# Coding standards` heading and the text of `${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md`. If it exists, leave it untouched, even if it has no `## Requirements` section, and tell the user the text is in the plugin if they want it.
+2. **`CODING_STANDARDS.md`**: if it doesn't exist, create it with a `# Coding standards` heading and the text of `${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md`. If it exists with no `## Requirements` section, show the user that text and append it only on a yes: at the end of the file, after a blank line, in the file's line endings, with the rest of the file unchanged. After a no, or when the section is already there, leave the file as it is.
 3. **`docs/requirements/.drift-ignore`**: the approved patterns from step 3, each under its comment, then a final block in this form (it must stay last, running to the end of the file):
 
    ```

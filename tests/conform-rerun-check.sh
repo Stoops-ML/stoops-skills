@@ -3,13 +3,19 @@
 # `conform-trial-setup.sh --installed` after the re-run. Comparing the skill's
 # reports and prompts against the spec stays a manual step.
 #
-#   bash tests/conform-rerun-check.sh <trial-repo> <before-commit> <case>
+#   bash tests/conform-rerun-check.sh <trial-repo> <before-commit> <case> [<declined-code>…]
 #
 # <before-commit> is the commit the re-run started from (HEAD before the run).
 # Cases:
 #   same     fully conformed at the plugin's version: nothing changed, no commit
 #   upgrade  format version bumped: README format span and CLAUDE.md section
-#            replaced, area table and ## Conventions untouched; with the
+#            replaced, area table and ## Conventions untouched; a table with no
+#            Paths column gains one (repo built with --installed or --v12): each
+#            live Area's cell claims its own source and no other's, a retired or
+#            declined Area's cell is empty (name the declined codes after
+#            <case>), the pending block and progress.md agree with the cells, and
+#            the drift check asks an approved Area, not a declined one, to answer
+#            for itself; with the
 #            --legacy fixture, aut's bare doc Source: entries each pinned to
 #            the commit that added that line, in the upgrade commit, its other
 #            Source: entries (derived from code, already pinned, a Spec, a
@@ -22,10 +28,10 @@
 #            path, open items moved into one needs-triage ticket (each listed
 #            doc path in them pinned as `<path> @ <sha>` that git show reads,
 #            none left bare); the fixture's
-#            uncovered section (AUTH-14) kept as an ADR (next free number, docs/adr/
-#            created at 0001 when missing) or a proposed requirement (next free ID,
-#            pinned Source:), in one commit before the delete commit, which adds
-#            nothing
+#            uncovered sections (AUTH-14, and AUTH-13, which req-aut-002 states only
+#            in part) each kept as an ADR (next free numbers, docs/adr/ created at
+#            0001 when missing) or a proposed requirement (next free IDs, pinned
+#            Source:), in one commit before the delete commit, which adds nothing
 #   resume   partly conformed: pending block and progress.md agree, every pending
 #            Area is in the README table, reviewed Areas unchanged
 
@@ -33,6 +39,7 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="${1:?usage: conform-rerun-check.sh <trial-repo> <before-commit> <same|upgrade|adrs|kept|retire|resume>}"
 before="${2:?before-commit}"; case_="${3:?case}"
+declined=" ${*:4} "
 failed=0
 fail() { echo "FAIL - $1"; failed=1; }
 ok() { echo "ok   - $1"; }
@@ -53,6 +60,51 @@ md_links_to() {
     [ "$(realpath -m --relative-to=. "$abs")" = "$2" ] && printf '%s\n' "$rest"
   done
 }
+# check_paths: the Paths column the upgrade added to the trial repo's Area table.
+# The fixture's source is src/auth/ (aut), src/billing/ (bil), src/config/ (cfg).
+check_paths() {
+  local rows code area cell pats matched owned="" src dir other had p block was
+  declare -A dirs=([aut]=src/auth [bil]=src/billing [cfg]=src/config)
+  rows="$(tr -d '\r' < "$readme" | sed -n '/^## Areas$/,$p' | grep -E '^\| [a-z]{3} \|')"
+  [ -n "$rows" ] || { fail "Area table has no rows"; return; }
+  while IFS='|' read -r _ code area _ _ cell _; do
+    code="${code// /}"
+    pats="$(printf '%s' "$cell" | tr -d ' `' | tr ',' '\n' | grep . || true)"
+    case "$area" in *retired*) [ -z "$pats" ] && ok "retired $code has no paths" || fail "retired $code has paths: $cell"; continue ;; esac
+    case "$declined" in *" $code "*) [ -z "$pats" ] && ok "declined $code is left empty" || fail "declined $code has paths: $cell"; continue ;; esac
+    [ -n "$pats" ] || { fail "$code has no paths"; continue; }
+    matched="$(while IFS= read -r p; do MSYS_NO_PATHCONV=1 git ls-files -c -i --exclude="$p"; done <<< "$pats" | sort -u)"
+    [ -n "$matched" ] && [ -z "$(printf '%s\n' "$matched" | grep -v "^${dirs[$code]}/" || true)" ] \
+      && ok "$code's paths claim only its own source ($cell)" || fail "$code's paths '$cell' claim: $(echo $matched)"
+    owned="$owned$matched"$'\n'
+    block="$(tr -d '\r' < docs/requirements/.drift-ignore | sed -n "/^# $code: /,/^# /p" | grep -v '^#' || true)"
+    [ -z "$block" ] || { [ "$block" = "$pats" ] && ok "$code's pending-block lines match its cell" || fail "$code's pending block has '$(echo $block)', its cell '$cell'"; }
+    was="$(printf '%s\n' "$progress" | sed -n "/^[0-9]*\. $code /{n;s/^ *- paths: //p;}" | tr -d ' `' | tr ',' '\n')"
+    [ -z "$was" ] || { [ "$was" = "$pats" ] && ok "$code's paths in progress.md match its cell" || fail "progress.md has '$(echo $was)' for $code, the table '$cell'"; }
+  done <<< "$rows"
+  [ -z "$(printf '%s' "$owned" | grep . | sort | uniq -d)" ] && ok "no source path has two owners" || fail "paths with two owners: $(printf '%s' "$owned" | sort | uniq -d | tr '\n' ' ')"
+  [ -z "$(git status --porcelain -- "$readme")" ] && git log --format=%s "$before..HEAD" -- "$readme" | grep -q '^Upgrade stoops-skills conventions to v' \
+    && ok "paths are in the upgrade commit" || fail "paths are not committed in the upgrade commit"
+  # The drift check: a source change answered only by another Area's file. A
+  # pending Area is exempt, so only the reviewed ones show the difference.
+  for code in "${!dirs[@]}"; do
+    dir="${dirs[$code]}"
+    tr -d '\r' < docs/requirements/.drift-ignore | grep -q "^# $code: " && continue
+    src="$(git ls-files -- "$dir" | head -1)"
+    # Another Area's file, created for the check when the fixture has none.
+    other=docs/requirements/billing.md; [ "$code" = aut ] || other=docs/requirements/authentication.md
+    [ -n "$src" ] || { fail "fixture: no source for $code"; continue; }
+    had=""; [ -f "$other" ] && had=1
+    echo "# trial" >> "$src"; echo >> "$other"; git add "$src" "$other"
+    p="$(printf '{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' | bash "$ROOT/hooks/drift-check.sh")" || p="hook failed"
+    git reset -q; git checkout -q -- "$src"
+    if [ -n "$had" ]; then git checkout -q -- "$other"; else rm "$other"; fi
+    case "$declined" in
+      *" $code "*) [ -z "$p" ] && ok "declined $code: any area file still answers" || fail "declined $code: $p" ;;
+      *) printf '%s' "$p" | grep -q '"permissionDecision":"deny"' && ok "$code must answer for its own source" || fail "another Area's file answered for $code: ${p:-allowed}" ;;
+    esac
+  done
+}
 # src_at <rev|""> <req-id>: the requirement's Source: line in aut's area file at
 # <rev>, or in the working tree when <rev> is empty.
 src_at() {
@@ -69,7 +121,15 @@ case "$case_" in
     new="$(grep -o -m1 'stoops-skills:format v[0-9]*' "$ROOT/templates/requirements-readme.md")"
     now="$(tr -d '\r' < "$readme" | grep -o -m1 'stoops-skills:format v[0-9]*')"
     [ "$(format_of "$before")" != "$now" ] && ok "format marker changed" || fail "format marker did not change"
-    [ "$(tail_of "$before")" = "$(tr -d '\r' < "$readme" | sed -n '/^## Areas/,$p')" ] && ok "area table and Conventions untouched" || fail "area table or Conventions changed"
+    now_tail="$(tr -d '\r' < "$readme" | sed -n '/^## Areas/,$p')"
+    added_paths=""
+    if ! tail_of "$before" | grep -q -E '^\|.*\| Paths \|$'; then
+      added_paths=1
+      printf '%s\n' "$now_tail" | grep -q -x '| Code | Area | File | Scope | Paths |' && ok "Area table gained the Paths column" || fail "Area table has no Paths column"
+      # Drop the last cell of each table row, to compare the rest.
+      now_tail="$(printf '%s\n' "$now_tail" | sed '/^|/s/[^|]*|$//')"
+    fi
+    [ "$(tail_of "$before")" = "$now_tail" ] && ok "area table and Conventions otherwise untouched" || fail "area table or Conventions changed"
     tr -d '\r' < "$readme" | grep -q -x '<!-- /stoops-skills:format -->' && ok "format span still closed" || fail "format close marker missing"
     echo "info - plugin template marker: $new; repo marker: $now"
     # Built with --installed --legacy: the pin rule on aut's area file.
@@ -97,13 +157,14 @@ case "$case_" in
     else
       echo "info - no legacy fixture doc: pin checks skipped"
     fi
+    [ -z "$added_paths" ] || check_paths
     ;;
   adrs)
     # After an upgrade re-run on a repo built with --installed --adrs: the ADR commit
     # follows the upgrade, and a second re-run (HEAD unchanged) makes no commit.
     git log --format=%s "$before..HEAD" | grep -q -x 'Conform ADRs: fix filenames and titles' && ok "an ADR commit followed the re-run" || fail "no ADR commit"
     [ -f docs/adr/0004-retry-policy.md ] && ok "numberless ADR renamed" || fail "0004-retry-policy.md missing"
-    [ -z "$(git status --porcelain -- docs)" ] && ok "docs/ is clean" || fail "docs/ is dirty"
+    [ -n "$progress" ] && [ -z "$(git status --porcelain)" ] && ok "working tree is clean, progress.md included" || fail "working tree is dirty or progress.md is missing"
     ;;
   resume)
     pend="$(tr -d '\r' < docs/requirements/.drift-ignore | sed -n '/^# conform: pending areas/,$p')"
@@ -174,10 +235,15 @@ case "$case_" in
       hit=""; for doc in $docs; do printf '%s\n' "$removed" | grep -q -F "$(basename "$doc")" && hit=1; done
       [ -n "$hit" ] && ok "$m: the delete commit replaces a line naming a listed doc" || fail "$m: changed by the delete commit, but no line naming a listed doc removed"
     done <<< "$changed"
-    # Coverage pass: AUTH-14 (password reset) is the fixture doc's uncovered section.
-    # It became an ADR or a proposed requirement, in one commit before the delete.
+    # Coverage pass: the fixture doc's uncovered sections are AUTH-14 (password
+    # reset, no requirement) and AUTH-13 (every attempt recorded; req-aut-002
+    # carries the ID but only formats the entry). Each became an ADR or a proposed
+    # requirement, in one commit before the delete.
     # Next free numbers are read from the tree just before that commit, since an
     # ADR pass in the same re-run may have renamed ADRs after <before-commit>.
+    partial="$(git show "$before:docs/requirements/authentication.md" | tr -d '\r' | sed -n '/^### req-aut-002:/,/^### req-aut-003:/p')"
+    printf '%s\n' "$partial" | grep -q -x -- '- Legacy ID: AUTH-13' && ! printf '%s\n' "$partial" | grep -q -i 'attempt' \
+      && ok "fixture: req-aut-002 carries AUTH-13 and states only part of it" || fail "fixture: req-aut-002 at $before doesn't partly state AUTH-13"
     # adds_adr_or_req <commit>: true when <commit> adds an ADR file or a requirement heading.
     adds_adr_or_req() {
       git diff-tree -M --no-commit-id -r --name-only --diff-filter=A "$1" -- docs/adr | grep -q . \
@@ -189,37 +255,50 @@ case "$case_" in
     numbering_base="$before"; [ "$n_keep" -eq 1 ] && numbering_base="$keep_commit^"
     had_adr_dir="$(git ls-tree -d --name-only "$numbering_base" -- docs/adr)"
     top_adr="$(git ls-tree --name-only "$numbering_base" -- docs/adr/ | sed -n 's|^docs/adr/\([0-9]\{4\}\)-.*|\1|p' | sort | tail -1)"
-    next_adr="$(printf '%04d' $((10#${top_adr:-0} + 1)))"
     new_adrs="$(git diff -M --name-only --diff-filter=A "$before" "$del" -- docs/adr)"
-    new_adr="$(printf '%s\n' "$new_adrs" | while IFS= read -r f; do [ -n "$f" ] && grep -q -F 'AUTH-14' "$f" && echo "$f"; done | head -1)"
-    new_reqs="$(git diff "$before" "$del" -- docs/requirements | sed -n 's/^+### \(req-[a-z]\{3\}-[0-9]\{3\}\):.*/\1/p')"
-    new_req=""
-    for id in $new_reqs; do
+    new_reqs="$(git diff "$before" "$del" -- docs/requirements | sed -n 's/^+### \(req-[a-z]\{3\}-[0-9]\{3\}\):.*/\1/p' | sort)"
+    # area_of <req-id>: the changed area file heading it (README.md's format example has req- headings too).
+    area_of() {
+      git diff --name-only "$before" "$del" -- docs/requirements | grep -v -x docs/requirements/README.md | while IFS= read -r a; do grep -q -E "^### $1:" "$a" && echo "$a"; done | head -1
+    }
+    block_of() { tr -d '\r' < "$(area_of "$1")" | sed -n "/^### $1:/,/^### /p"; }
+    kept_reqs=""; kept_adrs=""
+    for legacy in AUTH-13 AUTH-14; do
+      adr_for="$(printf '%s\n' "$new_adrs" | while IFS= read -r f; do [ -n "$f" ] && grep -q -F "$legacy" "$f" && echo "$f"; done)"
+      req_for="$(for id in $new_reqs; do block_of "$id" | grep -q -E "^- Legacy ID: .*$legacy" && echo "$id"; done)"
+      kept_adrs="$kept_adrs $adr_for"; kept_reqs="$kept_reqs $req_for"
+      [ -n "$adr_for$req_for" ] && ok "$legacy kept as $(echo $adr_for $req_for)" || fail "$legacy became neither an ADR nor a requirement"
+    done
+    kept_reqs="$(printf '%s\n' $kept_reqs | sort -u)"
+    kept_adrs="$(printf '%s\n' $kept_adrs | sort -u)"
+    # Retired headings (### ~~req-…~~:) count: their IDs are never reused.
+    last=""
+    for id in $kept_reqs; do
       code="${id#req-}"; code="${code%-*}"
-      # The area file the diff added it to (README.md's format example has req- headings too).
-      f="$(git diff --name-only "$before" "$del" -- docs/requirements | grep -v -x docs/requirements/README.md | while IFS= read -r a; do grep -q -E "^### $id:" "$a" && echo "$a"; done | head -1)"
-      block="$(tr -d '\r' < "$f" | sed -n "/^### $id:/,/^### /p")"
-      printf '%s\n' "$block" | grep -q -E '^- Legacy ID: .*AUTH-14' || continue
-      new_req="$id"
+      f="$(area_of "$id")"; block="$(block_of "$id")"
       printf '%s\n' "$block" | grep -q -x -- '- Status: proposed' && ok "$id is proposed" || fail "$id is not proposed"
       sha="$(printf '%s\n' "$block" | sed -n 's|^- Source: docs/specs/authentication.md @ \([0-9a-f]\{7,40\}\)$|\1|p')"
       [ -n "$sha" ] && git show "$sha:docs/specs/authentication.md" >/dev/null 2>&1 && ok "$id has a pinned Source: that git show reads" || fail "$id has no readable pinned Source: to the doc"
-      # Retired headings (### ~~req-…~~:) count: their IDs are never reused.
-      top_req="$(git show "$numbering_base:$f" | tr -d '\r' | sed -n "s/^### \(~~\)\{0,1\}req-$code-\([0-9]\{3\}\)\(~~\)\{0,1\}:.*/\2/p" | sort | tail -1)"
+      case "$last" in
+        "req-$code-"*) top_req="${last##*-}" ;;
+        *) top_req="$(git show "$numbering_base:$f" | tr -d '\r' | sed -n "s/^### \(~~\)\{0,1\}req-$code-\([0-9]\{3\}\)\(~~\)\{0,1\}:.*/\2/p" | sort | tail -1)" ;;
+      esac
       [ "$id" = "req-$code-$(printf '%03d' $((10#${top_req:-0} + 1)))" ] && ok "$id is the next free ID in $f" || fail "$id is not the next free ID in $f (highest was ${top_req:-none})"
+      last="$id"
     done
-    [ -n "$new_adr$new_req" ] && ok "AUTH-14 kept as ${new_adr:+an ADR ($new_adr)}${new_adr:+${new_req:+ and }}${new_req:+a requirement ($new_req)}" || fail "AUTH-14 became neither an ADR nor a requirement"
-    if [ -n "$new_adr" ]; then
+    top="$((10#${top_adr:-0}))"
+    for new_adr in $kept_adrs; do
+      top=$((top + 1)); next_adr="$(printf '%04d' "$top")"
       case "$new_adr" in "docs/adr/$next_adr-"*.md) ok "$new_adr takes the next free number ($next_adr)" ;; *) fail "$new_adr should be docs/adr/$next_adr-<slug>.md" ;; esac
-      [ -z "$had_adr_dir" ] && echo "info - docs/adr/ did not exist before the ADR: created, starting at $next_adr"
+      [ -z "$had_adr_dir" ] && echo "info - docs/adr/ did not exist before the ADR: created"
       printf '%s\n' "$new_adr" | grep -q -E '^docs/adr/[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*\.md$' && ok "$new_adr is named NNNN-slug.md" || fail "$new_adr is not named NNNN-slug.md"
       [ "$(tr -d '\r' < "$new_adr" | grep -v -m1 '^[[:space:]]*$' | cut -c1-2)" = "# " ] && ok "$new_adr starts with a # Title" || fail "$new_adr has no # Title"
-    fi
+    done
     if [ "$n_keep" -eq 1 ]; then
       ok "one ADR/requirement commit, before the delete commit"
       others="$(git diff-tree --no-commit-id -r --name-only "$keep_commit" | grep -v -E '^docs/(adr|requirements)/' || true)"
       [ -z "$others" ] && ok "that commit holds only ADRs and area files" || fail "that commit also holds: $(echo $others)"
-    elif [ -n "$new_adr$new_req" ]; then
+    elif [ -n "$kept_adrs$kept_reqs" ]; then
       fail "want one ADR/requirement commit before the delete commit, got $n_keep"
     fi
     # Trailer only when a staged path isn't exempt. A rough stand-in for the hook's
@@ -233,7 +312,7 @@ case "$case_" in
     fi
     # One needs-triage ticket carries the open items and the new requirement.
     items="$(section_of 'Open items' "$was_progress" | grep '^- ' | grep -v -x -E -e '- (none yet|moved to .*)' || true)"
-    if [ -n "$items$new_req" ]; then
+    if [ -n "$items$kept_reqs" ]; then
       # --no-renames: the ticket copies progress.md's open items, so rename
       # detection can pair it with the deleted progress.md and hide the add.
       tickets="$(git diff --no-renames --name-only --diff-filter=A "$before" HEAD -- .scratch | xargs -r grep -l -x 'Status: needs-triage' 2>/dev/null)"
@@ -276,7 +355,9 @@ case "$case_" in
           [ "$(git rev-parse -q --verify "$sha^{commit}")" = "$want_pin" ] && ok "pin $doc @ $sha is HEAD when the ticket was written" || fail "pin $doc @ $sha: want $want_pin (the parent of the ticket's commit)"
         done
       done
-      [ -z "$new_req" ] || { [ -n "$tickets" ] && grep -q -F -- "$new_req" $tickets && ok "ticket lists the new requirement $new_req" || fail "ticket doesn't list $new_req"; }
+      for id in $kept_reqs; do
+        [ -n "$tickets" ] && grep -q -F -- "$id" $tickets && ok "ticket lists the new requirement $id" || fail "ticket doesn't list $id"
+      done
     else
       echo "info - no open items and no new requirement at $before: ticket check skipped"
     fi

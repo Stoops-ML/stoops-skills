@@ -19,6 +19,10 @@
 # after the install): progress.md lists the fixture doc under ## Legacy requirements docs,
 # State: pending, and nothing from the directories conform never proposes.
 #   bash tests/conform-trial-check.sh <trial-repo> --legacy
+# For an existing CODING_STANDARDS.md (repo built with `conform-trial-setup.sh <dir> --standards`),
+# after the install, or after the upgrade with --installed too. <before> is HEAD before
+# the run; the last argument is the answer to "append the ## Requirements section?".
+#   bash tests/conform-trial-check.sh <trial-repo> --standards <before-commit> <yes|no>
 # The "re-run changes nothing" fact is checked here only as a clean tree; the
 # re-run itself is followed by hand (the skill reads the repo as fully conformed).
 
@@ -26,7 +30,7 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="${1:?usage: conform-trial-check.sh <trial-repo> (--empty | --legacy | --adrs <install-commit> | --adrs-absent | <code> <area-file> <reviewed-source> <pending-source>)}"
 code="${2:?area code (or --empty)}"; file="${3:-}"; reviewed_src="${4:-}"; pending_src="${5:-}"
-case "$code" in --empty|--adrs|--adrs-absent|--legacy) ;; *) : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}" ;; esac
+case "$code" in --empty|--adrs|--adrs-absent|--legacy|--standards) ;; *) : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}" ;; esac
 failed=0
 fail() { echo "FAIL - $1"; failed=1; }
 ok() { echo "ok   - $1"; }
@@ -45,6 +49,30 @@ if [ "$code" = "--legacy" ]; then
   exit "$failed"
 fi
 
+# --standards <before> <yes|no>: a yes appends the plugin's section and keeps every
+# earlier byte; a no leaves the file as it was.
+if [ "$code" = "--standards" ]; then
+  before="${file:?commit before the run}"; answer="${reviewed_src:?answer (yes or no)}"
+  cs=CODING_STANDARDS.md
+  git cat-file -e "$before:$cs" 2>/dev/null || { fail "fixture: no $cs at $before"; exit 1; }
+  git show "$before:$cs" | grep -q '^## Requirements' && { fail "fixture: $cs already has the section at $before"; exit 1; }
+  git log --format=%s "$before..HEAD" | grep -q -E '^(Install|Upgrade) stoops-skills' && ok "the install or upgrade commit was made" || fail "no install or upgrade commit after $before"
+  [ -z "$(git status --porcelain -- "$cs")" ] && ok "$cs is committed" || fail "$cs has uncommitted changes"
+  case "$answer" in
+    no)
+      git diff --quiet "$before" -- "$cs" && ok "$cs is unchanged" || fail "$cs changed after a no"
+      ;;
+    yes)
+      size="$(git cat-file -s "$before:$cs")"
+      cmp -s <(git show "$before:$cs") <(head -c "$size" "$cs") && ok "the earlier text is unchanged" || fail "the earlier text changed"
+      want="$(printf '\n'; tr -d '\r' < "$ROOT/templates/coding-standards-requirements.md")"
+      [ "$(tail -c +$((size + 1)) "$cs" | tr -d '\r')" = "$want" ] && ok "the plugin's section was appended after a blank line" || fail "what follows the earlier text is not a blank line and the plugin's section"
+      ;;
+    *) fail "answer must be yes or no, not '$answer'"; exit 2 ;;
+  esac
+  exit "$failed"
+fi
+
 # --adrs-absent: a repo with no docs/adr/ must get none and no ADR commit.
 if [ "$code" = "--adrs-absent" ]; then
   [ ! -e docs/adr ] && ok "no docs/adr directory was created" || fail "docs/adr exists"
@@ -59,7 +87,8 @@ if [ "$code" = "--adrs" ]; then
   n="$(git log --format=%s "$base..HEAD" | grep -c -x 'Conform ADRs: fix filenames and titles')"
   [ "$n" = 1 ] && ok "exactly one ADR commit after the install commit" || fail "ADR commits: $n"
   adr_commit="$(git log --format=%H --grep='^Conform ADRs: fix filenames and titles$' "$base..HEAD" | head -1)"
-  [ -n "$adr_commit" ] && [ -z "$(git diff --name-only "$adr_commit^" "$adr_commit" | grep -v -E '^docs/')" ] && ok "the ADR commit touches only docs/" || fail "the ADR commit touches files outside docs/"
+  [ -n "$adr_commit" ] && [ -z "$(git diff --name-only "$adr_commit^" "$adr_commit" | grep -v -E '^(docs/|\.scratch/conform/progress\.md$)')" ] && ok "the ADR commit touches only docs/ and progress.md" || fail "the ADR commit touches files outside docs/ and progress.md"
+  [ -n "$adr_commit" ] && git diff --name-only "$adr_commit^" "$adr_commit" | grep -q -x '.scratch/conform/progress.md' && ok "the ADR commit holds progress.md" || fail "the ADR commit doesn't hold progress.md"
   for f in 0001-use-postgres 0002-logging 0003-queue-choice 0003-cache-choice 0004-retry-policy; do
     [ -f "docs/adr/$f.md" ] && ok "docs/adr/$f.md exists" || fail "docs/adr/$f.md is missing"
   done
@@ -76,7 +105,7 @@ if [ "$code" = "--adrs" ]; then
   else
     fail "progress.md is missing (the trial repo has Areas)"
   fi
-  [ -z "$(git status --porcelain -- docs)" ] && ok "docs/ is clean" || fail "docs/ has uncommitted changes"
+  [ -z "$(git status --porcelain)" ] && ok "working tree is clean" || fail "working tree has uncommitted changes"
   exit "$failed"
 fi
 
@@ -128,6 +157,18 @@ report="$(printf '%s\n' "$text" | awk '
   /^- Source: /    { src = substr($0, 11); psrc = ++n }
   END { flush() }')"
 [ -z "$report" ] && ok "attributes complete, in order, statuses consistent" || fail "$report"
+
+# The fixture's aut tests (conform-trial-setup.sh): a Verification lists only the
+# test whose body asserts its behaviour, and the issues list the ones that don't.
+if [ "$code" = aut ] && grep -q '^def test_audit_entry_names_the_user' tests/test_auth.py 2>/dev/null; then
+  verifications="$(printf '%s\n' "$text" | grep '^- Verification: ')"
+  printf '%s\n' "$verifications" | grep -q -F 'test_audit_entry_names_the_user' && ok "the asserting test counts as coverage" || fail "no Verification lists test_audit_entry_names_the_user"
+  for t in test_locks_after_5_failures test_login_succeeds_with_valid_password test_wrong_password_records_a_failure; do
+    grep -q "^def $t(" tests/test_auth.py || { fail "fixture: $t is not in tests/test_auth.py"; continue; }
+    printf '%s\n' "$verifications" | grep -q -F "$t" && fail "a Verification counts $t, which doesn't assert its behaviour" || ok "$t is not counted as coverage"
+    grep -r -q -F "$t" .scratch/conform/issues 2>/dev/null && ok "$t is listed in an issue" || fail "$t is in no issue under .scratch/conform/issues/"
+  done
+fi
 
 # Each row of the Area table holds the Area's paths, as progress.md records them.
 table="$(tr -d '\r' < docs/requirements/README.md | sed -n '/^## Areas$/,$p')"

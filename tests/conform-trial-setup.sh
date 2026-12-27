@@ -6,7 +6,13 @@
 # partly conformed repo (format v1, aut reviewed, bil and cfg pending), for
 # trials of re-runs. Pass --reviewed for a repo with every Area reviewed at the
 # plugin's current format and two open items (a third with --legacy, naming the
-# legacy doc), for the retire step (step 9).
+# legacy doc), for the retire step (step 9). There req-aut-002 carries AUTH-13
+# but states only part of that section, so the coverage pass must not count it.
+# Pass --v12 for the same repo as the previous version left it (frozen text in
+# tests/fixtures/, no Paths column, a retired Area), for the upgrade that adds
+# Area paths; add --no-progress to leave out progress.md. Not with --legacy.
+# The source repos' tests/test_auth.py has one test that asserts its behaviour
+# (audit) and three that don't, for the drafting step.
 # Pass --empty for a repo with no source (docs and Matt's setup only), for the
 # no-source path.
 # Add --adrs (after the first option, or alone) to include docs/adr/ for the ADR pass.
@@ -15,11 +21,15 @@
 # --adrs; without it there is no docs/adr/). With
 # --installed it also commits aut's area file with a bare Source: to that doc,
 # for the upgrade's pin rule.
-#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --empty] [--adrs] [--legacy]
+# Add --standards (likewise) for a repo with its own CODING_STANDARDS.md, holding
+# no ## Requirements section, for the append offer on install and (with
+# --installed) on upgrade.
+#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --v12 | --empty] [--adrs] [--legacy] [--standards] [--no-progress]
 
 set -eu
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --empty] [--adrs] [--legacy]}"
+dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --v12 | --empty] [--adrs] [--legacy] [--standards] [--no-progress]}"
+case " $* " in *" --v12 "*) case " $* " in *" --legacy "*) echo "--v12 does not combine with --legacy" >&2; exit 1 ;; esac ;; esac
 case " $* " in *" --legacy "*) case " $* " in *" --empty "*) echo "--legacy needs source; it does not combine with --empty" >&2; exit 1 ;; esac ;; esac
 [ ! -e "$dir" ] || { echo "$dir already exists" >&2; exit 1; }
 mkdir -p "$dir"
@@ -58,6 +68,26 @@ def test_locks_after_${DOC_LIMIT}_failures():  # AUTH-12
 
 def test_login_succeeds_with_valid_password():
     assert True
+
+
+def test_wrong_password_records_a_failure():
+    # hollow: it calls login, but asserts nothing about the recorded failure
+    from src.auth.login import login
+
+    class Store:
+        failures = lambda self, user: 0
+        check = lambda self, user, pw: False
+        record_failure = lambda self, user: None
+
+    store = Store()
+    login("ann", "wrong", store)
+    assert store is not None
+
+
+def test_audit_entry_names_the_user():
+    from src.auth.login import audit
+
+    assert audit("ann") == "audit:ann"
 PY
 printf 'x = 1\n' > vendor/lib/v.py
 printf 'built\n' > dist/app.js
@@ -110,6 +140,11 @@ MD
   printf '\nSign-in rules: [authentication spec](specs/authentication.md).\n' >> docs/notes.md ;;
 esac
 
+# --standards: the user's own coding standards, with no requirements review rules.
+case " $* " in *" --standards "*)
+  printf '# Coding standards\n\n## Style\n\n- Functions take what they use as arguments; no global state.\n' > CODING_STANDARDS.md ;;
+esac
+
 if [ "${2:-}" != "--no-setup" ]; then
   mkdir -p docs/agents
   printf '# Issue tracker: Local Markdown\n' > docs/agents/issue-tracker.md
@@ -128,7 +163,7 @@ if [ "${2:-}" = "--installed" ]; then
   { printf '\n'; tr -d '\r' < "$F/claude-md-section.v1.md"; } >> CLAUDE.md
   rows='| aut | Authentication | authentication.md | Sign-in |\n| bil | Billing | billing.md | Charges |\n| cfg | Configuration | configuration.md | Settings |'
   tr -d '\r' < "$F/requirements-readme.v1.md" | awk -v rows="$rows" '{ if ($0 == "{{AREA_ROWS}}") { gsub(/\\n/, "\n", rows); print rows } else print }' > docs/requirements/README.md
-  { printf '# Coding standards\n\n'; tr -d '\r' < "$T/coding-standards-requirements.md"; } > CODING_STANDARDS.md
+  [ -f CODING_STANDARDS.md ] || { printf '# Coding standards\n\n'; tr -d '\r' < "$T/coding-standards-requirements.md"; } > CODING_STANDARDS.md
   printf '# conform: pending areas\n# bil: Billing\n/src/billing/\n# cfg: Configuration\n/src/config/\n' > docs/requirements/.drift-ignore
   printf '# Conform progress\n\nFormat version: v1\n\n## Areas\n\n1. aut — Authentication — reviewed\n   - paths: /src/auth/\n2. bil — Billing — pending\n   - paths: /src/billing/\n3. cfg — Configuration — pending\n   - paths: /src/config/\n\n## Open items\n\n- none yet\n' > .scratch/conform/progress.md
   git add -A
@@ -217,15 +252,23 @@ fi
 # --reviewed: every Area reviewed, at the plugin's current format, as the last
 # Area's commit leaves a repo. With --legacy, progress.md lists the fixture doc
 # as pending and aut's area file pins a Source: to it, for the retire step.
-if [ "${2:-}" = "--reviewed" ]; then
+if [ "${2:-}" = "--reviewed" ] || [ "${2:-}" = "--v12" ]; then
   T="$ROOT/templates"
-  ver="$(grep -o -m1 'stoops-skills:format v[0-9]*' "$T/requirements-readme.md" | grep -o 'v[0-9]*$')"
+  readme_t="$T/requirements-readme.md"; section_t="$T/claude-md-section.md"; review_t="$T/coding-standards-requirements.md"
+  if [ "$2" = "--v12" ]; then
+    F="$ROOT/tests/fixtures"
+    readme_t="$F/requirements-readme.v12.md"; section_t="$F/claude-md-section.v12.md"; review_t="$F/coding-standards-requirements.v12.md"
+  fi
+  ver="$(grep -o -m1 'stoops-skills:format v[0-9]*' "$readme_t" | grep -o 'v[0-9]*$')"
   init="$(git rev-parse HEAD)"
   mkdir -p docs/requirements .scratch/conform/issues
-  { printf '\n'; tr -d '\r' < "$T/claude-md-section.md"; } >> CLAUDE.md
+  { printf '\n'; tr -d '\r' < "$section_t"; } >> CLAUDE.md
   rows='| aut | Authentication | authentication.md | Sign-in | /src/auth/ |\n| bil | Billing | billing.md | Charges | /src/billing/ |\n| cfg | Configuration | configuration.md | Settings | /src/config/ |'
-  tr -d '\r' < "$T/requirements-readme.md" | awk -v rows="$rows" '{ if ($0 == "{{AREA_ROWS}}") { gsub(/\\n/, "\n", rows); print rows } else print }' > docs/requirements/README.md
-  { printf '# Coding standards\n\n'; tr -d '\r' < "$T/coding-standards-requirements.md"; } > CODING_STANDARDS.md
+  if [ "$2" = "--v12" ]; then
+    rows='| aut | Authentication | authentication.md | Sign-in |\n| bil | Billing | billing.md | Charges |\n| cfg | Configuration | configuration.md | Settings |\n| exp | Export (retired) | export.md | Nightly export |'
+  fi
+  tr -d '\r' < "$readme_t" | awk -v rows="$rows" '{ if ($0 == "{{AREA_ROWS}}") { gsub(/\\n/, "\n", rows); print rows } else print }' > docs/requirements/README.md
+  [ -f CODING_STANDARDS.md ] || { printf '# Coding standards\n\n'; tr -d '\r' < "$review_t"; } > CODING_STANDARDS.md
   printf '# Vendored code\n/vendor/\n# Build output\n/dist/\n' > docs/requirements/.drift-ignore
   src='conform (derived from code)'
   case " $* " in *" --legacy "*) src="docs/specs/authentication.md @ $init" ;; esac
@@ -246,9 +289,9 @@ When a user fails sign-in 3 times, the system shall lock the account.
 - Source: $src
 - Legacy ID: AUTH-12
 
-### req-aut-002: Record every sign-in attempt
+### req-aut-002: Format the audit entry
 
-When a user attempts to sign in, the system shall record \`audit:<user>\`.
+When asked for a user's audit entry, the system shall return \`audit:<user>\`.
 
 - Status: proposed
 - Rationale: unknown (derived from code)
@@ -258,7 +301,7 @@ When a user attempts to sign in, the system shall record \`audit:<user>\`.
 MD
   printf '# Billing (bil)\n\nCharges.\n\n## Requirements\n\n### req-bil-001: Charge the amount given\n\nWhen a charge is made, the system shall charge the amount given.\n\n- Status: proposed\n- Rationale: unknown (derived from code)\n- Verification: test: TBD\n- Source: conform (derived from code)\n- Legacy ID: BILL-3\n' > docs/requirements/billing.md
   printf '# Configuration (cfg)\n\nSettings.\n\n## Requirements\n\n### req-cfg-001: Debug off by default\n\nThe system shall start with debug output off.\n\n- Status: proposed\n- Rationale: unknown (derived from code)\n- Verification: test: TBD\n- Source: conform (derived from code)\n' > docs/requirements/configuration.md
-  printf '# aut verification gaps\n\nStatus: needs-triage\n\n- req-aut-001: Lock after repeated failures (a test that 3 failures lock)\n- req-aut-002: Record every sign-in attempt\n' > .scratch/conform/issues/01-aut-verification-gaps.md
+  printf '# aut verification gaps\n\nStatus: needs-triage\n\n- req-aut-001: Lock after repeated failures (a test that 3 failures lock)\n- req-aut-002: Format the audit entry\n' > .scratch/conform/issues/01-aut-verification-gaps.md
   {
     printf '# Conform progress\n\nFormat version: %s\n\n## Areas\n\n' "$ver"
     printf '1. aut — Authentication — reviewed\n   - paths: /src/auth/\n2. bil — Billing — reviewed\n   - paths: /src/billing/\n3. cfg — Configuration — reviewed\n   - paths: /src/config/\n\n'
@@ -271,6 +314,7 @@ MD
     # A stale-docs item naming the listed doc: the follow-ups ticket must pin it.
     case " $* " in *" --legacy "*) printf -- '- Stale docs: docs/specs/authentication.md (lockout at 5; the code locks at 3)\n' ;; esac
   } > .scratch/conform/progress.md
+  case " $* " in *" --no-progress "*) rm .scratch/conform/progress.md ;; esac
   git add -A
   git -c user.name=trial -c user.email=trial@example.com commit -q -m "Conform all Areas (trial fixture)"
 fi

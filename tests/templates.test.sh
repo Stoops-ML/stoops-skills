@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: templates/ skills/*/SKILL.md skills/conform/ lib/req-check.sh lib/trace-check.sh lib/paths.sh tests/fixtures/ references/ README.md
+# Covers: templates/ skills/*/SKILL.md skills/conform/ lib/req-check.sh lib/trace-check.sh lib/paths.sh tests/fixtures/ references/ README.md .claude-plugin/
 # Checks the installed-convention templates and the /conform skill's links to them.
 # These are the files conform copies into a user's repo, so a slip here ships to
 # every install. Runs under bash with grep and coreutils only.
@@ -147,6 +147,18 @@ for w in "stoops-skills:format" "stoops-skills:requirements" "CODING_STANDARDS.m
   grep -q -i -F "$w" "$rerun" && ok "rerun.md mentions $w" || fail "rerun.md must mention $w"
 done
 
+# An existing CODING_STANDARDS.md gets the review section on a yes (install and upgrade),
+# and drafting checks against the plugin's copy when the repo has none.
+item2="$(lines "$skill" | grep -E '^2\. \*\*`CODING_STANDARDS\.md`\*\*')"
+for w in 'no `## Requirements` section' 'show' 'append it only on a yes' 'rest of the file unchanged'; do
+  echo "$item2" | grep -q -F "$w" && ok "install's CODING_STANDARDS item mentions '$w'" || fail "SKILL.md step 5's CODING_STANDARDS item must mention '$w'"
+done
+lines "$rerun" | grep -E '^3\. \*\*`CODING_STANDARDS\.md`' | grep -q -F 'step 5, item 2' && ok "upgrade handles a missing section as the install does" || fail "rerun.md's upgrade item 3 must point at SKILL.md step 5, item 2"
+lines "$draft" | grep -F '`CODING_STANDARDS.md` `## Requirements`' | grep -q -F '${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md' && ok "drafting falls back to the plugin's review text" || fail "draft-area.md's Check must fall back to the plugin's coding-standards-requirements.md"
+
+paths_step="$(lines "$rerun" | sed -n '/^## Upgrade$/,$p' | grep -F '**Area paths' || true)"
+echo "$paths_step" | grep -q -F 'no `Paths` column' && echo "$paths_step" | grep -q -F 'retired' && ok "rerun.md's upgrade adds the Area paths to a table without them" || fail "rerun.md Upgrade needs an Area paths item for a table with no \`Paths\` column, naming retired Areas"
+
 adr="$ROOT/skills/conform/adr-pass.md"
 grep -q -E '^## 8. ADR pass' "$skill" && grep -q -F 'skills/conform/adr-pass.md' "$skill" && [ -f "$adr" ] && ok "conform step 8 points at an existing adr-pass.md" || fail "step 8 must point at skills/conform/adr-pass.md, which must exist"
 for w in 'docs/adr/' 'never create it' 'git mv' 'commit-date order' 'Never edit' 'no `Requirements:` trailer' 'duplicate' 'Open items' 'State: drafted' 'State: reviewed'; do
@@ -155,6 +167,9 @@ done
 grep -q -F 'ADR pass' "$rerun" && ok "rerun.md runs the ADR pass" || fail "rerun.md must mention the ADR pass"
 grep -q -F 'ADR pass' "$nosrc" && ok "no-source.md runs the ADR pass" || fail "no-source.md must mention the ADR pass"
 grep -q -F 'docs/adr/' "$draft" && grep -q -F 'once per Area' "$draft" && ok "draft-area.md reads docs/adr/ once per Area" || fail "draft-area.md must read docs/adr/ once per Area"
+grep -q -F 'plus `progress.md` whenever git tracks it' "$adr" && ok "the ADR pass commits a tracked progress.md" || fail "adr-pass.md must commit progress.md whenever git tracks it"
+lines "$skill" | grep -F 'docs/agents/triage-labels.md' | grep -q -F 'when that doc is absent, the label is `needs-triage`' && ok "conform defaults the issue label without a triage-labels doc" || fail 'SKILL.md must give the needs-triage default for a missing triage-labels doc'
+grep -l -F 'triage-labels.md' "$ROOT"/skills/conform/*.md | grep -v -x -F "$skill" | grep -q . && fail "the label rule lives in SKILL.md; point there" || ok "only SKILL.md names the triage-labels doc"
 grep -q -F '## ADRs' "$skill" && ok "progress.md form has an ## ADRs section" || fail "SKILL.md progress form needs ## ADRs"
 legacy_form="$(lines "$skill" | sed -n '/^   ## Legacy requirements docs$/,/^   ## /p')"
 echo "$legacy_form" | grep -q -x '   State: pending' && echo "$legacy_form" | grep -q -E '^   - docs/' && ok "progress.md form has a ## Legacy requirements docs section, pending, with a doc path" || fail "SKILL.md progress form needs ## Legacy requirements docs with State: pending and a path"
@@ -177,6 +192,11 @@ readme_md="$ROOT/README.md"
 want="Install|The flow, idea to ship|The requirements-first step|Conforming an existing repo|The ticket board|Matt's other skills"
 got="$(lines "$readme_md" | grep -E '^## ' | sed 's/^## //' | paste -sd'|' -)"
 [ "$got" = "$want" ] && ok "README has the guide sections in order" || fail "README sections are '$got', want '$want'"
+# The opening and the plugin descriptions say what is enforced, not that the Requirements always match.
+for f in README.md .claude-plugin/plugin.json .claude-plugin/marketplace.json; do
+  case "$f" in README.md) said="$(lines "$ROOT/$f" | sed -n '/^## /q;p')" ;; *) said="$(lines "$ROOT/$f" | grep -F '"description": "A ')" ;; esac
+  echo "$said" | grep -q -F "Claude's commits are checked and reviewed" && ! echo "$said" | grep -q -i -F 'always' && ok "$f says Claude's commits are checked and reviewed" || fail "$f must say Claude's commits are checked and reviewed, not that the Requirements always match"
+done
 # The review after /implement is mandatory, and Claude runs it, so the diagram has no step for it.
 [ -s "$section" ] && [ -s "$readme_md" ] && ! grep -q -i -F 'if you review' "$section" "$readme_md" && ok "no 'if you review' wording in the installed rules or the README" || fail "'if you review' wording in the installed rules or the README"
 flow="$(lines "$readme_md" | sed -n '/^## The flow, idea to ship$/,/^Walking through it:$/p')"
