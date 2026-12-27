@@ -158,6 +158,18 @@ report="$(printf '%s\n' "$text" | awk '
   END { flush() }')"
 [ -z "$report" ] && ok "attributes complete, in order, statuses consistent" || fail "$report"
 
+# The fixture's aut tests (conform-trial-setup.sh): a Verification lists only the
+# test whose body asserts its behaviour, and the issues list the ones that don't.
+if [ "$code" = aut ] && grep -q '^def test_audit_entry_names_the_user' tests/test_auth.py 2>/dev/null; then
+  verifications="$(printf '%s\n' "$text" | grep '^- Verification: ')"
+  printf '%s\n' "$verifications" | grep -q -F 'test_audit_entry_names_the_user' && ok "the asserting test counts as coverage" || fail "no Verification lists test_audit_entry_names_the_user"
+  for t in test_locks_after_5_failures test_login_succeeds_with_valid_password test_wrong_password_records_a_failure; do
+    grep -q "^def $t(" tests/test_auth.py || { fail "fixture: $t is not in tests/test_auth.py"; continue; }
+    printf '%s\n' "$verifications" | grep -q -F "$t" && fail "a Verification counts $t, which doesn't assert its behaviour" || ok "$t is not counted as coverage"
+    grep -r -q -F "$t" .scratch/conform/issues 2>/dev/null && ok "$t is listed in an issue" || fail "$t is in no issue under .scratch/conform/issues/"
+  done
+fi
+
 # Each row of the Area table holds the Area's paths, as progress.md records them.
 table="$(tr -d '\r' < docs/requirements/README.md | sed -n '/^## Areas$/,$p')"
 printf '%s\n' "$table" | grep -q -x '| Code | Area | File | Scope | Paths |' && ok "Area table has the paths column" || fail "Area table lacks the Paths column"

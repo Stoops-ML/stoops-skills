@@ -6,10 +6,13 @@
 # partly conformed repo (format v1, aut reviewed, bil and cfg pending), for
 # trials of re-runs. Pass --reviewed for a repo with every Area reviewed at the
 # plugin's current format and two open items (a third with --legacy, naming the
-# legacy doc), for the retire step (step 9).
+# legacy doc), for the retire step (step 9). There req-aut-002 carries AUTH-13
+# but states only part of that section, so the coverage pass must not count it.
 # Pass --v12 for the same repo as the previous version left it (frozen text in
 # tests/fixtures/, no Paths column, a retired Area), for the upgrade that adds
 # Area paths; add --no-progress to leave out progress.md. Not with --legacy.
+# The source repos' tests/test_auth.py has one test that asserts its behaviour
+# (audit) and three that don't, for the drafting step.
 # Pass --empty for a repo with no source (docs and Matt's setup only), for the
 # no-source path.
 # Add --adrs (after the first option, or alone) to include docs/adr/ for the ADR pass.
@@ -65,6 +68,26 @@ def test_locks_after_${DOC_LIMIT}_failures():  # AUTH-12
 
 def test_login_succeeds_with_valid_password():
     assert True
+
+
+def test_wrong_password_records_a_failure():
+    # hollow: it calls login, but asserts nothing about the recorded failure
+    from src.auth.login import login
+
+    class Store:
+        failures = lambda self, user: 0
+        check = lambda self, user, pw: False
+        record_failure = lambda self, user: None
+
+    store = Store()
+    login("ann", "wrong", store)
+    assert store is not None
+
+
+def test_audit_entry_names_the_user():
+    from src.auth.login import audit
+
+    assert audit("ann") == "audit:ann"
 PY
 printf 'x = 1\n' > vendor/lib/v.py
 printf 'built\n' > dist/app.js
@@ -266,9 +289,9 @@ When a user fails sign-in 3 times, the system shall lock the account.
 - Source: $src
 - Legacy ID: AUTH-12
 
-### req-aut-002: Record every sign-in attempt
+### req-aut-002: Format the audit entry
 
-When a user attempts to sign in, the system shall record \`audit:<user>\`.
+When asked for a user's audit entry, the system shall return \`audit:<user>\`.
 
 - Status: proposed
 - Rationale: unknown (derived from code)
@@ -278,7 +301,7 @@ When a user attempts to sign in, the system shall record \`audit:<user>\`.
 MD
   printf '# Billing (bil)\n\nCharges.\n\n## Requirements\n\n### req-bil-001: Charge the amount given\n\nWhen a charge is made, the system shall charge the amount given.\n\n- Status: proposed\n- Rationale: unknown (derived from code)\n- Verification: test: TBD\n- Source: conform (derived from code)\n- Legacy ID: BILL-3\n' > docs/requirements/billing.md
   printf '# Configuration (cfg)\n\nSettings.\n\n## Requirements\n\n### req-cfg-001: Debug off by default\n\nThe system shall start with debug output off.\n\n- Status: proposed\n- Rationale: unknown (derived from code)\n- Verification: test: TBD\n- Source: conform (derived from code)\n' > docs/requirements/configuration.md
-  printf '# aut verification gaps\n\nStatus: needs-triage\n\n- req-aut-001: Lock after repeated failures (a test that 3 failures lock)\n- req-aut-002: Record every sign-in attempt\n' > .scratch/conform/issues/01-aut-verification-gaps.md
+  printf '# aut verification gaps\n\nStatus: needs-triage\n\n- req-aut-001: Lock after repeated failures (a test that 3 failures lock)\n- req-aut-002: Format the audit entry\n' > .scratch/conform/issues/01-aut-verification-gaps.md
   {
     printf '# Conform progress\n\nFormat version: %s\n\n## Areas\n\n' "$ver"
     printf '1. aut — Authentication — reviewed\n   - paths: /src/auth/\n2. bil — Billing — reviewed\n   - paths: /src/billing/\n3. cfg — Configuration — reviewed\n   - paths: /src/config/\n\n'
