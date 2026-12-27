@@ -1,6 +1,6 @@
 {
   "name": "stoops-skills",
-  "version": "0.13.3",
+  "version": "0.14.0",
   "description": "A spec-driven workflow on top of mattpocock-skills, where Claude's commits are checked and reviewed against the documented Requirements.",
   "author": {
     "name": "Daniel Stoops"
