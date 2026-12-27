@@ -194,7 +194,8 @@ check "since: with only ignored changes, the skipped line names every other suit
 for f in $TRIALS; do
   reset; echo y >> "$f"; run --since "$base"
   check "since: a change to $f selects only the always-run suite" ran_only fast
-  check "since: $f is not named as unmapped" bash -c '! printf "%s\n" "$1" | grep -q "no # Covers: header matches"' _ "$out"
+  check "since: $f is not named as unmapped" \
+    bash -c 'printf "%s\n" "$1" | grep -q "^Running 1 of 4 suites " && ! printf "%s\n" "$1" | grep -q "no # Covers: header matches"' _ "$out"
 done
 
 reset; echo y >> tests/conform-trial-setup.sh; echo y >> lib/a.sh; run --since "$base"
