@@ -14,6 +14,8 @@ This covers the first run (the install commit, then drafting and reviewing Areas
 
 Apply `${CLAUDE_PLUGIN_ROOT}/references/matt-setup.md`. If Matt's setup hasn't run, say what it says and stop: write nothing, and never write Matt's docs. (The one exception is the ADR pass, step 8, which fixes filenames and titles under `docs/adr/` after the user approves the list.)
 
+Every issue `/conform` files goes in the tracker `docs/agents/issue-tracker.md` describes, with the role label `docs/agents/triage-labels.md` gives for `needs-triage`; when that doc is absent, the label is `needs-triage`.
+
 If `docs/requirements/README.md` already exists, the install has run: this is a re-run, so go to step 7 and skip steps 2 to 5.
 
 Otherwise, stop if the working tree has uncommitted changes to files the install would write (the instructions file, `CODING_STANDARDS.md`, anything under `docs/requirements/`), so the install commit holds only this skill's changes. Ask the user to commit or stash them.

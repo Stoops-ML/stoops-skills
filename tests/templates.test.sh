@@ -161,6 +161,9 @@ done
 grep -q -F 'ADR pass' "$rerun" && ok "rerun.md runs the ADR pass" || fail "rerun.md must mention the ADR pass"
 grep -q -F 'ADR pass' "$nosrc" && ok "no-source.md runs the ADR pass" || fail "no-source.md must mention the ADR pass"
 grep -q -F 'docs/adr/' "$draft" && grep -q -F 'once per Area' "$draft" && ok "draft-area.md reads docs/adr/ once per Area" || fail "draft-area.md must read docs/adr/ once per Area"
+grep -q -F 'plus `progress.md` whenever git tracks it' "$adr" && ok "the ADR pass commits a tracked progress.md" || fail "adr-pass.md must commit progress.md whenever git tracks it"
+lines "$skill" | grep -F 'docs/agents/triage-labels.md' | grep -q -F 'when that doc is absent, the label is `needs-triage`' && ok "conform defaults the issue label without a triage-labels doc" || fail 'SKILL.md must give the needs-triage default for a missing triage-labels doc'
+grep -l -F 'triage-labels.md' "$ROOT"/skills/conform/*.md | grep -v -x -F "$skill" | grep -q . && fail "the label rule lives in SKILL.md; point there" || ok "only SKILL.md names the triage-labels doc"
 grep -q -F '## ADRs' "$skill" && ok "progress.md form has an ## ADRs section" || fail "SKILL.md progress form needs ## ADRs"
 legacy_form="$(lines "$skill" | sed -n '/^   ## Legacy requirements docs$/,/^   ## /p')"
 echo "$legacy_form" | grep -q -x '   State: pending' && echo "$legacy_form" | grep -q -E '^   - docs/' && ok "progress.md form has a ## Legacy requirements docs section, pending, with a doc path" || fail "SKILL.md progress form needs ## Legacy requirements docs with State: pending and a path"

@@ -17,7 +17,7 @@ List the tracked files in `docs/adr/` (`git ls-files docs/adr`), top level only.
 - **Untitled**: the first non-blank line is not a `# ` heading. It needs a title, numbered or not.
 - **Duplicate number**: two or more files share a four-digit prefix. Report it; never fix it.
 
-If nothing is numberless or untitled, there is nothing to change: say so, make no commit, and, when `.scratch/conform/progress.md` exists, set its `## ADRs` state to `reviewed` (adding the section if it is missing). Duplicates still go to "Open items".
+If nothing is numberless or untitled, there is nothing to change: say so, send any duplicates to "Open items", and go to "Nothing to change" in step 3.
 
 ## 2. Propose
 
@@ -36,9 +36,11 @@ When `.scratch/conform/progress.md` exists, record it as the approval list is sh
 
 After approval: rename with `git mv`, add the titles with Edit, update the links. Check that each ADR's text below its title line is byte-identical to before (`git diff -M` shows renames and added title lines only).
 
-Commit on its own, after the install commit, staging and committing as in step 5 of `SKILL.md`. Every file in it is exempt (`docs/**`), so it needs no `Requirements:` trailer. Message: `Conform ADRs: fix filenames and titles`, with a body listing the renames and titles added.
+When `.scratch/conform/progress.md` exists, set its `## ADRs` section to `State: reviewed`, adding the section if it is missing.
 
-Then set `## ADRs` to `State: reviewed` in `progress.md` (uncommitted, like the rest of that file) and report the renames, titles added, links updated and any duplicate numbers left for the user.
+Commit on its own, after the install commit, staging and committing as in step 5 of `SKILL.md`: the ADR changes, plus `progress.md` whenever git tracks it (if `.scratch/` is ignored, say so). Every file in it is exempt (`docs/**`, `.scratch/**`), so it needs no `Requirements:` trailer. Message: `Conform ADRs: fix filenames and titles`, with a body listing the renames and titles added. Then report the renames, titles added, links updated and any duplicate numbers left for the user.
+
+**Nothing to change.** Set the state as above. When that leaves a tracked `progress.md` with uncommitted changes, commit it alone, message `Conform ADRs: nothing to change`; otherwise make no commit.
 
 ## Rerun
 

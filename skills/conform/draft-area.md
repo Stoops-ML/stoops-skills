@@ -60,7 +60,7 @@ Set each requirement's status from its evidence:
 
 ### File issues
 
-Issues go in the tracker `docs/agents/issue-tracker.md` describes, with the role label from `docs/agents/triage-labels.md` for `needs-triage`. In the local-markdown tracker that is a file under `.scratch/conform/issues/` with a `Status: needs-triage` line.
+File them in the tracker and with the label that step 1 of `SKILL.md` gives. In the local-markdown tracker that is a file under `.scratch/conform/issues/` with a `Status: needs-triage` line.
 
 - **One bug issue per suspected bug** the user agrees is one: what the code does, what the doc or test says, and the requirement that follows the code.
 - **One verification-gaps issue for the Area**: the gap list, each as requirement ID, title, and the behaviour a test needs to check. Skip it when there are no gaps.
