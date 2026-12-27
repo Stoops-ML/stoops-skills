@@ -1,6 +1,6 @@
 # stoops-skills
 
-A Claude Code plugin that adds a spec-driven workflow, where the documented Requirements always match the code, on top of [mattpocock-skills](https://github.com/mattpocock/skills).
+A Claude Code plugin that adds a spec-driven workflow on top of [mattpocock-skills](https://github.com/mattpocock/skills), where Claude's commits are checked and reviewed against the documented Requirements.
 
 ## Install
 
@@ -163,7 +163,7 @@ flowchart TD
 
 ### The rules live in `CLAUDE.md`
 
-There is no requirements skill. `/conform` installs a section into your `CLAUDE.md` (between `stoops-skills:requirements` markers), and `/to-spec`, `/to-tickets` and `/implement` follow it because they read that file. So do the subagents `/implement-spec` starts, so what this section says of `/implement` holds for them too. The one exception is the review in [step 4](#the-flow-idea-to-ship): those subagents skip it, since `/implement-spec` reviews once, on the integration branch. `/conform` also adds a `## Requirements` section to `CODING_STANDARDS.md` for `/code-review`. Don't edit the marked text; `/conform` replaces it whole on every run.
+There is no requirements skill. `/conform` installs a section into your `CLAUDE.md` (between `stoops-skills:requirements` markers), and `/to-spec`, `/to-tickets` and `/implement` follow it because they read that file. So do the subagents `/implement-spec` starts, so what this section says of `/implement` holds for them too. The one exception is the review in [step 4](#the-flow-idea-to-ship): those subagents skip it, since `/implement-spec` reviews once, on the integration branch. `/conform` also adds a `## Requirements` section to `CODING_STANDARDS.md` for `/code-review`, asking first when you already have that file. Don't edit the marked text; `/conform` replaces it whole on every run.
 
 ### The drift check
 
