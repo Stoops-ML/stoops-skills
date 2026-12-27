@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-- [ ] The README's opening says Claude's commits are checked and reviewed
-- [ ] The plugin description says the same
-- [ ] Neither says the Requirements always match
-- [ ] The templates suite passes
+- [x] The README's opening says Claude's commits are checked and reviewed
+- [x] The plugin description says the same
+- [x] Neither says the Requirements always match
+- [x] The templates suite passes
