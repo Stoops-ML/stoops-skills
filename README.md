@@ -171,7 +171,7 @@ The plugin ships a `PreToolUse` hook that checks each `git commit` Claude runs. 
 
 #### Areas own source paths
 
-The Area table in `docs/requirements/README.md` has a `Paths` column: the source each Area owns, as comma-separated, gitignore-style patterns anchored at the repo root, such as `/src/auth/, /bin/export.sh`. `/conform` fills it with the paths you approve. No source path should have two owners.
+The Area table in `docs/requirements/README.md` has a `Paths` column: the source each Area owns, as comma-separated, gitignore-style patterns anchored at the repo root, such as `/src/auth/, /bin/export.sh`. `/conform` fills it with the paths you approve, on install or when it upgrades a table that has no such column. No source path should have two owners.
 
 Each Area whose source a commit changes has to answer for itself, so an edit to the billing requirements no longer excuses a change to sign-in. Any of these answers for Area `aut`:
 

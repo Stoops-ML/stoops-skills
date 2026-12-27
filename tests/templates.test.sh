@@ -153,6 +153,9 @@ done
 lines "$rerun" | grep -E '^3\. \*\*`CODING_STANDARDS\.md`' | grep -q -F 'step 5, item 2' && ok "upgrade handles a missing section as the install does" || fail "rerun.md's upgrade item 3 must point at SKILL.md step 5, item 2"
 lines "$draft" | grep -F '`CODING_STANDARDS.md` `## Requirements`' | grep -q -F '${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md' && ok "drafting falls back to the plugin's review text" || fail "draft-area.md's Check must fall back to the plugin's coding-standards-requirements.md"
 
+paths_step="$(lines "$rerun" | sed -n '/^## Upgrade$/,$p' | grep -F '**Area paths' || true)"
+echo "$paths_step" | grep -q -F 'no `Paths` column' && echo "$paths_step" | grep -q -F 'retired' && ok "rerun.md's upgrade adds the Area paths to a table without them" || fail "rerun.md Upgrade needs an Area paths item for a table with no \`Paths\` column, naming retired Areas"
+
 adr="$ROOT/skills/conform/adr-pass.md"
 grep -q -E '^## 8. ADR pass' "$skill" && grep -q -F 'skills/conform/adr-pass.md' "$skill" && [ -f "$adr" ] && ok "conform step 8 points at an existing adr-pass.md" || fail "step 8 must point at skills/conform/adr-pass.md, which must exist"
 for w in 'docs/adr/' 'never create it' 'git mv' 'commit-date order' 'Never edit' 'no `Requirements:` trailer' 'duplicate' 'Open items' 'State: drafted' 'State: reviewed'; do
