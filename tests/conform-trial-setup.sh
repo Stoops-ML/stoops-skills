@@ -15,7 +15,10 @@
 # --adrs; without it there is no docs/adr/). With
 # --installed it also commits aut's area file with a bare Source: to that doc,
 # for the upgrade's pin rule.
-#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --empty] [--adrs] [--legacy]
+# Add --standards (likewise) for a repo with its own CODING_STANDARDS.md, holding
+# no ## Requirements section, for the append offer on install and (with
+# --installed) on upgrade.
+#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --empty] [--adrs] [--legacy] [--standards]
 
 set -eu
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -110,6 +113,11 @@ MD
   printf '\nSign-in rules: [authentication spec](specs/authentication.md).\n' >> docs/notes.md ;;
 esac
 
+# --standards: the user's own coding standards, with no requirements review rules.
+case " $* " in *" --standards "*)
+  printf '# Coding standards\n\n## Style\n\n- Functions take what they use as arguments; no global state.\n' > CODING_STANDARDS.md ;;
+esac
+
 if [ "${2:-}" != "--no-setup" ]; then
   mkdir -p docs/agents
   printf '# Issue tracker: Local Markdown\n' > docs/agents/issue-tracker.md
@@ -128,7 +136,7 @@ if [ "${2:-}" = "--installed" ]; then
   { printf '\n'; tr -d '\r' < "$F/claude-md-section.v1.md"; } >> CLAUDE.md
   rows='| aut | Authentication | authentication.md | Sign-in |\n| bil | Billing | billing.md | Charges |\n| cfg | Configuration | configuration.md | Settings |'
   tr -d '\r' < "$F/requirements-readme.v1.md" | awk -v rows="$rows" '{ if ($0 == "{{AREA_ROWS}}") { gsub(/\\n/, "\n", rows); print rows } else print }' > docs/requirements/README.md
-  { printf '# Coding standards\n\n'; tr -d '\r' < "$T/coding-standards-requirements.md"; } > CODING_STANDARDS.md
+  [ -f CODING_STANDARDS.md ] || { printf '# Coding standards\n\n'; tr -d '\r' < "$T/coding-standards-requirements.md"; } > CODING_STANDARDS.md
   printf '# conform: pending areas\n# bil: Billing\n/src/billing/\n# cfg: Configuration\n/src/config/\n' > docs/requirements/.drift-ignore
   printf '# Conform progress\n\nFormat version: v1\n\n## Areas\n\n1. aut — Authentication — reviewed\n   - paths: /src/auth/\n2. bil — Billing — pending\n   - paths: /src/billing/\n3. cfg — Configuration — pending\n   - paths: /src/config/\n\n## Open items\n\n- none yet\n' > .scratch/conform/progress.md
   git add -A
@@ -225,7 +233,7 @@ if [ "${2:-}" = "--reviewed" ]; then
   { printf '\n'; tr -d '\r' < "$T/claude-md-section.md"; } >> CLAUDE.md
   rows='| aut | Authentication | authentication.md | Sign-in | /src/auth/ |\n| bil | Billing | billing.md | Charges | /src/billing/ |\n| cfg | Configuration | configuration.md | Settings | /src/config/ |'
   tr -d '\r' < "$T/requirements-readme.md" | awk -v rows="$rows" '{ if ($0 == "{{AREA_ROWS}}") { gsub(/\\n/, "\n", rows); print rows } else print }' > docs/requirements/README.md
-  { printf '# Coding standards\n\n'; tr -d '\r' < "$T/coding-standards-requirements.md"; } > CODING_STANDARDS.md
+  [ -f CODING_STANDARDS.md ] || { printf '# Coding standards\n\n'; tr -d '\r' < "$T/coding-standards-requirements.md"; } > CODING_STANDARDS.md
   printf '# Vendored code\n/vendor/\n# Build output\n/dist/\n' > docs/requirements/.drift-ignore
   src='conform (derived from code)'
   case " $* " in *" --legacy "*) src="docs/specs/authentication.md @ $init" ;; esac

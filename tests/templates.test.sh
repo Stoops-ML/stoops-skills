@@ -144,6 +144,15 @@ for w in "stoops-skills:format" "stoops-skills:requirements" "CODING_STANDARDS.m
   grep -q -i -F "$w" "$rerun" && ok "rerun.md mentions $w" || fail "rerun.md must mention $w"
 done
 
+# An existing CODING_STANDARDS.md gets the review section on a yes (install and upgrade),
+# and drafting checks against the plugin's copy when the repo has none.
+item2="$(lines "$skill" | grep -E '^2\. \*\*`CODING_STANDARDS\.md`\*\*')"
+for w in 'no `## Requirements` section' 'show' 'append it only on a yes' 'rest of the file unchanged'; do
+  echo "$item2" | grep -q -F "$w" && ok "install's CODING_STANDARDS item mentions '$w'" || fail "SKILL.md step 5's CODING_STANDARDS item must mention '$w'"
+done
+lines "$rerun" | grep -E '^3\. \*\*`CODING_STANDARDS\.md`' | grep -q -F 'step 5, item 2' && ok "upgrade handles a missing section as the install does" || fail "rerun.md's upgrade item 3 must point at SKILL.md step 5, item 2"
+lines "$draft" | grep -F '`CODING_STANDARDS.md` `## Requirements`' | grep -q -F '${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md' && ok "drafting falls back to the plugin's review text" || fail "draft-area.md's Check must fall back to the plugin's coding-standards-requirements.md"
+
 adr="$ROOT/skills/conform/adr-pass.md"
 grep -q -E '^## 8. ADR pass' "$skill" && grep -q -F 'skills/conform/adr-pass.md' "$skill" && [ -f "$adr" ] && ok "conform step 8 points at an existing adr-pass.md" || fail "step 8 must point at skills/conform/adr-pass.md, which must exist"
 for w in 'docs/adr/' 'never create it' 'git mv' 'commit-date order' 'Never edit' 'no `Requirements:` trailer' 'duplicate' 'Open items' 'State: drafted' 'State: reviewed'; do

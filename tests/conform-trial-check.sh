@@ -19,6 +19,10 @@
 # after the install): progress.md lists the fixture doc under ## Legacy requirements docs,
 # State: pending, and nothing from the directories conform never proposes.
 #   bash tests/conform-trial-check.sh <trial-repo> --legacy
+# For an existing CODING_STANDARDS.md (repo built with `conform-trial-setup.sh <dir> --standards`),
+# after the install, or after the upgrade with --installed too. <before> is HEAD before
+# the run; the last argument is the answer to "append the ## Requirements section?".
+#   bash tests/conform-trial-check.sh <trial-repo> --standards <before-commit> <yes|no>
 # The "re-run changes nothing" fact is checked here only as a clean tree; the
 # re-run itself is followed by hand (the skill reads the repo as fully conformed).
 
@@ -26,7 +30,7 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="${1:?usage: conform-trial-check.sh <trial-repo> (--empty | --legacy | --adrs <install-commit> | --adrs-absent | <code> <area-file> <reviewed-source> <pending-source>)}"
 code="${2:?area code (or --empty)}"; file="${3:-}"; reviewed_src="${4:-}"; pending_src="${5:-}"
-case "$code" in --empty|--adrs|--adrs-absent|--legacy) ;; *) : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}" ;; esac
+case "$code" in --empty|--adrs|--adrs-absent|--legacy|--standards) ;; *) : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}" ;; esac
 failed=0
 fail() { echo "FAIL - $1"; failed=1; }
 ok() { echo "ok   - $1"; }
@@ -42,6 +46,30 @@ if [ "$code" = "--legacy" ]; then
   printf '%s\n' "$sect" | grep -q -x -- '- docs/specs/authentication.md' && ok "it lists docs/specs/authentication.md" || fail "it does not list docs/specs/authentication.md"
   excluded="$(printf '%s\n' "$sect" | grep -E '^- (\.scratch/|docs/(requirements|stories|adr|agents)/)' || true)"
   [ -z "$excluded" ] && ok "it lists nothing from the excluded directories" || fail "it lists excluded paths: $excluded"
+  exit "$failed"
+fi
+
+# --standards <before> <yes|no>: a yes appends the plugin's section and keeps every
+# earlier byte; a no leaves the file as it was.
+if [ "$code" = "--standards" ]; then
+  before="${file:?commit before the run}"; answer="${reviewed_src:?answer (yes or no)}"
+  cs=CODING_STANDARDS.md
+  git cat-file -e "$before:$cs" 2>/dev/null || { fail "fixture: no $cs at $before"; exit 1; }
+  git show "$before:$cs" | grep -q '^## Requirements' && { fail "fixture: $cs already has the section at $before"; exit 1; }
+  git log --format=%s "$before..HEAD" | grep -q -E '^(Install|Upgrade) stoops-skills' && ok "the install or upgrade commit was made" || fail "no install or upgrade commit after $before"
+  [ -z "$(git status --porcelain -- "$cs")" ] && ok "$cs is committed" || fail "$cs has uncommitted changes"
+  case "$answer" in
+    no)
+      git diff --quiet "$before" -- "$cs" && ok "$cs is unchanged" || fail "$cs changed after a no"
+      ;;
+    yes)
+      size="$(git cat-file -s "$before:$cs")"
+      cmp -s <(git show "$before:$cs") <(head -c "$size" "$cs") && ok "the earlier text is unchanged" || fail "the earlier text changed"
+      want="$(printf '\n'; tr -d '\r' < "$ROOT/templates/coding-standards-requirements.md")"
+      [ "$(tail -c +$((size + 1)) "$cs" | tr -d '\r')" = "$want" ] && ok "the plugin's section was appended after a blank line" || fail "what follows the earlier text is not a blank line and the plugin's section"
+      ;;
+    *) fail "answer must be yes or no, not '$answer'"; exit 2 ;;
+  esac
   exit "$failed"
 fi
 

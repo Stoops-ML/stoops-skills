@@ -48,10 +48,10 @@ Once the patterns are confirmed, propose the repo's legacy requirements docs: tr
 
 ## 5. Install, in one commit
 
-Write these in order, then commit them together. Use Edit/Write for all files. Commit straight after writing `docs/requirements/README.md` (item 5): the drift check switches on when that file exists, so a half-finished install would block the user's own commits. If anything fails before the commit, delete the files written so far (and revert the instructions file) and tell the user.
+Write these in order, then commit them together. Use Edit/Write for all files. Commit straight after writing `docs/requirements/README.md` (item 5): the drift check switches on when that file exists, so a half-finished install would block the user's own commits. If anything fails before the commit, delete the files the install created, revert the ones it changed (the instructions file, `CODING_STANDARDS.md`) and tell the user.
 
 1. **Instructions section.** In the instructions file named by the setup check, add `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-section.md` verbatim immediately before the next `##` heading after Matt's `## Agent skills` section, or at the end of the file if there is none, so it never lands inside Matt's `###` subsections. Match the file's line endings: if it uses CRLF, write the section with CRLF too, so the file doesn't end up mixed. If the stoops markers are already there, stop: this repo was already installed.
-2. **`CODING_STANDARDS.md`**: only if it doesn't exist, create it with a `# Coding standards` heading and the text of `${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md`. If it exists, leave it untouched, even if it has no `## Requirements` section, and tell the user the text is in the plugin if they want it.
+2. **`CODING_STANDARDS.md`**: if it doesn't exist, create it with a `# Coding standards` heading and the text of `${CLAUDE_PLUGIN_ROOT}/templates/coding-standards-requirements.md`. If it exists with no `## Requirements` section, show the user that text and append it only on a yes: at the end of the file, after a blank line, in the file's line endings, with the rest of the file unchanged. After a no, or when the section is already there, leave the file as it is.
 3. **`docs/requirements/.drift-ignore`**: the approved patterns from step 3, each under its comment, then a final block in this form (it must stay last, running to the end of the file):
 
    ```
