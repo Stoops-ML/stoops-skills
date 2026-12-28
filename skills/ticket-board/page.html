@@ -330,8 +330,10 @@
   };
   function share(t) { return t.criteria ? t.criteria[0] / t.criteria[1] : 2; }
 
-  // What is ticked, searched and sorted by. It lives in the address after `#/?`: a filter
+  // What is ticked, searched and sorted by. It lives in the address after `?`: a filter
   // appears there when it differs from its start, once per ticked value, or once empty.
+  // A Feature's page has all of it but the Feature filter, which is the board's alone.
+  var SHARED = KEYS.filter(function (k) { return k !== "feature"; });
   var ticked = {}, query = "", sort = "n";
   // The board's address as it was given or last changed. Unlike address(), it still has a value
   // that no ticket has at the moment.
@@ -343,12 +345,16 @@
     return set.size === DEFAULTS[k].length && DEFAULTS[k].every(function (v) { return set.has(v); });
   }
   // Whether the search or a filter other than Feature is off its start.
-  function narrowed() { return query !== "" || KEYS.some(function (k) { return k !== "feature" && !isDefault(k); }); }
+  function narrowed() { return query !== "" || SHARED.some(function (k) { return !isDefault(k); }); }
   function load(hash) {
     boardAt = hash;
+    read(hash, KEYS);
+  }
+  // Takes the named filters, the search and the sort from an address.
+  function read(hash, keys) {
     var at = hash.indexOf("?");
     var params = new URLSearchParams(at < 0 ? "" : hash.slice(at + 1));
-    KEYS.forEach(function (k) {
+    keys.forEach(function (k) {
       var given = params.getAll(k);
       var known = given.filter(function (v) { return OPTIONS[k].indexOf(v) >= 0; });
       // Values that no longer exist are dropped; a filter left with none of them starts over.
@@ -358,10 +364,11 @@
     query = params.get("q") || "";
     sort = Object.prototype.hasOwnProperty.call(SORTS, params.get("sort")) ? params.get("sort") : "n";
   }
-  // The board's address as things stand, or with other values ticked in one filter.
-  function address(filterKey, instead) {
+  // The end of an address for the named filters, the search and the sort as things stand, or
+  // with other values ticked in one filter.
+  function queryString(keys, filterKey, instead) {
     var params = new URLSearchParams();
-    KEYS.forEach(function (k) {
+    keys.forEach(function (k) {
       var set = k === filterKey ? new Set(instead) : ticked[k];
       var values = OPTIONS[k].filter(function (v) { return set.has(v); });
       if (isDefault(k, set)) return;
@@ -370,8 +377,10 @@
     if (query) params.set("q", query);
     if (sort !== "n") params.set("sort", sort);
     var text = params.toString();
-    return "#/" + (text ? "?" + text : "");
+    return text ? "?" + text : "";
   }
+  // The board's address.
+  function address(filterKey, instead) { return "#/" + queryString(KEYS, filterKey, instead); }
 
   // What is searched for, as it is compared: empty when there is no search.
   function needle() { return query.trim().toLowerCase(); }
@@ -383,7 +392,8 @@
   }
   // Whether the search and every filter but Status let a ticket through.
   function passes(t) {
-    if (!["feature", "type"].every(function (k) { return ticked[k].has(VALUE_OF[k](t)); })) return false;
+    if (view !== "feature" && !ticked.feature.has(t.feature)) return false;
+    if (!ticked.type.has(typeValue(t))) return false;
     // With both blocked and free ticked, closed tickets follow the status filter.
     if (ticked.blocked.size < OPTIONS.blocked.length && !ticked.blocked.has(blockedValue(t))) return false;
     var word = needle();
@@ -391,14 +401,16 @@
   }
   function matches(t) { return ticked.status.has(t.status) && passes(t); }
 
-  // What a search finds beside the rows: the closed tickets the status filter hides, and the
-  // Specs and maps of the ticked features. Null when it has nothing to say.
+  // What a search finds beside the rows: the closed tickets the status filter hides, and on the
+  // board the Specs and maps of the ticked features. Null when it has nothing to say.
   function searchNote() {
     var word = needle();
     if (!word) return null;
-    var hidden = data.tickets.filter(function (t) { return !t.open && !ticked.status.has(t.status) && passes(t); });
+    var onFeature = view === "feature";
+    var hidden = (onFeature ? shown.feature.tickets : data.tickets)
+      .filter(function (t) { return !t.open && !ticked.status.has(t.status) && passes(t); });
     var docs = [];
-    features.forEach(function (f) {
+    (onFeature ? [] : features).forEach(function (f) {
       if (!ticked.feature.has(f.name)) return;
       Object.keys(DOCS).forEach(function (d) {
         if (!f[d] || !textHas(f[d], word)) return;
@@ -412,7 +424,10 @@
     if (hidden.length) {
       var one = hidden.length === 1;
       var show = el("a", null, one ? "Show it" : "Show them");
-      show.href = address("status", Array.from(ticked.status).concat(hidden.map(VALUE_OF.status)));
+      var values = Array.from(ticked.status).concat(hidden.map(VALUE_OF.status));
+      show.href = onFeature ? location.hash.split("?")[0] + queryString(SHARED, "status", values) : address("status", values);
+      // Its address has a filter of its own, which syncControls() must leave.
+      show.dataset.own = "";
       add(note, add(el("p"), document.createTextNode(hidden.length + (one ? " more match" : " more matches") + " in closed tickets. "), show));
     }
     if (docs.length) {
@@ -462,9 +477,12 @@
 
   // A feature's address names which of its Spec and map is showing; the Spec, unless it says.
   var DOCS = { spec: "Spec", map: "Map" };
-  function featureHref(name, doc) { return "#/feature/" + encodeURIComponent(name) + (doc ? "/" + doc : ""); }
+  function featurePath(name, doc) { return "#/feature/" + encodeURIComponent(name) + (doc ? "/" + doc : ""); }
+  // The path with the filters, search and sort, which a link must carry: an address without
+  // them means the ones the page starts with.
+  function featureHref(name, doc) { return featurePath(name, doc) + queryString(SHARED); }
   function featureAt(hash) {
-    var parts = hash.split("/"), name;
+    var parts = hash.split("?")[0].split("/"), name;
     if (parts.length < 3 || parts.length > 4 || parts[1] !== "feature") return null;
     try { name = decodeURIComponent(parts[2]); } catch (e) { return null; }
     var found = features.find(function (f) { return f.name === name; });
@@ -528,14 +546,19 @@
   }
 
   // The view for chosen features that have nothing left open.
-  function allClosed(chosen) {
+  function closedNote(chosen) {
     var count = chosen.reduce(function (sum, f) { return sum + f.tickets.length; }, 0);
-    var box = add(el("div", "empty"), el("h2", null, data.counts.open ? "Everything here is closed" : "Everything is closed"),
+    return add(el("div", "empty"), el("h2", null, data.counts.open ? "Everything here is closed" : "Everything is closed"),
       el("p", "dim", count + (count === 1 ? " ticket is" : " tickets are") + " resolved or wontfix."),
       button("Show closed tickets", function () {
         OPTIONS.status.forEach(function (s) { ticked.status.add(s); });
         changed();
       }));
+  }
+  function noMatch() { return add(el("div", "empty"), el("p", null, "No tickets match these filters.")); }
+  // The board's: what closedNote says, and a tile per finished feature.
+  function allClosed(chosen) {
+    var box = closedNote(chosen);
     var tiles = el("div", "tiles");
     chosen.filter(function (f) { return f.finished; }).forEach(function (f) {
       var tile = add(el("a", "tile"), el("span", "name", f.name),
@@ -567,13 +590,38 @@
     if (listed) return;
     var chosen = features.filter(function (f) { return ticked.feature.has(f.name); });
     var closed = !narrowed() && chosen.some(function (f) { return f.tickets.length; }) && chosen.every(function (f) { return !f.open; });
-    results.appendChild(closed ? allClosed(chosen)
-      : add(el("div", "empty"), el("p", null, "No tickets match these filters.")));
+    results.appendChild(closed ? allClosed(chosen) : noMatch());
+  }
+  // The ticket list on a Feature's page: what the filters and search let through.
+  function renderMatching() {
+    var f = shown.feature, box = $("matching");
+    // A feature without tickets has a note in its place.
+    if (!box) return;
+    box.textContent = "";
+    var note = searchNote();
+    if (note) box.appendChild(note);
+    // Open ones first, each half as sorted.
+    var tickets = f.tickets.filter(matches).sort(SORTS[sort].compare).sort(function (a, b) { return b.open - a.open; });
+    if (!tickets.length) {
+      box.appendChild(!narrowed() && !f.open ? closedNote([f]) : noMatch());
+      return;
+    }
+    var list = el("ul", "rows");
+    tickets.forEach(function (t) { list.appendChild(row(t)); });
+    box.appendChild(list);
   }
 
+  var countedFor = null;   // the tickets the dropdowns' counts are of
   // Brings the controls and the sidebar in line with the state. It changes them in place,
   // so that an open dropdown stays open.
   function syncControls() {
+    var onFeature = view === "feature", counted = onFeature ? shown.feature.tickets : data.tickets;
+    document.querySelector('.dd[data-k="feature"]').hidden = onFeature;
+    // Links back to the board, and on to a Feature's page, carry the selections as they are now.
+    document.querySelectorAll("a[data-board]").forEach(function (link) { link.href = address(); });
+    document.querySelectorAll('a[href^="#/feature/"]:not([data-own])').forEach(function (link) {
+      link.setAttribute("href", link.getAttribute("href").split("?")[0] + queryString(SHARED));
+    });
     KEYS.forEach(function (k) {
       var dd = document.querySelector('.dd[data-k="' + k + '"]');
       var size = ticked[k].size, all = OPTIONS[k].length;
@@ -582,10 +630,21 @@
       dd.querySelector("[data-all]").textContent = size ? "Deselect all" : "Select all";
       dd.querySelectorAll("input").forEach(function (box) { box.checked = ticked[k].has(box.value); });
     });
+    if (counted !== countedFor) count(countedFor = counted);
     if ($("q").value !== query) $("q").value = query;
     document.querySelectorAll("[data-sort]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.sort === sort)); });
     $("all").href = address("feature", OPTIONS.feature);
     current($("all"), view === "board" && ticked.feature.size === OPTIONS.feature.length);
+  }
+  // Writes beside each dropdown's value how many of the tickets have it.
+  function count(tickets) {
+    KEYS.forEach(function (k) {
+      var counts = new Map();
+      tickets.forEach(function (t) { counts.set(VALUE_OF[k](t), (counts.get(VALUE_OF[k](t)) || 0) + 1); });
+      document.querySelectorAll('.dd[data-k="' + k + '"] input').forEach(function (box) {
+        box.parentElement.querySelector(".count").textContent = counts.get(box.value) || 0;
+      });
+    });
   }
   // Marks a sidebar link as the page showing, or not.
   function current(link, is) {
@@ -593,10 +652,15 @@
     else link.removeAttribute("aria-current");
   }
 
-  function render() { syncControls(); renderResults(); }
+  function render() {
+    syncControls();
+    if (view === "feature") renderMatching();
+    else renderResults();
+  }
   function changed() {
-    boardAt = shownAt = address();
-    history.replaceState(null, "", boardAt);
+    boardAt = address();
+    shownAt = view === "feature" ? location.hash.split("?")[0] + queryString(SHARED) : boardAt;
+    history.replaceState(null, "", shownAt);
     render();
     remember();
   }
@@ -879,6 +943,7 @@
   function boardLink() {
     var a = el("a", null, "All tickets");
     a.href = address();
+    a.dataset.board = "";
     return a;
   }
   function renderTicket(t) {
@@ -942,6 +1007,9 @@
     return nav;
   }
 
+  // The filter row and sort are one set of controls, moved to the page that is showing.
+  function dock(parent, before) { parent.insertBefore(document.querySelector(".top"), before); }
+
   function renderFeature(at) {
     var f = at.feature, page = $("feature");
     page.textContent = "";
@@ -953,12 +1021,13 @@
     }
     var listing = add(el("section", "listing"), el("h2", null, "Tickets"));
     if (f.tickets.length) {
-      var list = el("ul", "rows");
-      // Open ones first, each half as the data has them, by number.
-      f.tickets.slice().sort(function (a, b) { return b.open - a.open; }).forEach(function (t) { list.appendChild(row(t)); });
-      listing.appendChild(list);
+      var matching = el("div");
+      matching.id = "matching";
+      listing.appendChild(matching);
+      dock(listing, matching);
     } else listing.appendChild(el("p", "dim", f.note));
     page.appendChild(listing);
+    renderMatching();
     if (!at.doc) return;
     if (at.docs.length > 1) {
       var tabs = el("nav", "tabs");
@@ -989,6 +1058,7 @@
   // is kept for the tab too, for a reload on the way.
   var scrolls = stored("tb-scroll") || {};
   var view = null, shownFeature = null, shownAt = null;   // the kind of page showing, the name of its feature, and its address
+  var shown = null;   // on a Feature's page, what featureAt() gave for it
   history.scrollRestoration = "manual";
   function remember() {
     if (view !== "board" || ticketAt(location.hash) || featureAt(location.hash)) return;
@@ -1002,6 +1072,7 @@
     var t = ticketAt(location.hash), at = t ? null : featureAt(location.hash), from = view, was = shownFeature;
     view = t ? "ticket" : at ? "feature" : "board";
     shownFeature = t ? t.feature : at ? at.feature.name : null;
+    shown = at;
     shownAt = location.hash;
     $("board").hidden = view !== "board";
     $("ticket").hidden = view !== "ticket";
@@ -1012,6 +1083,8 @@
     // The same feature again: another tab, so the page stays where it is, down to the tabs.
     var again = view === "feature" && from === view && was === shownFeature;
     var tabbed = again && !!document.activeElement.closest(".tabs");
+    // Back to the board before the Feature's page is cleared.
+    dock($("board"), $("results"));
     if (view !== "feature") $("feature").textContent = "";
     if (t) {
       renderTicket(t);
@@ -1020,7 +1093,11 @@
       return;
     }
     if (at) {
+      var before = address();
+      read(location.hash, SHARED);
+      if (address() !== before) boardAt = address();
       renderFeature(at);
+      syncControls();
       document.title = at.feature.name;
       var tabs = document.querySelector("#feature .tabs");
       if (!again) window.scrollTo(0, 0);
@@ -1076,10 +1153,7 @@
       });
       var text = k === "status" ? statusLabel(value)
         : el("span", "cell", k !== "type" ? value : value === "none" ? "(none)" : value.slice(5));
-      var count = data.tickets.filter(function (t) {
-        return VALUE_OF[k](t) === value;
-      }).length;
-      pop.appendChild(add(el("label"), box, text, el("span", "count", String(count))));
+      pop.appendChild(add(el("label"), box, text, el("span", "count")));
     });
     dd.addEventListener("toggle", reloadWhenFree);
     return add(dd, summary, pop);
@@ -1100,7 +1174,7 @@
     var closed = f.tickets.length - f.open;
     var words = f.tickets.length ? f.open + " open, " + closed + " of " + f.tickets.length + " closed" : f.note;
     var link = el("a");
-    link.href = featureHref(f.name);
+    link.href = featurePath(f.name);
     link.dataset.feature = f.name;
     // To the top, also when it is the feature showing, where route() would stay put.
     link.addEventListener("click", function (e) {
@@ -1122,7 +1196,7 @@
 
   $("q").addEventListener("input", function () { query = $("q").value; changed(); });
   $("reset").addEventListener("click", function () {
-    KEYS.forEach(function (k) { ticked[k] = new Set(DEFAULTS[k]); });
+    (view === "feature" ? SHARED : KEYS).forEach(function (k) { ticked[k] = new Set(DEFAULTS[k]); });
     query = "";
     sort = "n";
     changed();
@@ -1153,7 +1227,8 @@
     if (e.ctrlKey || e.altKey || e.metaKey || e.target.matches("input:not([type=checkbox]), textarea")) return;
     if (e.key === "/") {
       e.preventDefault();
-      if (view !== "board") {
+      // A Feature's page with tickets has its own search box.
+      if (view !== "board" && !(view === "feature" && shown.feature.tickets.length)) {
         history.pushState(null, "", address());
         route();
       }
@@ -1170,7 +1245,6 @@
   function focusRow(row) {
     row.focus({ preventScroll: true });
     row.scrollIntoView({ block: "nearest" });
-    if (view !== "board") return;
     var under = document.querySelector(".top").getBoundingClientRect().bottom - row.getBoundingClientRect().top;
     if (under > 0) window.scrollBy(0, -under);
   }
@@ -1243,7 +1317,7 @@
   function reloadWhenFree() {
     clearTimeout(waiting);
     if (!newer || reloadedFor.indexOf(newer) >= 0) return;
-    if (view === "board" && document.querySelector(".dd[open]")) return;
+    if (Array.from(document.querySelectorAll(".dd[open]")).some(function (dd) { return dd.checkVisibility(); })) return;
     var left = typedAt + TYPING - performance.now();
     if (left > 0) { waiting = setTimeout(reloadWhenFree, left); return; }
     reloadedFor.push(newer);
@@ -1258,14 +1332,16 @@
 
   // The named feature's page, when the address names nothing. A tab that has reloaded itself
   // was on the board, and stays there.
-  if (!location.hash && data.start && !reloadedFor.length) history.replaceState(null, "", featureHref(data.start));
+  if (!location.hash && data.start && !reloadedFor.length) history.replaceState(null, "", featurePath(data.start));
   var place = savedPlace();
   if (place) collapsed = new Set(place.collapsed.filter(function (name) { return features.some(function (f) { return f.name === name; }); }));
   // A ticket's or a Feature's address doesn't hold the board's filters, search and sort.
   // When what it named has gone, the board shows as the reader had it.
   var offBoard = ticketAt(location.hash) || featureAt(location.hash);
-  if (place && place.view !== "board" && !offBoard) history.replaceState(null, "", place.board || address());
-  load(place && offBoard ? place.board : location.hash);
+  if (place && place.view !== "board" && !offBoard) history.replaceState(null, "", place.board || "#/");
+  // Off the board, a reload gives the board what it had; a fresh open takes this address's own.
+  var queryFrom = location.hash.indexOf("?");
+  load(!offBoard ? location.hash : place ? place.board : "#/" + (queryFrom < 0 ? "" : location.hash.slice(queryFrom)));
   syncControls();
   route();
   if (place) restore(place);

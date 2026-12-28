@@ -528,7 +528,7 @@ def group_search(browser) -> None:
         for name, address, want in (("login Spec", "login/spec", "login"), ("export Map", "export/map", "export")):
             page.fill("#q", "zanzibar")
             follow(page, page.locator("#results .found a", has_text=name))
-            got = feature_title(page), urlsplit(page.url).fragment
+            got = feature_title(page), urlsplit(page.url).fragment.split("?")[0]
             check(f"search: the {name} link opens that document", got == (want, "/feature/" + address), got)
             follow(page, page.locator("#feature .crumb a"))
         page.fill("#q", "quixotic")
@@ -668,7 +668,7 @@ def group_clean(browser) -> None:
         page.locator("#features a", has_text="login").click()
         page.wait_for_timeout(300)
         listed = page.locator("#feature .row").count()
-        check("clean: the page was drawn", listed == 3, f"{listed} rows")
+        check("clean: the page was drawn", listed == 2, f"{listed} rows")
         check("clean: no script errors", not errors, errors)
         check("clean: no network requests", not requests, requests)
 
@@ -1085,7 +1085,8 @@ def feature_title(page) -> str:
 
 def listed(page) -> list[str]:
     """The numbers of the tickets on the Feature's page, in order."""
-    return page.locator("#feature .row:visible .num").all_inner_texts()
+    # Not inner text: a row that isn't painted yet has none.
+    return page.locator("#feature .row:visible .num").all_text_contents()
 
 
 def tabs(page) -> list:
@@ -1107,16 +1108,16 @@ def group_feature(browser) -> None:
         page.keyboard.press("Escape")
         follow(page, page.locator("#features a", has_text="login"))
         got = feature_title(page), urlsplit(page.url).fragment, page.locator("#results").is_visible()
-        check("feature: a sidebar entry opens the Feature's page", got == ("login", "/feature/login", False), got)
+        check("feature: a sidebar entry opens the Feature's page, with the board's filters", got == ("login", "/feature/login?status=ready-for-agent", False), got)
         got = listed(page)
-        check("feature: it lists all the tickets, open ones first, whatever the filters say", got == ["02", "03", "01"], got)
+        check("feature: it lists the tickets the filters let through", got == ["03"], got)
         got = page.locator("#features a[aria-current]").all_inner_texts()
         check("feature: the sidebar marks the Feature showing", len(got) == 1 and got[0].startswith("login"), got)
         said = " ".join(page.inner_text("#feature .progress").split())
         bar = page.locator("#feature .progress [role=img]").get_attribute("aria-label")
         check("feature: it shows the progress", said == "2 open, 1 closed" and bar == "1 ready-for-agent, 1 claimed, 1 resolved", (said, bar))
-        follow(page, page.locator("#feature .row", has_text="Second"))
-        check("feature: its rows open their tickets", title(page) == "Second", title(page))
+        follow(page, page.locator("#feature .row", has_text="Third"))
+        check("feature: its rows open their tickets", title(page) == "Third", title(page))
         follow(page, page.locator("#ticket .crumb a", has_text="login"))
         check("feature: a ticket's breadcrumb leads to its Feature", feature_title(page) == "login", feature_title(page))
         follow(page, page.locator("#feature .crumb a"))
@@ -1180,7 +1181,7 @@ def group_feature(browser) -> None:
         for name, address, want_tabs, want_outline, want_rows in (
             ("only a Spec", "bare-spec", [], ["Only part"], []),
             ("only a map", "charted", [], [], []),
-            ("neither a Spec nor a map", "tickets%20only", [], [], ["01"]),
+            ("neither a Spec nor a map", "tickets%20only", [], [], []),
         ):
             page.goto(url + "#/feature/" + address)
             got = tabs(page), outline(page), listed(page)
@@ -1240,9 +1241,158 @@ def group_feature(browser) -> None:
 
     with written_url(closed_repo) as url, opened(browser, url) as (page, errors, _):
         follow(page, page.locator("#results .tile", has_text="done"))
-        got = feature_title(page), listed(page)
-        check("feature: a finished Feature's tile opens its page", got == ("done", ["01", "02"]), got)
+        got = feature_title(page), "Everything is closed" in page.inner_text("#feature")
+        check("feature: a finished Feature's tile opens its page", got == ("done", True), got)
         check("feature: no script errors from a tile", not errors, errors)
+
+
+def narrowing_repo(repo: Path) -> None:
+    ticket(repo, "login", 1, "Count", "resolved", body="About Zanzibar.\n\n")
+    ticket(repo, "login", 2, "Zebra", "claimed", type_="research")
+    ticket(repo, "login", 3, "Apple", "ready-for-agent", "02")
+    ticket(repo, "login", 4, "Mango zanzibar", "ready-for-agent")
+    write(repo / ".scratch/login/spec.md", "# Spec\n\nZanzibar stays. Unrelated words too.\n")
+    write(repo / ".scratch/login/map.md", "# Map\n\nSee [done](../done/spec.md).\n")
+    ticket(repo, "export", 1, "Export", "needs-info")
+    ticket(repo, "done", 1, "First", "resolved")
+    ticket(repo, "done", 2, "Second", "wontfix")
+    write(repo / ".scratch/done/spec.md", "# Done\n")
+    write(repo / ".scratch/planned/spec.md", "# Planned\n")
+
+
+def controls(page) -> list:
+    """Which of the filter row's controls show on the Feature's page."""
+    row = [f".dd[data-k={k}]" for k in ("feature", "status", "type", "blocked")] + ["#q", "#reset", "#sort"]
+    return [s for s in row if page.locator(f"#feature {s}:visible").count()]
+
+
+def group_narrowing(browser) -> None:
+    """The filters, search and sort on a Feature's page."""
+    with written_url(narrowing_repo) as url, opened(browser, url) as (page, errors, requests):
+        sidebar = lambda name: follow(page, page.locator(f'#features a[data-feature="{name}"]'))
+        sidebar("login")
+        got = controls(page)
+        check("narrowing: a Feature's page has the filter row, without the Feature filter", got == [".dd[data-k=status]", ".dd[data-k=type]", ".dd[data-k=blocked]", "#q", "#reset", "#sort"], got)
+        got = listed(page)
+        check("narrowing: closed tickets are hidden by default", got == ["02", "03", "04"], got)
+        open_dropdown(page, "status")
+        got = [" ".join(t.split()) for t in page.locator(f"{dropdown('status')} label").all_inner_texts()]
+        check("narrowing: the dropdowns count this Feature's tickets", got == ["needs-info 0", "ready-for-agent 2", "claimed 1", "resolved 1", "wontfix 0"], got)
+        tick(page, "status", "resolved")
+        got = listed(page)
+        check("narrowing: open tickets stay first", got == ["02", "03", "04", "01"], got)
+        page.keyboard.press("Escape")
+        page.click("button[data-sort=title]")
+        got = listed(page)
+        check("narrowing: the sort applies, open tickets still first", got == ["03", "04", "02", "01"], got)
+        follow(page, page.locator("#feature .crumb a"))
+        got = rows(page), summaries(page)[1], page.get_attribute("button[data-sort=title]", "aria-pressed")
+        check("narrowing: what is selected there applies on the board", got == (["done/01", "export/01", "login/03", "login/01", "login/04", "login/02"], "Status 4 of 5", "true"), got)
+
+        page.click("#reset")
+        only_feature(page, "export")
+        tick(page, "blocked", "blocked", on=False)
+        page.keyboard.press("Escape")
+        sidebar("login")
+        got = listed(page)
+        check("narrowing: the board's filters apply on a Feature's page, its Feature filter doesn't", got == ["02", "04"], got)
+        open_dropdown(page, "status")
+        press_all(page, "status")
+        page.keyboard.press("Escape")
+        page.click("#reset")
+        follow(page, page.locator("#feature .crumb a"))
+        got = summaries(page), rows(page)
+        check("narrowing: Reset there leaves the board's Feature selection", got == (["Feature 1 of 4", "Status 3 of 5", "Type all", "Blocked all"], ["export/01"]), got)
+
+        page.click("#reset")
+        sidebar("login")
+        spec = page.inner_text("#feature .md")
+        page.fill("#q", "zanzibar")
+        got = listed(page), page.inner_text("#feature .md") == spec, "Unrelated words" in spec
+        check("narrowing: a search narrows the ticket list only", got == (["04"], True, True), got)
+        said = " ".join(page.inner_text("#feature .listing").split())
+        check("narrowing: it says how many closed tickets also match", "1 more match in closed tickets. Show it" in said and "Also in" not in said, said)
+        fragment = urlsplit(page.url).fragment
+        check("narrowing: the Feature page's address keeps the search", fragment == "/feature/login?q=zanzibar", fragment)
+        follow(page, page.locator("#feature .found a"))
+        got = listed(page), urlsplit(page.url).fragment.startswith("/feature/login?status=")
+        check("narrowing: its offer shows them, on the same page", got == (["04", "01"], True), got)
+        page.go_back()
+        page.wait_for_function("!location.hash.includes('status=')")
+        got = listed(page), page.input_value("#q")
+        check("narrowing: Back from there restores the filters", got == (["04"], "zanzibar"), got)
+
+        page.click("#reset")
+        tick(page, "status", "claimed", on=False)
+        page.keyboard.press("Escape")
+        address = page.url
+        page.reload()
+        got = listed(page), summaries(page)[1]
+        check("narrowing: a reload keeps the filters", got == (["03", "04"], "Status 2 of 5"), got)
+        with opened(browser, address) as (other, _, _):
+            got = listed(other), summaries(other)[1]
+            check("narrowing: so does opening the address afresh", got == (["03", "04"], "Status 2 of 5"), got)
+        follow(page, page.locator("#feature .tabs a", has_text="Map"))
+        got = listed(page), urlsplit(page.url).fragment.startswith("/feature/login/map?status=")
+        check("narrowing: and the other document's tab", got == (["03", "04"], True), got)
+        sidebar("export")
+        follow(page, page.locator("#ticket .crumb a, #feature .crumb a").first)
+        sidebar("login")
+        follow(page, page.locator("#feature .row").first)
+        follow(page, page.locator("#ticket .crumb a", has_text="login"))
+        got = listed(page)
+        check("narrowing: and the way through a ticket's page", got == ["03", "04"], got)
+        page.click("#reset")
+
+        press(page, "/")
+        got = focused(page), urlsplit(page.url).fragment.split("?")[0], page.locator("#feature #q").count()
+        check("narrowing: / reaches the Feature page's search and stays there", got[0] == "INPUT#q" and got[1].startswith("/feature/login") and got[2] == 1, got)
+        page.evaluate("document.activeElement.blur()")
+        tick(page, "status", "claimed", on=False)
+        page.keyboard.press("Escape")
+        page.evaluate("document.activeElement.blur()")
+        got = press(page, "j"), press(page, "j"), press(page, "j"), press(page, "k")
+        check("narrowing: j and k move between the tickets showing", got == ("03", "04", "04", "03"), got)
+        page.click("#reset")
+
+        sidebar("done")
+        said = " ".join(page.inner_text("#feature .listing").split())
+        check("narrowing: a completed Feature says everything is closed", "Everything here is closed" in said and "2 tickets are resolved or wontfix" in said and listed(page) == [], said)
+        page.get_by_role("button", name="Show closed tickets").click()
+        got = listed(page)
+        check("narrowing: and its button shows the closed tickets", got == ["01", "02"], got)
+        page.click("#reset")
+        page.fill("#q", "no such words")
+        said = page.inner_text("#feature .listing")
+        check("narrowing: filters that match nothing say so", "No tickets match these filters." in said, said)
+        page.click("#reset")
+
+        sidebar("planned")
+        said = page.inner_text("#feature")
+        check("narrowing: a Feature with no tickets shows its note and no filter row", "no tickets yet" in said and controls(page) == [], (said, controls(page)))
+        got = unreached(page)
+        check("narrowing: no script errors, and nothing out of reach", not errors and not got, (errors, got))
+        check("narrowing: no network requests", not requests, requests)
+
+    with written_url(narrowing_repo) as url, opened(browser, url + "#/feature/login") as (page, errors, _):
+        repo = repo_of(url)
+        open_dropdown(page, "status")
+        got = [reloads(page, lambda: announce(repo, "dropdown"), 3500), is_open(page, "status")]
+        got.append(reloads(page, lambda: page.keyboard.press("Escape")))
+        check("narrowing: no reload while a dropdown is open on a Feature's page", got == [False, True, True], got)
+
+        def type_on() -> None:
+            announce(repo, "typing")
+            for _step in range(10):
+                page.keyboard.type("e")
+                page.wait_for_timeout(500)
+            page.evaluate("sessionStorage.setItem('last-key', Date.now())")
+            page.keyboard.type("x")
+
+        page.focus("#q")
+        got = reloads(page, type_on), page.evaluate("performance.timeOrigin - sessionStorage.getItem('last-key')"), cursor(page), focused(page)
+        check("narrowing: nor while search is typed in there, and the reload keeps the box", got[0] and got[1] >= 2000 and got[2] == ["e" * 10 + "x", 11, 11] and got[3] == "INPUT#q", got)
+        check("narrowing: no script errors around a reload", not errors, errors)
 
 
 def this_repo(repo: Path) -> None:
@@ -1264,7 +1414,7 @@ def group_repo(browser) -> None:
         files = len(list((ROOT / ".scratch").glob("*/issues/[0-9]*.md")))
         check("repo: every ticket in this repo has a page", len(addresses) == files > 0 and not untitled, (len(addresses), files, untitled))
         page.evaluate("location.hash = '#/'")
-        features = page.locator("#features a").evaluate_all("as => as.map(a => a.getAttribute('href'))")
+        features = page.locator("#features a").evaluate_all("as => as.map(a => a.getAttribute('href').split('?')[0])")
         unopened, documents = [], 0
         for address in features:
             for tab in ("", "/map"):
@@ -1429,7 +1579,7 @@ def group_flags(browser) -> None:
             if said or not title(page):
                 seen[address] = said
         check("flags: a ticket's page says the same", seen == FLAGS, seen)
-        page.goto(url + "#/feature/a")
+        follow(page, page.locator('#features a[data-feature="a"]'))  # with the closed statuses still ticked
         got = page.locator("#feature .flag").count()
         check("flags: the rows of a Feature's page have them too", got == len(FLAGS), got)
         check("flags: no script errors", not errors, errors)
@@ -1866,6 +2016,7 @@ GROUPS = {
     "keyboard": group_keyboard,
     "ticket": group_ticket,
     "feature": group_feature,
+    "narrowing": group_narrowing,
     "path": group_path,
     "back": group_back,
     "repo": group_repo,

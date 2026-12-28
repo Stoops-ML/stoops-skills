@@ -283,8 +283,8 @@ The page works offline and makes no network request. It says when it was generat
 - **The board** lists tickets grouped by feature, each with its status, its type, whether it is blocked and how many of its criteria are ticked, under a status bar per feature. A sidebar gives every feature's open count and how much of it is closed. Closed tickets are hidden until you tick their statuses.
 - **Up next** gives each feature's frontier ticket and copies the command that starts it.
 - **Flags** mark a ticket with an unrecognised status or a missing one (except in a feature with a map), one that waits on a ticket that doesn't exist, and a resolved one with unticked criteria.
-- **Filters and search.** Tick any combination of features, statuses, types and blocked or free, sort by number, title, status or progress, and search the full text of tickets, Specs and maps. The page's address keeps them, so reload, Back and bookmarks do too.
-- **Ticket and feature pages.** Click a ticket to read it, with links to its blockers, the tickets it blocks and its neighbours. A feature's page lists all its tickets and shows its Spec and map. Both give the full path, to copy or to open in VS Code.
+- **Filters and search.** Tick any combination of features, statuses, types and blocked or free, sort by number, title, status or progress, and search the full text of tickets, Specs and maps. The page's address keeps them, so reload, Back and bookmarks do too. A feature's page has the same filters, search and sort, shared with the board, all but the Feature filter.
+- **Ticket and feature pages.** Click a ticket to read it, with links to its blockers, the tickets it blocks and its neighbours. A feature's page lists its tickets, open ones first, and shows its Spec and map, which the filters leave whole. Both give the full path, to copy or to open in VS Code.
 - **Keyboard and looks.** `/` reaches search, `j` and `k` move between tickets and Enter opens one. The page follows your system's light or dark setting, with a switch of its own.
 
 ### The page follows the tickets
