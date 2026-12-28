@@ -87,3 +87,7 @@ _Avoid_: dashboard, backlog
 **Feature**:
 One effort whose tickets, Spec and map are kept together, and which the Ticket board groups by.
 _Avoid_: epic, project, effort
+
+**Completed feature**:
+A Feature that has tickets, none of them an Open ticket.
+_Avoid_: closed feature, finished feature, done feature
