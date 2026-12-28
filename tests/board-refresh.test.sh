@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: hooks/board-refresh.sh hooks/hooks.json skills/ticket-board/ lib/tickets.sh
+# Covers: hooks/board-refresh.sh hooks/hooks.json lib/board-rewrite.sh skills/ticket-board/ lib/tickets.sh
 # Tests hooks/board-refresh.sh, which rewrites the Ticket board's page when the
 # tickets have changed. Each case has its own scratch repo, in a path with spaces,
 # writes a page there with the board script, then feeds the hook an event's JSON on
@@ -186,6 +186,12 @@ c_page_deleted() {
   if [ -e "$PAGE" ]; then fail "$1" "the page is back"; return; fi
   write_page; rewrites "$1"
 }
+# The hook reads the path out of the event's JSON and hands it on to the board script.
+c_odd_path() {
+  local repo="$PWD.my répo"
+  cp -r . "$repo" && cd "$repo" || return
+  c_reaches "$1" PostToolUse:Edit "src/deep dir" 'ticket .*/01-t.md claimed First' ticket .scratch/feat 01 claimed First
+}
 c_worktree() {
   local main="$PWD" was; write_page; was="$(version)"
   git worktree add -q -b w ".claude/worktrees/w 1" && cd ".claude/worktrees/w 1" || return
@@ -231,7 +237,7 @@ export REAL_BOARD="$BOARD"
 plugin="" copies=0
 stand_in() {   # stand_in <what the board script does, its exit code last>
   plugin="$PWD.plugin-$((copies += 1))"   # a new copy each time: bash reads a script as it runs it
-  mkdir -p "$plugin/skills/ticket-board"; cp -r "$ROOT/hooks" "$plugin"
+  mkdir -p "$plugin/skills/ticket-board"; cp -r "$ROOT/hooks" "$ROOT/lib" "$plugin"
   export LOG="$PWD.log" GATE="$PWD.gate"; : > "$LOG"
   printf '%s\n' '#!/usr/bin/env bash' \
     'gate() { local n; for ((n = 0; n < 600; n++)); do [ ! -e "$GATE" ] || return 0; sleep 0.1; done; }' \
@@ -501,6 +507,7 @@ done
 reaches "event: a prompt" UserPromptSubmit: . 'ticket .*/01-t.md claimed First' ticket .scratch/feat 01 claimed First
 reaches "event: the end of a turn" Stop: . 'ticket .*/01-t.md claimed First' ticket .scratch/feat 01 claimed First
 reaches "event: from a subdirectory" PostToolUse:Bash "src/deep dir" 'ticket .*/01-t.md claimed First' ticket .scratch/feat 01 claimed First
+queue "event: a repo whose path holds a space and a non-ASCII character" c_odd_path
 queue "event: from a worktree, whose own page is rewritten" c_worktree
 queue "event: a worktree with no page is left alone, and so is the main checkout's page" c_worktree_no_page
 

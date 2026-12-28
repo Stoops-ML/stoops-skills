@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watcher trial</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+  td { padding: 0 1rem 0 0; vertical-align: top; }
+  button { font: inherit; margin-right: .5rem; }
+  pre { white-space: pre-wrap; font-size: 13px; }
+  #verdict { font-size: 1.4rem; font-weight: 600; }
+</style>
+<h1>Can this page reach the listener?</h1>
+<p id="verdict">Waiting for the first answer…</p>
+<p><button id="pause">Pause</button><button id="resume">Resume</button><button id="reset">Clear this record</button></p>
+<table>
+  <tr><td>Listener's state</td><td id="state">-</td></tr>
+  <tr><td>Page loads</td><td id="loads">-</td></tr>
+  <tr><td>Requests answered</td><td id="ok">0</td></tr>
+  <tr><td>Requests failed</td><td id="failed">0</td></tr>
+  <tr><td>Commands answered</td><td id="commands">0</td></tr>
+  <tr><td>Longest gap between requests</td><td id="gap">-</td></tr>
+  <tr><td>Longest gap with the tab hidden</td><td id="gapHidden">-</td></tr>
+  <tr><td>Longest single stretch hidden</td><td id="away">-</td></tr>
+  <tr><td>Browser's permission</td><td id="permission">not reported</td></tr>
+  <tr><td>Browser</td><td id="agent"></td></tr>
+</table>
+<h2>Events</h2>
+<pre id="events"></pre>
+<script>
+  // The record is kept in the browser, so that a reload adds to it.
+  var key = "trial:" + location.pathname;
+  var blank = { loads: 0, ok: 0, failed: 0, commands: 0, gap: 0, gapHidden: 0, away: 0, events: [] };
+  var record;
+  try { record = JSON.parse(localStorage.getItem(key)) || blank; } catch (e) { record = blank; }
+  var load = Math.random().toString(36).slice(2, 8);
+  var number = ++record.loads;
+  var last = null, lastHidden = false, hiddenSince = document.hidden ? Date.now() : null;
+  var outcome = null, watcher = null;
+
+  function $(id) { return document.getElementById(id); }
+  function save() { try { localStorage.setItem(key, JSON.stringify(record)); } catch (e) {} }
+  function note(words) {
+    record.events.unshift(new Date().toLocaleTimeString() + "  load " + number + ": " + words);
+    record.events.length = Math.min(record.events.length, 60);
+    show();
+  }
+  function seconds(ms) { return ms ? (ms / 1000).toFixed(1) + " s" : "-"; }
+  function show() {
+    ["loads", "ok", "failed", "commands"].forEach(function (id) { $(id).textContent = record[id]; });
+    ["gap", "gapHidden", "away"].forEach(function (id) { $(id).textContent = seconds(record[id]); });
+    $("events").textContent = record.events.join("\n");
+    save();
+  }
+
+  function answered(good, words) {
+    if (good !== outcome) {
+      outcome = good;
+      note(good ? "the listener answers" + words : "FAILED: " + words);
+    }
+    $("verdict").textContent = good ? "Yes: the listener is answering." : "No answer: " + words;
+  }
+
+  // The port and token come from a script beside the page, read again each time.
+  function withWatcher(then) {
+    var file = document.createElement("script");
+    file.onload = function () { file.remove(); watcher = window.trialWatcher; then(); };
+    file.onerror = function () { file.remove(); record.failed++; answered(false, "watch.js did not load"); show(); };
+    file.src = "watch.js?" + Math.random();
+    document.head.appendChild(file);
+  }
+
+  function ask(path, method) {
+    withWatcher(function () {
+      var started = Date.now(), hidden = document.hidden;
+      if (last !== null) {
+        var gap = started - last;
+        if (gap > record.gap) record.gap = gap;
+        if ((hidden || lastHidden) && gap > record.gapHidden) record.gapHidden = gap;
+        if (gap > 5000) note("gap of " + seconds(gap) + " between requests" + (hidden || lastHidden ? " (tab hidden)" : ""));
+      }
+      last = started; lastHidden = hidden;
+      var url = "http://127.0.0.1:" + watcher.port + path + "?token=" + watcher.token +
+                "&load=" + load + "&n=" + number + "&hidden=" + (hidden ? 1 : 0);
+      fetch(url, { method: method, cache: "no-store" }).then(function (response) {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      }).then(function (reply) {
+        record.ok++;
+        $("state").textContent = reply.state;
+        answered(true, " (after " + (Date.now() - started) + " ms)");
+        if (method === "POST") { record.commands++; note("command " + path + " answered: " + reply.state); }
+        show();
+      }).catch(function (error) {
+        record.failed++;
+        answered(false, error.name + ": " + error.message + " (after " + (Date.now() - started) + " ms)");
+        show();
+      });
+    });
+  }
+
+  $("pause").onclick = function () { ask("/pause", "POST"); };
+  $("resume").onclick = function () { ask("/resume", "POST"); };
+  $("reset").onclick = function () { localStorage.removeItem(key); location.reload(); };
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { hiddenSince = Date.now(); return; }
+    if (hiddenSince !== null) {
+      var away = Date.now() - hiddenSince;
+      if (away > record.away) record.away = away;
+      note("tab visible again after " + seconds(away) + " hidden");
+      hiddenSince = null;
+    }
+    ask("/state", "GET");
+  });
+
+  $("agent").textContent = navigator.userAgent;
+  ["local-network-access", "loopback-network"].forEach(function (name) {
+    if (!navigator.permissions) return;
+    navigator.permissions.query({ name: name }).then(function (status) {
+      function tell() { $("permission").textContent = name + ": " + status.state; note("permission " + name + ": " + status.state); }
+      tell(); status.onchange = tell;
+    }).catch(function () {});
+  });
+  note("page loaded" + (document.wasDiscarded ? " after the browser had discarded the tab" : ""));
+  ask("/state", "GET");
+  setInterval(function () { ask("/state", "GET"); }, 2000);
+</script>
+</html>
