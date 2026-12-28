@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The hook uses the shared code, and `tests/board-refresh.test.sh` passes with its cases unchanged.
 - [x] `tests/ticket-perf.test.sh` passes with its bounds unchanged.

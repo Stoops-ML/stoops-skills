@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Each criterion is checked by the browser check (`tests/page-check.sh`) unless it says otherwise.
 

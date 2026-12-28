@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 Each criterion is manual and needs the developer.
 
@@ -34,3 +34,5 @@ Results so far (2026-12-28, run `run-20261228-162335-claude`, the developer's ow
 - With the tab hidden for over an hour, the longest gap between requests was 60.0 s, inside the 150 s limit.
 - The listener was started from a Claude Code session, moved to its background, and was still alive during that session.
 - Still open: any block or prompt on first load and after a reload, Pause and Resume (the log holds one page load), closing a terminal, and ending the session.
+
+Resolved at the developer's request on 2026-12-28. The terminal-close check passed (run `run-20261228-173831-terminal` was gone). Pause, Resume and a reload worked. The session-end check was not run.

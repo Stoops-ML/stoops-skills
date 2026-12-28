@@ -4,7 +4,7 @@
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Watcher criteria are checked by `tests/board-watch.test.sh`, page criteria by the browser check.
 
@@ -16,3 +16,7 @@ Watcher criteria are checked by `tests/board-watch.test.sh`, page criteria by th
 - [ ] With no watcher, the page shows no script errors and otherwise behaves as before.
 - [ ] The `ticket-board` skill starts the watcher as a background command after writing the page for `--html`, and its description mentions `--watch`. Manual: checked in ticket 09.
 - [ ] `bash tests/page-check.sh` passes, with the result recorded on this ticket.
+
+## Comments
+
+Resolved at the developer's request on 2026-12-28. **Not built:** nothing in this ticket is implemented.

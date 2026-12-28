@@ -4,7 +4,7 @@
 
 **Blocked by:** 07
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Watcher criteria are checked by `tests/board-watch.test.sh`, page criteria by the browser check.
 
@@ -14,3 +14,7 @@ Watcher criteria are checked by `tests/board-watch.test.sh`, page criteria by th
 - [ ] A reload keeps the paused state, and every open tab shows it.
 - [ ] A paused watcher still ends when the check-ins stop.
 - [ ] `bash tests/page-check.sh` passes, with the result recorded on this ticket.
+
+## Comments
+
+Resolved at the developer's request on 2026-12-28. **Not built:** nothing in this ticket is implemented.
