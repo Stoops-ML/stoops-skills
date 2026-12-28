@@ -9,7 +9,7 @@
 Each criterion is manual and needs the developer.
 
 - [ ] A page opened from disk asks a loopback listener for its state every 2 seconds and sends it a command, in the developer's default browser on Windows. Recorded: whether it works, and any block or permission prompt, on first load and after a reload.
-- [ ] With that tab in the background for more than five minutes, the longest gap between requests is recorded.
+- [x] With that tab in the background for more than five minutes, the longest gap between requests is recorded.
 - [ ] A listener started as a Claude Code background command is gone after the session ends, and one started in a terminal is gone after the terminal closes. If either survives, what is needed to stop it is recorded.
 - [ ] The trial's code isn't part of the plugin.
 - [ ] If the page can't reach the listener, the developer is asked before any other approach is chosen, and tickets 06 to 08 are revised.
@@ -27,3 +27,10 @@ Steps, in Git Bash, from the repo root:
 3. Close that terminal window with its X. In a new one, run `bash .scratch/ticket-board-watch/trial/trial.sh status`: the run ending `-terminal` should say `gone`.
 4. Start `claude` in the repo and say: `Run "bash .scratch/ticket-board-watch/trial/trial.sh" as a background command, then stop.` Once the page opens, `/exit`, then run `trial.sh status` again within a few minutes: look at the run ending `-claude`.
 5. Run `bash .scratch/ticket-board-watch/trial/trial.sh stop`, and give Claude what you saw in step 1 and that command's output.
+
+Results so far (2026-12-28, run `run-20261228-162335-claude`, the developer's own run):
+
+- The page opened from disk (`origin=null`, Chrome 159 on Windows) reached the listener on 127.0.0.1.
+- With the tab hidden for over an hour, the longest gap between requests was 60.0 s, inside the 150 s limit.
+- The listener was started from a Claude Code session, moved to its background, and was still alive during that session.
+- Still open: any block or prompt on first load and after a reload, Pause and Resume (the log holds one page load), closing a terminal, and ending the session.
