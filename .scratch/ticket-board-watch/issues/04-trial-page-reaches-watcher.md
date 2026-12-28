@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 Each criterion is manual and needs the developer.
 
@@ -13,3 +13,17 @@ Each criterion is manual and needs the developer.
 - [ ] A listener started as a Claude Code background command is gone after the session ends, and one started in a terminal is gone after the terminal closes. If either survives, what is needed to stop it is recorded.
 - [ ] The trial's code isn't part of the plugin.
 - [ ] If the page can't reach the listener, the developer is asked before any other approach is chosen, and tickets 06 to 08 are revised.
+
+## Comments
+
+The trial is built in `.scratch/ticket-board-watch/trial/` (its `README.md` explains the output). The developer has not run it yet, so no criterion is ticked.
+
+Checked by the agent, which is not the developer's answer: with curl and headless Chrome 159, a page on disk got answers every 2 s and Pause and Resume worked, across a reload, with no console errors; a request with a wrong token got 403; the listener listened on 127.0.0.1 only. Chrome reported the `loopback-network` permission as `prompt` although the requests succeeded, so watch for a prompt in a visible window. With the starting script killed outright (`kill -9`), the listener kept running: the watcher will need to notice for itself that its parent is gone, unless the real closings in steps 3 and 4 show otherwise.
+
+Steps, in Git Bash, from the repo root:
+
+1. `bash .scratch/ticket-board-watch/trial/trial.sh`. A page opens. Note any block or permission prompt. Click Pause, then Resume. Reload (F5) and note again whether anything prompts.
+2. Switch to another tab for 6 minutes or more, then come back. Note "Longest gap with the tab hidden".
+3. Close that terminal window with its X. In a new one, run `bash .scratch/ticket-board-watch/trial/trial.sh status`: the run ending `-terminal` should say `gone`.
+4. Start `claude` in the repo and say: `Run "bash .scratch/ticket-board-watch/trial/trial.sh" as a background command, then stop.` Once the page opens, `/exit`, then run `trial.sh status` again within a few minutes: look at the run ending `-claude`.
+5. Run `bash .scratch/ticket-board-watch/trial/trial.sh stop`, and give Claude what you saw in step 1 and that command's output.

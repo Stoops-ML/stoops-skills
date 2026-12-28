@@ -278,9 +278,9 @@ login-hardening
 
 ### The page
 
-The page works offline and makes no network request. It says when it was generated and how old that is, and copies the command that refreshes it. It holds the full text of every ticket, Spec and map, so anyone you send the file to can read all of them.
+The page works offline and makes no network request. It says when it was generated and how old that is. It holds the full text of every ticket, Spec and map, so anyone you send the file to can read all of them.
 
-- **The board** lists tickets grouped by feature, each with its status, its type, whether it is blocked and how many of its criteria are ticked, under a status bar per feature. A sidebar gives every feature's open count and how much of it is closed. Closed tickets are hidden until you tick their statuses.
+- **The board** lists tickets grouped by feature, each with its status, its type, whether it is blocked and how many of its criteria are ticked, under a status bar per feature. A sidebar counts the open and closed tickets and how many features each are spread over, and lists the features that have tickets, each with its open count and how much of it is closed. A feature without tickets (only a Spec or map) is in neither the sidebar nor the feature filter. "Hide completed features", on until you untick it, leaves the features with nothing open out of the sidebar only. Closed tickets are hidden until you tick their statuses.
 - **Up next** gives each feature's frontier ticket and copies the command that starts it.
 - **Flags** mark a ticket with an unrecognised status or a missing one (except in a feature with a map), one that waits on a ticket that doesn't exist, and a resolved one with unticked criteria.
 - **Filters and search.** Tick any combination of features, statuses, types and blocked or free, sort by number, title, status or progress, and search the full text of tickets, Specs and maps. The page's address keeps them, so reload, Back and bookmarks do too.

@@ -24,9 +24,10 @@
 # runs this script with --html --no-open when something under .scratch/ has changed.
 # The hook adds to version.js that such a rewrite failed; replacing the file clears that.
 # The page's modification time is the moment this run began reading, not when it finished:
-# hooks/board-refresh.sh rewrites the page when the tickets changed after it, and a run
-# leaves a page in place whose run began reading later than it did. A run that can't put
-# version.js beside a page in place sets that time back, so that the hook tries again.
+# hooks/board-refresh.sh rewrites the page when the tickets changed after it (the rules are
+# in lib/board-rewrite.sh), and a run leaves a page in place whose run began reading later
+# than it did. A run that can't put version.js beside a page in place sets that time back, so
+# that the hook tries again.
 # A feature name is also the feature the page starts on. --no-open writes the page without
 # opening it, and does nothing without --html. The run neither waits for the opener nor
 # fails when it does, or when there is none.
