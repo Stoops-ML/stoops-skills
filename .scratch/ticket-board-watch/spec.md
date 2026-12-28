@@ -1,4 +1,4 @@
-Status: resolved
+Status: ready-for-agent
 
 # Ticket board watch: hand edits, Feature page filters and a tidier sidebar
 

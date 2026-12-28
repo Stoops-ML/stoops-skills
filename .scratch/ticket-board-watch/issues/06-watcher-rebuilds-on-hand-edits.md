@@ -4,7 +4,7 @@
 
 **Blocked by:** 04, 05
 
-**Status:** resolved
+**Status:** ready-for-agent
 
 Each criterion is checked by a new suite, `tests/board-watch.test.sh`, unless it says otherwise.
 
@@ -16,7 +16,3 @@ Each criterion is checked by a new suite, `tests/board-watch.test.sh`, unless it
 - [ ] No ticket file changes and the git tree stays clean.
 - [ ] `tests/ticket-perf.test.sh` bounds what a look that finds nothing changed starts, at 25 and 50 tickets.
 - [ ] The new suite has its `# Covers:` header, and the workflow doc describes it.
-
-## Comments
-
-Resolved at the developer's request on 2026-12-28. **Not built:** nothing in this ticket is implemented.

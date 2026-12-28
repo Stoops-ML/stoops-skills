@@ -4,7 +4,7 @@
 
 **Blocked by:** 01, 02, 03, 08
 
-**Status:** resolved
+**Status:** ready-for-agent
 
 - [ ] The README covers the watcher (how it starts, pauses and stops) and the page's new parts, and says the page talks only to the watcher on the reader's own machine. It no longer says the page makes no network request.
 - [ ] The workflow doc matches the suites and the browser check's groups.
@@ -13,7 +13,3 @@
 - [ ] Manual: a tab left in the background for more than five minutes is still watched.
 - [ ] `bash tests/all.sh` and `bash tests/page-check.sh` pass, with the results recorded on this ticket.
 - [ ] The plugin's minor version is bumped in its own commit.
-
-## Comments
-
-Resolved at the developer's request on 2026-12-28. **Not built:** nothing in this ticket is implemented.
