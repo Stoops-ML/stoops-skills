@@ -1854,7 +1854,114 @@ def live_failed(browser) -> None:
         check("live: no network requests around a failure", not requests, requests)
 
 
+# The "Specs and maps" page
+
+
+def docs_repo(repo: Path) -> None:
+    """Features with a Spec, a map or both: one with work left, one completed, two without tickets.
+    One more has tickets and neither."""
+    write(repo / ".scratch/login/spec.md", "# Sign-in spec\n")
+    write(repo / ".scratch/login/map.md", "# Sign-in map\n")
+    ticket(repo, "login", 1, "First", "resolved")
+    ticket(repo, "login", 2, "Second", "claimed")
+    ticket(repo, "login", 3, "Third", "ready-for-agent")
+    write(repo / ".scratch/done/spec.md", "# Done spec\n")
+    ticket(repo, "done", 1, "Finished", "resolved")
+    write(repo / ".scratch/bare-spec/spec.md", "# Bare spec\n\n**Status:** ready-for-agent\n")
+    write(repo / ".scratch/charted/map.md", "# Charted map\n")
+    ticket(repo, "no-documents", 1, "Alone", "claimed")
+
+
+def docs_entries(page) -> list:
+    """What the page lists: each Feature's name, its counts or note, and its links."""
+    return page.locator("#docs li:visible").evaluate_all(
+        """items => items.map(li => [li.querySelector('.name').textContent, li.querySelector('.dim').textContent,
+             [...li.querySelectorAll('a')].map(a => a.textContent)])"""
+    )
+
+
+def group_docs(browser) -> None:
+    with written_url(docs_repo) as url, opened(browser, url) as (page, errors, requests):
+        link = page.get_by_role("link", name="Specs and maps")
+        under = page.evaluate("document.getElementById('all').nextElementSibling?.textContent")
+        check("docs: the link is under All tickets", under == "Specs and maps", under)
+        follow(page, link)
+        got = urlsplit(page.url).fragment, page.locator("#results").is_visible(), page.locator("#docs h1").inner_text()
+        check("docs: it opens a page with its own address", got == ("/docs", False, "Specs and maps"), got)
+        got = page.locator("aside a[aria-current]").all_inner_texts()
+        check("docs: the link alone is marked as current", got == ["Specs and maps"], got)
+        got = docs_entries(page)
+        want = [
+            ["bare-spec", "spec, no tickets yet", ["Spec"]],
+            ["charted", "map, no tickets yet", ["Map"]],
+            ["done", "0 open, 1 closed", ["Spec"]],
+            ["login", "2 open, 1 closed", ["Spec", "Map"]],
+        ]
+        check("docs: it lists every Feature with a Spec or map, by name, with its counts or note and documents", got == want, got)
+        for feature, doc, heading in (("login", "Spec", "Sign-in spec"), ("login", "Map", "Sign-in map"), ("done", "Spec", "Done spec"), ("bare-spec", "Spec", "Bare spec"), ("charted", "Map", "Charted map")):
+            page.goto(url + "#/docs")
+            follow(page, page.locator("#docs li", has_text=feature).get_by_role("link", name=f"{feature} {doc}"))
+            got = feature_title(page), page.locator("#feature .md h2").first.inner_text()
+            check(f"docs: the {doc} link of {feature} opens that document", got == (feature, heading), got)
+        got = page.locator("aside a[aria-current]").evaluate_all("as => as.map(a => a.id)")
+        check("docs: the link isn't marked away from its page", "docs-link" not in got, got)
+        follow(page, link)
+        follow(page, page.locator("#all"))
+        got = rows(page) != [], page.locator("#docs").is_visible()
+        check("docs: All tickets leaves it for the board", got == (True, False), got)
+        check("docs: no script errors", not errors, errors)
+        check("docs: no network requests", not requests, requests)
+
+    with written_url(many_docs_repo) as url, opened(browser, url) as (page, errors, _):
+        follow(page, page.locator("#docs-link"))
+        page.evaluate("scrollTo(0, 600)")
+        settled(page)
+        mark(page)
+        page.reload()
+        reloaded(page)
+        got = urlsplit(page.url).fragment, page.locator("#docs").is_visible(), scrolled(page)
+        check("docs: a reload stays on the page and keeps the scroll position", got == ("/docs", True, 600), got)
+        link = page.locator("#docs a").nth(30)
+        for name, leave in (("", lambda: None), (" after reloading the document", page.reload)):
+            top = scrolled(page)
+            follow(page, link)
+            leave()
+            page.go_back()
+            page.wait_for_function("location.hash === '#/docs'")
+            settled(page)
+            got = scrolled(page), top
+            check(f"docs: Back from a document returns to the page and the place{name}", got[0] == got[1] > 0, got)
+        follow(page, page.locator("#all"))
+        got = rows(page)
+        check("docs: and the board is there to go back to", got != [], got)
+        check("docs: no script errors around a reload", not errors, errors)
+
+    with written_url(sort_repo) as url, opened(browser, url) as (page, errors, _):
+        follow(page, page.locator("#docs-link"))
+        got = page.inner_text("#docs")
+        check("docs: a repo with no Spec or map says so", "No Specs or maps under .scratch/." in got and not docs_entries(page), got)
+
+    with written_url(long_names_repo) as url, opened(browser, url, width=NARROW) as (page, _, _):
+        page.goto(url + "#/docs")
+        got = len(docs_entries(page)), page.evaluate(SIDEWAYS)
+        check(f"docs: the page doesn't scroll sideways at {NARROW} px", got == (2, []), got)
+
+
+def many_docs_repo(repo: Path) -> None:
+    ticket(repo, "a", 1, "First", "claimed")
+    for n in range(60):
+        write(repo / f".scratch/feature-{n:02}/spec.md", f"# Spec {n}\n")
+
+
+def long_names_repo(repo: Path) -> None:
+    write(repo / f".scratch/{LONG}/spec.md", "# Long\n")
+    write(repo / f".scratch/{LONG}/map.md", "# Long\n")
+    ticket(repo, LONG, 1, "First", "claimed")
+    write(repo / ".scratch/an-unbroken_name_that_goes_on_and_on_far_past_what_a_narrow_page_holds_in_one_line/spec.md", "# Longer\n")
+
+
 GROUPS = {
+    "docs": group_docs,
     "list": group_list,
     "filter": group_filter,
     "sort": group_sort,

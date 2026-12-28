@@ -126,7 +126,13 @@
   .page { display: grid; grid-template-columns: minmax(0, 760px) 260px; gap: 48px; max-width: 1070px; margin: 0 auto; padding-top: 22px;
           overflow-wrap: anywhere; }
   .crumb { color: var(--dim); }
-  .page h1, .feature h1 { font-size: 25px; line-height: 1.25; margin: 8px 0 12px; }
+  .page h1, .feature h1, .docs h1 { font-size: 25px; line-height: 1.25; margin: 8px 0 12px; }
+  /* Every Feature that has a Spec or a map, with a link to each. */
+  .docs { max-width: 1070px; margin: 0 auto; padding-top: 22px; overflow-wrap: anywhere; }
+  .docs ul { list-style: none; }
+  .docs li { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .docs .name { font-weight: 600; white-space: normal; flex: 1 1 220px; }
+  .docs a { color: var(--acc); }
   .path { display: flex; align-items: center; gap: 4px; }
   .path code { margin-right: 4px; }
   .path .icon { display: inline-grid; place-items: center; flex: none; }
@@ -216,6 +222,7 @@
     <div class="brand"><h1>Ticket board</h1><button type="button" class="icon" id="theme" title="Switch light and dark" aria-label="Switch light and dark">◐</button></div>
     <p class="counts"><span><b id="open-count"></b>open</span><span><b id="closed-count"></b>closed</span></p>
     <a id="all">All tickets</a>
+    <a id="docs-link" href="#/docs">Specs and maps</a>
     <h2>Features</h2>
     <nav id="features" aria-label="Features"></nav>
     <footer>Generated @@GENERATED@@<br><span id="age"></span><p id="failed" role="status"></p><button type="button" class="btn" id="refresh">Copy /ticket-board --html</button></footer>
@@ -234,6 +241,7 @@
     </div>
     <div id="ticket" class="page" hidden></div>
     <div id="feature" class="feature" hidden></div>
+    <div id="docs" class="docs" hidden></div>
   </main>
 </div>
 <p class="said" id="said" role="status"></p>
@@ -977,6 +985,26 @@
     page.appendChild(doc);
   }
 
+  // The "Specs and maps" page: every Feature with a document, whatever the sidebar leaves out.
+  var DOCS_AT = "#/docs";
+  function renderDocs() {
+    var list = el("ul");
+    features.forEach(function (f) {
+      var has = Object.keys(DOCS).filter(function (d) { return f[d]; });
+      if (!has.length) return;
+      var item = add(el("li"), el("span", "name", f.name),
+        el("span", "dim", f.tickets.length ? f.open + " open, " + (f.tickets.length - f.open) + " closed" : f.note));
+      has.forEach(function (d) {
+        var link = el("a", null, DOCS[d]);
+        link.href = featureHref(f.name, d);
+        link.setAttribute("aria-label", f.name + " " + DOCS[d]);
+        item.appendChild(link);
+      });
+      list.appendChild(item);
+    });
+    add($("docs"), el("h1", null, "Specs and maps"), list.firstChild ? list : el("p", "dim", "No Specs or maps under .scratch/."));
+  }
+
   // What this tab keeps between loads of the page. Storing says whether it worked.
   function stored(name) {
     try { return JSON.parse(sessionStorage.getItem(name + ":" + location.pathname)); } catch (e) { return null; }
@@ -985,27 +1013,31 @@
     try { sessionStorage.setItem(name + ":" + location.pathname, JSON.stringify(value)); return true; } catch (e) { return false; }
   }
 
-  // Where each board address was scrolled to, so that coming back to it goes there again. It
-  // is kept for the tab too, for a reload on the way.
+  // Where each board address, and "Specs and maps", was scrolled to, so that coming back to it
+  // goes there again. It is kept for the tab too, for a reload on the way.
   var scrolls = stored("tb-scroll") || {};
   var view = null, shownFeature = null, shownAt = null;   // the kind of page showing, the name of its feature, and its address
   history.scrollRestoration = "manual";
   function remember() {
-    if (view !== "board" || ticketAt(location.hash) || featureAt(location.hash)) return;
-    scrolls[address()] = window.scrollY;
+    // Not while the address already names a page that isn't showing yet.
+    var named = ticketAt(location.hash) || featureAt(location.hash) ? null : location.hash === DOCS_AT ? "docs" : "board";
+    if (named !== view || (view !== "board" && view !== "docs")) return;
+    scrolls[view === "docs" ? DOCS_AT : address()] = window.scrollY;
     store("tb-scroll", scrolls);
   }
   window.addEventListener("scroll", remember, { passive: true });
 
-  // Shows what the address names: a ticket, a feature, or else the board.
+  // Shows what the address names: a ticket, a feature, "Specs and maps", or else the board.
   function route() {
     var t = ticketAt(location.hash), at = t ? null : featureAt(location.hash), from = view, was = shownFeature;
-    view = t ? "ticket" : at ? "feature" : "board";
+    view = t ? "ticket" : at ? "feature" : location.hash === DOCS_AT ? "docs" : "board";
     shownFeature = t ? t.feature : at ? at.feature.name : null;
     shownAt = location.hash;
     $("board").hidden = view !== "board";
     $("ticket").hidden = view !== "ticket";
     $("feature").hidden = view !== "feature";
+    $("docs").hidden = view !== "docs";
+    current($("docs-link"), view === "docs");
     document.querySelectorAll("#features a").forEach(function (link) { current(link, link.dataset.feature === shownFeature); });
     if (view !== "board") current($("all"), false);
     if (view !== "ticket") $("ticket").textContent = "";
@@ -1026,6 +1058,11 @@
       if (!again) window.scrollTo(0, 0);
       else if (tabs && tabs.getBoundingClientRect().top < 0) tabs.scrollIntoView();
       if (tabbed && tabs) tabs.querySelector("[aria-current]").focus({ preventScroll: true });
+      return;
+    }
+    if (view === "docs") {
+      document.title = "Specs and maps";
+      window.scrollTo(0, scrolls[DOCS_AT] || 0);
       return;
     }
     document.title = "Ticket board";
@@ -1115,6 +1152,7 @@
   });
 
   upNext();
+  renderDocs();
   showAge();
   setInterval(showAge, 30000);
   document.addEventListener("visibilitychange", showAge);
@@ -1261,9 +1299,9 @@
   if (!location.hash && data.start && !reloadedFor.length) history.replaceState(null, "", featureHref(data.start));
   var place = savedPlace();
   if (place) collapsed = new Set(place.collapsed.filter(function (name) { return features.some(function (f) { return f.name === name; }); }));
-  // A ticket's or a Feature's address doesn't hold the board's filters, search and sort.
-  // When what it named has gone, the board shows as the reader had it.
-  var offBoard = ticketAt(location.hash) || featureAt(location.hash);
+  // The address of a ticket, a Feature or "Specs and maps" doesn't hold the board's filters,
+  // search and sort. When what it named has gone, the board shows as the reader had it.
+  var offBoard = ticketAt(location.hash) || featureAt(location.hash) || location.hash === DOCS_AT;
   if (place && place.view !== "board" && !offBoard) history.replaceState(null, "", place.board || address());
   load(place && offBoard ? place.board : location.hash);
   syncControls();

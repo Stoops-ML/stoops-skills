@@ -285,6 +285,7 @@ The page works offline and makes no network request. It says when it was generat
 - **Flags** mark a ticket with an unrecognised status or a missing one (except in a feature with a map), one that waits on a ticket that doesn't exist, and a resolved one with unticked criteria.
 - **Filters and search.** Tick any combination of features, statuses, types and blocked or free, sort by number, title, status or progress, and search the full text of tickets, Specs and maps. The page's address keeps them, so reload, Back and bookmarks do too.
 - **Ticket and feature pages.** Click a ticket to read it, with links to its blockers, the tickets it blocks and its neighbours. A feature's page lists all its tickets and shows its Spec and map. Both give the full path, to copy or to open in VS Code.
+- **Specs and maps.** A sidebar link under "All tickets" opens one list of every feature with a Spec or a map, completed features and ones without tickets included, with its ticket counts or note and a link to each document.
 - **Keyboard and looks.** `/` reaches search, `j` and `k` move between tickets and Enter opens one. The page follows your system's light or dark setting, with a switch of its own.
 
 ### The page follows the tickets
