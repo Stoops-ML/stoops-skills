@@ -19,17 +19,16 @@ Each criterion is checked by the browser check (`tests/page-check.sh`) unless it
 - [x] `/` on a Feature's page reaches its search box and stays on the page; `j` and `k` move between the tickets showing.
 - [x] An open tab still waits to reload while a dropdown is open or search is being typed in, on a Feature's page too.
 - [x] The README's section on the page matches.
-- [ ] `bash tests/page-check.sh` passes, with the result recorded on this ticket, including the `speed` group.
+- [x] `bash tests/page-check.sh` passes, with the result recorded on this ticket, including the `speed` group.
 
 ## Comments
 
 Built test-first; the new cases are the browser check's `narrowing` group.
 
-Results, with other agents' tests running on the same machine:
+Results, after merging `feat/ticket-board-watch` (tickets 01, 02 and 05):
 
-- `bash tests/all.sh --since a2886e4`: the 5 selected suites passed (before the last change to `page.html`, which only the browser check covers).
-- `bash tests/page-check.sh`, final code: 361 cases passed; 5 `speed` limits failed.
-- `bash tests/page-check.sh speed`, same code, run on its own: all passed (board load 295 ms, filter 37 ms, first search 44 ms). Runs of the base page (`a2886e4`) failed the same limits with much the same medians (load 516 ms, filter 73 ms), so the failures look like load. The last criterion stays open until one full run is clean.
+- `bash tests/page-check.sh`: all 398 cases passed, `speed` included (board load 171 ms, filter 21 ms, first search 27 ms).
+- Earlier runs, while other agents' tests were running, missed `speed` limits; the base page missed the same ones then, so that was load.
 
 Choices to check:
 

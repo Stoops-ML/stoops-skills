@@ -215,11 +215,9 @@ def group_list(browser) -> None:
         check("list: the two unticked statuses are the closed ones", unticked == ["resolved", "wontfix"], unticked)
         side = page.locator("#features a")
         names = side.locator(".name").all_inner_texts()
-        check("list: the sidebar has every feature, one with only a Spec too", sorted(names) == sorted([LONG, "export", "login", "planned"]), names)
+        check("list: the sidebar has every feature with tickets, not one with only a Spec", sorted(names) == sorted([LONG, "export", "login"]), names)
         got = side.filter(has_text="login").get_attribute("aria-label")
         check("list: a sidebar entry says its open count and how much is closed", got == "login: 2 open, 1 of 3 closed", got)
-        got = side.filter(has_text="planned").get_attribute("aria-label")
-        check("list: a feature with only a Spec says so", got == "planned: spec, no tickets yet", got)
         texts = [" ".join(t.split()) for t in page.locator("#results .row .st").all_inner_texts()]
         check("list: every row writes its status", texts == ["needs-triage", "open", "claimed", "ready-for-agent", "ready-for-agent"], texts)
         got = page.locator("#results .row", has_text="Unlock by email").inner_text()
@@ -232,7 +230,7 @@ def group_filter(browser) -> None:
         got = rows(page)
         check("filter: unticking features hides their tickets", got == ["login/02", "login/03"], got)
         check("filter: the dropdown stays open while boxes are ticked", is_open(page, "feature"))
-        check("filter: a closed dropdown says how much is ticked", summaries(page)[0] == "Feature 2 of 4", summaries(page)[0])
+        check("filter: a closed dropdown says how much is ticked", summaries(page)[0] == "Feature 1 of 3", summaries(page)[0])
         page.keyboard.press("Escape")
         check("filter: Escape closes the dropdown", not is_open(page, "feature"))
         open_dropdown(page, "status")
@@ -387,6 +385,71 @@ def group_fixed(browser) -> None:
         check("fixed: the headline counts and the sidebar do not change with the filters", got == before, got)
 
 
+def side_names(page) -> list[str]:
+    """The Features the sidebar is showing, by name."""
+    return sorted(page.locator("#features a:visible .name").all_inner_texts())
+
+
+def counted(page) -> str:
+    return " ".join(page.inner_text(".counts").split())
+
+
+def sidebar_repo(repo: Path) -> None:
+    """A Feature with open and closed tickets, a Completed one, and two without tickets."""
+    ticket(repo, "live", 1, "Open one", "ready-for-agent")
+    ticket(repo, "live", 2, "Closed one", "resolved")
+    ticket(repo, "done", 1, "Finished lockout", "resolved")
+    ticket(repo, "done", 2, "Dropped", "wontfix")
+    write(repo / ".scratch/planned/spec.md", "# Planned\n\n**Status:** ready-for-agent\n")
+    write(repo / ".scratch/shut/map.md", "# Shut\n")
+
+
+def group_sidebar(browser) -> None:
+    with written_url(sidebar_repo) as url, opened(browser, url) as (page, errors, _):
+        box = page.get_by_role("checkbox", name="Hide completed features")
+        got = box.is_checked(), side_names(page)
+        check("sidebar: completed features are hidden at first, and ones without tickets left out", got == (True, ["live"]), got)
+        want = "1 open across 1 feature and 3 closed across 2 features"
+        check("sidebar: the counts say how many Features the tickets are in", counted(page) == want, counted(page))
+        open_dropdown(page, "feature")
+        got = sorted(page.locator(f"{dropdown('feature')} input").evaluate_all("is => is.map(i => i.value)"))
+        check("sidebar: the Feature filter offers completed ones, and none without tickets", got == ["done", "live"], got)
+        page.keyboard.press("Escape")
+        tick(page, "status", "resolved")
+        page.keyboard.press("Escape")
+        got = rows(page)
+        check("sidebar: the board still covers completed Features", got == ["done/01", "live/01", "live/02"], got)
+        page.click("#reset")
+        page.fill("#q", "lockout")
+        got = page.inner_text("#results")
+        check("sidebar: and so does search", "1 more match in closed tickets" in got, got)
+        page.fill("#q", "planned")
+        got = found(page)[1]
+        check("sidebar: search still finds the Spec of a Feature without tickets", got == ["planned Spec"], got)
+        page.click("#reset")
+        box.uncheck()
+        got = side_names(page), counted(page)
+        check("sidebar: unticked, completed Features show, and the counts are the same", got == (["done", "live"], want), got)
+        page.reload()
+        got = box.is_checked(), side_names(page)
+        check("sidebar: unticked survives a reload", got == (False, ["done", "live"]), got)
+        tab = page.context.new_page()
+        page.close()
+        tab.goto(url)
+        box = tab.get_by_role("checkbox", name="Hide completed features")
+        got = box.is_checked(), side_names(tab)
+        check("sidebar: and closing the tab", got == (False, ["done", "live"]), got)
+        box.check()
+        tab.reload()
+        got = box.is_checked(), side_names(tab)
+        check("sidebar: ticked again survives a reload", got == (True, ["live"]), got)
+        for name in ("planned", "shut"):
+            tab.goto(url + "#/feature/" + name)
+            got = feature_title(tab)
+            check(f"sidebar: {name}, without tickets, still has a page at its address", got == name, got)
+        check("sidebar: no script errors", not errors, errors)
+
+
 def closed_repo(repo: Path) -> None:
     ticket(repo, "done", 1, "First", "resolved")
     ticket(repo, "done", 2, "Second", "wontfix")
@@ -413,7 +476,7 @@ def group_closed(browser) -> None:
         said = page.inner_text("#results")
         check("closed: with no open tickets the page says everything is closed", "Everything is closed" in said and rows(page) == [], said)
         tiles = page.locator("#results .tile .name").all_inner_texts()
-        check("closed: there is a tile per finished feature", sorted(tiles) == ["done", "gone", "shut"], tiles)
+        check("closed: there is a tile per Completed feature, none for one without tickets", sorted(tiles) == ["done", "gone"], tiles)
         page.get_by_role("button", name="Show closed tickets").click()
         got = rows(page), page.locator("#results .tile").count()
         check("closed: its button shows the closed tickets", got == (["done/01", "done/02", "gone/01"], 0), got)
@@ -434,7 +497,7 @@ def group_closed(browser) -> None:
         said = page.inner_text("#results")
         check("closed: a repo with no tickets shows a plain message", "No tickets under .scratch/" in said and "closed" not in said, said)
         names = page.locator("#features a .name").all_inner_texts()
-        check("closed: features with a Spec or a map and no tickets are in the sidebar", sorted(names) == ["charted", "planned"], names)
+        check("closed: features with a Spec or a map and no tickets are not in the sidebar", names == [], names)
         page.fill("#q", "planned")
         got = found(page)[1], page.inner_text("#results")
         check("closed: with no tickets a search still lists the Specs that match", got[0] == ["planned Spec"] and "No tickets under .scratch/" in got[1], got)
@@ -1302,7 +1365,7 @@ def group_narrowing(browser) -> None:
         page.click("#reset")
         follow(page, page.locator("#feature .crumb a"))
         got = summaries(page), rows(page)
-        check("narrowing: Reset there leaves the board's Feature selection", got == (["Feature 1 of 4", "Status 3 of 5", "Type all", "Blocked all"], ["export/01"]), got)
+        check("narrowing: Reset there leaves the board's Feature selection", got == (["Feature 1 of 3", "Status 3 of 5", "Type all", "Blocked all"], ["export/01"]), got)
 
         page.click("#reset")
         sidebar("login")
@@ -1355,6 +1418,7 @@ def group_narrowing(browser) -> None:
         check("narrowing: j and k move between the tickets showing", got == ("03", "04", "04", "03"), got)
         page.click("#reset")
 
+        page.uncheck("#hide-done")
         sidebar("done")
         said = " ".join(page.inner_text("#feature .listing").split())
         check("narrowing: a completed Feature says everything is closed", "Everything here is closed" in said and "2 tickets are resolved or wontfix" in said and listed(page) == [], said)
@@ -1367,7 +1431,7 @@ def group_narrowing(browser) -> None:
         check("narrowing: filters that match nothing say so", "No tickets match these filters." in said, said)
         page.click("#reset")
 
-        sidebar("planned")
+        page.goto(url + "#/feature/planned")  # without tickets, so not in the sidebar
         said = page.inner_text("#feature")
         check("narrowing: a Feature with no tickets shows its note and no filter row", "no tickets yet" in said and controls(page) == [], (said, controls(page)))
         got = unreached(page)
@@ -1414,7 +1478,8 @@ def group_repo(browser) -> None:
         files = len(list((ROOT / ".scratch").glob("*/issues/[0-9]*.md")))
         check("repo: every ticket in this repo has a page", len(addresses) == files > 0 and not untitled, (len(addresses), files, untitled))
         page.evaluate("location.hash = '#/'")
-        features = page.locator("#features a").evaluate_all("as => as.map(a => a.getAttribute('href').split('?')[0])")
+        folders = [d for d in (ROOT / ".scratch").iterdir() if (d / "spec.md").is_file() or (d / "map.md").is_file() or any(d.glob("issues/[0-9]*.md"))]
+        features = ["#/feature/" + quote(d.name, safe="") for d in folders]
         unopened, documents = [], 0
         for address in features:
             for tab in ("", "/map"):
@@ -1423,8 +1488,7 @@ def group_repo(browser) -> None:
                 if not feature_title(page):
                     unopened.append(address + tab)
             documents += page.locator("#feature .md").count() > 0
-        folders = [d for d in (ROOT / ".scratch").iterdir() if (d / "spec.md").is_file() or (d / "map.md").is_file() or any(d.glob("issues/[0-9]*.md"))]
-        check("repo: every Feature in this repo has a page", len(features) == len(folders) > 0 and documents > 0 and not unopened, (len(features), len(folders), documents, unopened))
+        check("repo: every Feature in this repo has a page", len(features) > 0 and documents > 0 and not unopened, (len(features), documents, unopened))
         check("repo: they open without a script error", not errors, errors)
         check("repo: and without a network request", not requests, requests)
 
@@ -1594,8 +1658,8 @@ def group_age(browser) -> None:
             page.reload()
             got = page.inner_text("#age")
             check(f"age: {after} seconds after it was written the page is {want}", got.lower() == want, got)
-        got = copied(page, page.locator("#refresh"))
-        check("age: its button copies the command that refreshes the page", got == ("/ticket-board --html", "Copied"), got)
+        got = page.get_by_role("button", name="Copy /ticket-board").count()
+        check("age: there is no button that copies the refresh command", got == 0, got)
         check("age: no script errors", not errors, errors)
 
 
@@ -1927,6 +1991,7 @@ def fail_update(repo: Path) -> None:
     """Have the plugin's hook try to rewrite the page after a change, with a board script that fails."""
     plugin = repo.parent / "plugin"
     write(plugin / "hooks/board-refresh.sh", (ROOT / "hooks/board-refresh.sh").read_text(encoding="utf-8"))
+    write(plugin / "lib/board-rewrite.sh", (ROOT / "lib/board-rewrite.sh").read_text(encoding="utf-8"))
     write(plugin / "skills/ticket-board/board.sh", "exit 1\n")
     ticket(repo, "login", 2, "Lock after five failures", "ready-for-agent", "01")
     event = json.dumps({"hook_event_name": "Stop", "cwd": str(repo)})
@@ -1979,8 +2044,8 @@ def live_failed(browser) -> None:
         page.wait_for_timeout(4500)
         got = page.evaluate("window.spoken")
         check("live: once, not each time the page looks", got == 1, got)
-        got = page.inner_text("#age"), copied(page, page.locator("#refresh"))
-        check("live: the age and the refresh button are still there", got == ("Less than a minute old", ("/ticket-board --html", "Copied")), got)
+        got = page.inner_text("#age")
+        check("live: the age is still there", got == "Less than a minute old", got)
         check("live: the last good page is still there", "Lock after five failures" not in ticket_tab.inner_text("main") and title(ticket_tab) != "", title(ticket_tab))
 
         late = page.context.new_page()
@@ -2004,13 +2069,121 @@ def live_failed(browser) -> None:
         check("live: no network requests around a failure", not requests, requests)
 
 
+# The "Specs and maps" page
+
+
+def docs_repo(repo: Path) -> None:
+    """Features with a Spec, a map or both: one with work left, one completed, two without tickets.
+    One more has tickets and neither."""
+    write(repo / ".scratch/login/spec.md", "# Sign-in spec\n")
+    write(repo / ".scratch/login/map.md", "# Sign-in map\n")
+    ticket(repo, "login", 1, "First", "resolved")
+    ticket(repo, "login", 2, "Second", "claimed")
+    ticket(repo, "login", 3, "Third", "ready-for-agent")
+    write(repo / ".scratch/done/spec.md", "# Done spec\n")
+    ticket(repo, "done", 1, "Finished", "resolved")
+    write(repo / ".scratch/bare-spec/spec.md", "# Bare spec\n\n**Status:** ready-for-agent\n")
+    write(repo / ".scratch/charted/map.md", "# Charted map\n")
+    ticket(repo, "no-documents", 1, "Alone", "claimed")
+
+
+def docs_entries(page) -> list:
+    """What the page lists: each Feature's name, its counts or note, and its links."""
+    return page.locator("#docs li:visible").evaluate_all(
+        """items => items.map(li => [li.querySelector('.name').textContent, li.querySelector('.dim').textContent,
+             [...li.querySelectorAll('a')].map(a => a.textContent)])"""
+    )
+
+
+def group_docs(browser) -> None:
+    with written_url(docs_repo) as url, opened(browser, url) as (page, errors, requests):
+        link = page.get_by_role("link", name="Specs and maps")
+        under = page.evaluate("document.getElementById('all').nextElementSibling?.textContent")
+        check("docs: the link is under All tickets", under == "Specs and maps", under)
+        follow(page, link)
+        got = urlsplit(page.url).fragment, page.locator("#results").is_visible(), page.locator("#docs h1").inner_text()
+        check("docs: it opens a page with its own address", got == ("/docs", False, "Specs and maps"), got)
+        got = page.locator("aside a[aria-current]").all_inner_texts()
+        check("docs: the link alone is marked as current", got == ["Specs and maps"], got)
+        got = docs_entries(page)
+        want = [
+            ["bare-spec", "spec, no tickets yet", ["Spec"]],
+            ["charted", "map, no tickets yet", ["Map"]],
+            ["done", "0 open, 1 closed", ["Spec"]],
+            ["login", "2 open, 1 closed", ["Spec", "Map"]],
+        ]
+        check("docs: it lists every Feature with a Spec or map, by name, with its counts or note and documents", got == want, got)
+        for feature, doc, heading in (("login", "Spec", "Sign-in spec"), ("login", "Map", "Sign-in map"), ("done", "Spec", "Done spec"), ("bare-spec", "Spec", "Bare spec"), ("charted", "Map", "Charted map")):
+            page.goto(url + "#/docs")
+            follow(page, page.locator("#docs li", has_text=feature).get_by_role("link", name=f"{feature} {doc}"))
+            got = feature_title(page), page.locator("#feature .md h2").first.inner_text()
+            check(f"docs: the {doc} link of {feature} opens that document", got == (feature, heading), got)
+        got = page.locator("aside a[aria-current]").evaluate_all("as => as.map(a => a.id)")
+        check("docs: the link isn't marked away from its page", "docs-link" not in got, got)
+        follow(page, link)
+        follow(page, page.locator("#all"))
+        got = rows(page) != [], page.locator("#docs").is_visible()
+        check("docs: All tickets leaves it for the board", got == (True, False), got)
+        check("docs: no script errors", not errors, errors)
+        check("docs: no network requests", not requests, requests)
+
+    with written_url(many_docs_repo) as url, opened(browser, url) as (page, errors, _):
+        follow(page, page.locator("#docs-link"))
+        page.evaluate("scrollTo(0, 600)")
+        settled(page)
+        mark(page)
+        page.reload()
+        reloaded(page)
+        got = urlsplit(page.url).fragment, page.locator("#docs").is_visible(), scrolled(page)
+        check("docs: a reload stays on the page and keeps the scroll position", got == ("/docs", True, 600), got)
+        link = page.locator("#docs a").nth(30)
+        for name, leave in (("", lambda: None), (" after reloading the document", page.reload)):
+            top = scrolled(page)
+            follow(page, link)
+            leave()
+            page.go_back()
+            page.wait_for_function("location.hash === '#/docs'")
+            settled(page)
+            got = scrolled(page), top
+            check(f"docs: Back from a document returns to the page and the place{name}", got[0] == got[1] > 0, got)
+        follow(page, page.locator("#all"))
+        got = rows(page)
+        check("docs: and the board is there to go back to", got != [], got)
+        check("docs: no script errors around a reload", not errors, errors)
+
+    with written_url(sort_repo) as url, opened(browser, url) as (page, errors, _):
+        follow(page, page.locator("#docs-link"))
+        got = page.inner_text("#docs")
+        check("docs: a repo with no Spec or map says so", "No Specs or maps under .scratch/." in got and not docs_entries(page), got)
+
+    with written_url(long_names_repo) as url, opened(browser, url, width=NARROW) as (page, _, _):
+        page.goto(url + "#/docs")
+        got = len(docs_entries(page)), page.evaluate(SIDEWAYS)
+        check(f"docs: the page doesn't scroll sideways at {NARROW} px", got == (2, []), got)
+
+
+def many_docs_repo(repo: Path) -> None:
+    ticket(repo, "a", 1, "First", "claimed")
+    for n in range(60):
+        write(repo / f".scratch/feature-{n:02}/spec.md", f"# Spec {n}\n")
+
+
+def long_names_repo(repo: Path) -> None:
+    write(repo / f".scratch/{LONG}/spec.md", "# Long\n")
+    write(repo / f".scratch/{LONG}/map.md", "# Long\n")
+    ticket(repo, LONG, 1, "First", "claimed")
+    write(repo / ".scratch/an-unbroken_name_that_goes_on_and_on_far_past_what_a_narrow_page_holds_in_one_line/spec.md", "# Longer\n")
+
+
 GROUPS = {
+    "docs": group_docs,
     "list": group_list,
     "filter": group_filter,
     "sort": group_sort,
     "address": group_address,
     "fixed": group_fixed,
     "closed": group_closed,
+    "sidebar": group_sidebar,
     "theme": group_theme,
     "search": group_search,
     "keyboard": group_keyboard,

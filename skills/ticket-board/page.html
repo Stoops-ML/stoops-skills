@@ -43,8 +43,10 @@
   .brand { display: flex; justify-content: space-between; align-items: center; padding: 0 8px; }
   h1 { font-size: 15px; }
   h2 { font-size: 12px; color: var(--dim); font-weight: 600; padding: 14px 8px 4px; }
-  .counts { display: flex; gap: 14px; padding: 4px 8px 12px; color: var(--dim); }
-  .counts b { color: var(--ink); font-size: 22px; font-variant-numeric: tabular-nums; margin-right: 3px; }
+  .counts { padding: 4px 8px 12px; color: var(--dim); }
+  .counts b { color: var(--ink); font-size: 22px; font-variant-numeric: tabular-nums; }
+  .hide-done { display: flex; align-items: center; gap: 9px; padding: 2px 8px 6px; font-size: 13px; color: var(--dim); cursor: pointer; }
+  .hide-done input { accent-color: var(--acc); margin: 0; flex: none; }
   aside a { display: flex; align-items: center; gap: 9px; padding: 5px 8px; border-radius: 6px; text-decoration: none; }
   aside a:hover { background: var(--soft); }
   aside a[aria-current] { background: var(--soft); font-weight: 600; }
@@ -116,7 +118,6 @@
   .cmd .icon { display: inline-grid; place-items: center; flex: none; }
   #failed { color: var(--ink); font-weight: 600; }
   #failed:not(:empty)::before { content: "⚠ "; color: var(--s4); }
-  #refresh { margin-top: 6px; display: block; height: auto; padding: 4px 9px; text-align: left; overflow-wrap: anywhere; }
 
   a.row { color: inherit; text-decoration: none; }
   /* While a reload puts the reader back, every row has its real height, not an estimate. */
@@ -126,7 +127,13 @@
   .page { display: grid; grid-template-columns: minmax(0, 760px) 260px; gap: 48px; max-width: 1070px; margin: 0 auto; padding-top: 22px;
           overflow-wrap: anywhere; }
   .crumb { color: var(--dim); }
-  .page h1, .feature h1 { font-size: 25px; line-height: 1.25; margin: 8px 0 12px; }
+  .page h1, .feature h1, .docs h1 { font-size: 25px; line-height: 1.25; margin: 8px 0 12px; }
+  /* Every Feature that has a Spec or a map, with a link to each. */
+  .docs { max-width: 1070px; margin: 0 auto; padding-top: 22px; overflow-wrap: anywhere; }
+  .docs ul { list-style: none; }
+  .docs li { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .docs .name { font-weight: 600; white-space: normal; flex: 1 1 220px; }
+  .docs a { color: var(--acc); }
   .path { display: flex; align-items: center; gap: 4px; }
   .path code { margin-right: 4px; }
   .path .icon { display: inline-grid; place-items: center; flex: none; }
@@ -214,11 +221,13 @@
 <div class="app">
   <aside>
     <div class="brand"><h1>Ticket board</h1><button type="button" class="icon" id="theme" title="Switch light and dark" aria-label="Switch light and dark">◐</button></div>
-    <p class="counts"><span><b id="open-count"></b>open</span><span><b id="closed-count"></b>closed</span></p>
+    <p class="counts"><b id="open-count"></b> open across <span id="open-features"></span> and <b id="closed-count"></b> closed across <span id="closed-features"></span></p>
     <a id="all">All tickets</a>
+    <a id="docs-link" href="#/docs">Specs and maps</a>
     <h2>Features</h2>
+    <label class="hide-done"><input type="checkbox" id="hide-done"> Hide completed features</label>
     <nav id="features" aria-label="Features"></nav>
-    <footer>Generated @@GENERATED@@<br><span id="age"></span><p id="failed" role="status"></p><button type="button" class="btn" id="refresh">Copy /ticket-board --html</button></footer>
+    <footer>Generated @@GENERATED@@<br><span id="age"></span><p id="failed" role="status"></p></footer>
   </aside>
   <main>
     <div id="board">
@@ -234,6 +243,7 @@
     </div>
     <div id="ticket" class="page" hidden></div>
     <div id="feature" class="feature" hidden></div>
+    <div id="docs" class="docs" hidden></div>
   </main>
 </div>
 <p class="said" id="said" role="status"></p>
@@ -287,10 +297,12 @@
   var features = data.features.map(function (f) {
     var tickets = data.tickets.filter(function (t) { return t.feature === f.name; });
     var open = tickets.filter(function (t) { return t.open; }).length;
-    // Finished: nothing left in it. A feature still waiting for its tickets is not.
-    var finished = tickets.length ? !open : f.specClosed;
-    return { name: f.name, path: f.path, spec: f.spec, map: f.map, note: f.note, next: f.next, tickets: tickets, open: open, finished: finished };
+    // Completed: it has tickets and nothing is left open in it.
+    var completed = tickets.length > 0 && !open;
+    return { name: f.name, path: f.path, spec: f.spec, map: f.map, note: f.note, next: f.next, tickets: tickets, open: open, completed: completed };
   });
+  // The ones with tickets: only these are in the sidebar and the Feature filter.
+  var ticketed = features.filter(function (f) { return f.tickets.length; });
 
   // What looks wrong about each ticket, in words. Worked out here, and never recorded.
   features.forEach(function (f) {
@@ -309,7 +321,7 @@
 
   // The values each filter offers, and the ones ticked at the start.
   var OPTIONS = {
-    feature: data.features.map(function (f) { return f.name; }),
+    feature: ticketed.map(function (f) { return f.name; }),
     status: unique(data.tickets.map(function (t) { return t.status; })).sort(bySlot),
     type: unique(data.tickets.map(typeValue)).sort(),
     blocked: ["free", "blocked"]
@@ -411,7 +423,8 @@
       .filter(function (t) { return !t.open && !ticked.status.has(t.status) && passes(t); });
     var docs = [];
     (onFeature ? [] : features).forEach(function (f) {
-      if (!ticked.feature.has(f.name)) return;
+      // A Feature without tickets can't be ticked: it is searched unless the filter is narrowed.
+      if (f.tickets.length ? !ticked.feature.has(f.name) : !isDefault("feature")) return;
       Object.keys(DOCS).forEach(function (d) {
         if (!f[d] || !textHas(f[d], word)) return;
         var link = el("a", null, f.name + " " + DOCS[d]);
@@ -560,11 +573,10 @@
   function allClosed(chosen) {
     var box = closedNote(chosen);
     var tiles = el("div", "tiles");
-    chosen.filter(function (f) { return f.finished; }).forEach(function (f) {
+    chosen.forEach(function (f) {
       var tile = add(el("a", "tile"), el("span", "name", f.name),
-        el("span", "dim", f.tickets.length ? f.tickets.length + (f.tickets.length === 1 ? " ticket" : " tickets") + ", all closed" : f.note));
+        el("span", "dim", f.tickets.length + (f.tickets.length === 1 ? " ticket" : " tickets") + ", all closed"), bar(f.tickets));
       tile.href = featureHref(f.name);
-      if (f.tickets.length) tile.appendChild(bar(f.tickets));
       tiles.appendChild(tile);
     });
     return add(box, tiles);
@@ -588,8 +600,8 @@
       listed = true;
     });
     if (listed) return;
-    var chosen = features.filter(function (f) { return ticked.feature.has(f.name); });
-    var closed = !narrowed() && chosen.some(function (f) { return f.tickets.length; }) && chosen.every(function (f) { return !f.open; });
+    var chosen = ticketed.filter(function (f) { return ticked.feature.has(f.name); });
+    var closed = !narrowed() && chosen.length > 0 && chosen.every(function (f) { return f.completed; });
     results.appendChild(closed ? allClosed(chosen) : noMatch());
   }
   // The ticket list on a Feature's page: what the filters and search let through.
@@ -603,7 +615,7 @@
     // Open ones first, each half as sorted.
     var tickets = f.tickets.filter(matches).sort(SORTS[sort].compare).sort(function (a, b) { return b.open - a.open; });
     if (!tickets.length) {
-      box.appendChild(!narrowed() && !f.open ? closedNote([f]) : noMatch());
+      box.appendChild(!narrowed() && f.completed ? closedNote([f]) : noMatch());
       return;
     }
     var list = el("ul", "rows");
@@ -1046,6 +1058,27 @@
     page.appendChild(doc);
   }
 
+  // The "Specs and maps" page: every Feature with a document, whatever the sidebar leaves out.
+  var DOCS_AT = "#/docs";
+  function renderDocs() {
+    var list = el("ul");
+    features.forEach(function (f) {
+      var has = Object.keys(DOCS).filter(function (d) { return f[d]; });
+      if (!has.length) return;
+      var item = add(el("li"), el("span", "name", f.name),
+        el("span", "dim", f.tickets.length ? f.open + " open, " + (f.tickets.length - f.open) + " closed" : f.note));
+      has.forEach(function (d) {
+        var link = el("a", null, DOCS[d]);
+        // Drawn before the filters are read: syncControls() adds them.
+        link.href = featurePath(f.name, d);
+        link.setAttribute("aria-label", f.name + " " + DOCS[d]);
+        item.appendChild(link);
+      });
+      list.appendChild(item);
+    });
+    add($("docs"), el("h1", null, "Specs and maps"), list.firstChild ? list : el("p", "dim", "No Specs or maps under .scratch/."));
+  }
+
   // What this tab keeps between loads of the page. Storing says whether it worked.
   function stored(name) {
     try { return JSON.parse(sessionStorage.getItem(name + ":" + location.pathname)); } catch (e) { return null; }
@@ -1054,29 +1087,33 @@
     try { sessionStorage.setItem(name + ":" + location.pathname, JSON.stringify(value)); return true; } catch (e) { return false; }
   }
 
-  // Where each board address was scrolled to, so that coming back to it goes there again. It
-  // is kept for the tab too, for a reload on the way.
+  // Where each board address, and "Specs and maps", was scrolled to, so that coming back to it
+  // goes there again. It is kept for the tab too, for a reload on the way.
   var scrolls = stored("tb-scroll") || {};
   var view = null, shownFeature = null, shownAt = null;   // the kind of page showing, the name of its feature, and its address
   var shown = null;   // on a Feature's page, what featureAt() gave for it
   history.scrollRestoration = "manual";
   function remember() {
-    if (view !== "board" || ticketAt(location.hash) || featureAt(location.hash)) return;
-    scrolls[address()] = window.scrollY;
+    // Not while the address already names a page that isn't showing yet.
+    var named = ticketAt(location.hash) || featureAt(location.hash) ? null : location.hash === DOCS_AT ? "docs" : "board";
+    if (named !== view || (view !== "board" && view !== "docs")) return;
+    scrolls[view === "docs" ? DOCS_AT : address()] = window.scrollY;
     store("tb-scroll", scrolls);
   }
   window.addEventListener("scroll", remember, { passive: true });
 
-  // Shows what the address names: a ticket, a feature, or else the board.
+  // Shows what the address names: a ticket, a feature, "Specs and maps", or else the board.
   function route() {
     var t = ticketAt(location.hash), at = t ? null : featureAt(location.hash), from = view, was = shownFeature;
-    view = t ? "ticket" : at ? "feature" : "board";
+    view = t ? "ticket" : at ? "feature" : location.hash === DOCS_AT ? "docs" : "board";
     shownFeature = t ? t.feature : at ? at.feature.name : null;
     shown = at;
     shownAt = location.hash;
     $("board").hidden = view !== "board";
     $("ticket").hidden = view !== "ticket";
     $("feature").hidden = view !== "feature";
+    $("docs").hidden = view !== "docs";
+    current($("docs-link"), view === "docs");
     document.querySelectorAll("#features a").forEach(function (link) { current(link, link.dataset.feature === shownFeature); });
     if (view !== "board") current($("all"), false);
     if (view !== "ticket") $("ticket").textContent = "";
@@ -1103,6 +1140,11 @@
       if (!again) window.scrollTo(0, 0);
       else if (tabs && tabs.getBoundingClientRect().top < 0) tabs.scrollIntoView();
       if (tabbed && tabs) tabs.querySelector("[aria-current]").focus({ preventScroll: true });
+      return;
+    }
+    if (view === "docs") {
+      document.title = "Specs and maps";
+      window.scrollTo(0, scrolls[DOCS_AT] || 0);
       return;
     }
     document.title = "Ticket board";
@@ -1159,8 +1201,12 @@
     return add(dd, summary, pop);
   }
 
-  $("open-count").textContent = data.counts.open;
-  $("closed-count").textContent = data.counts.closed;
+  // The open and closed tickets, and how many Features each are spread over.
+  ["open", "closed"].forEach(function (kind) {
+    var across = ticketed.filter(function (f) { return f.tickets.some(function (t) { return t.open === (kind === "open"); }); }).length;
+    $(kind + "-count").textContent = data.counts[kind];
+    $(kind + "-features").textContent = across + (across === 1 ? " feature" : " features");
+  });
   KEYS.forEach(function (k) { $("filters").insertBefore(dropdown(k), $("q")); });
   Object.keys(SORTS).forEach(function (key) {
     var b = el("button", null, SORTS[key].label);
@@ -1170,9 +1216,9 @@
     $("sort").appendChild(b);
   });
   // Features with something left first, each half in name order.
-  features.slice().sort(function (a, b) { return !!b.open - !!a.open; }).forEach(function (f) {
+  ticketed.slice().sort(function (a, b) { return !!b.open - !!a.open; }).forEach(function (f) {
     var closed = f.tickets.length - f.open;
-    var words = f.tickets.length ? f.open + " open, " + closed + " of " + f.tickets.length + " closed" : f.note;
+    var words = f.open + " open, " + closed + " of " + f.tickets.length + " closed";
     var link = el("a");
     link.href = featurePath(f.name);
     link.dataset.feature = f.name;
@@ -1183,16 +1229,30 @@
     link.title = f.name + ": " + words;
     link.setAttribute("aria-label", link.title);
     var ring = el("i", "ring");
-    ring.style.setProperty("--p", f.tickets.length ? 100 * closed / f.tickets.length : 0);
-    add(link, ring, el("span", "name", f.name), el("em", null, f.tickets.length ? String(f.open) : "–"));
+    ring.style.setProperty("--p", 100 * closed / f.tickets.length);
+    add(link, ring, el("span", "name", f.name), el("em", null, String(f.open)));
     $("features").appendChild(link);
   });
 
+  // Completed features are left out of the sidebar unless the reader asked for them. The
+  // browser remembers the choice, as it does light or dark.
+  var hideDone = $("hide-done");
+  try { hideDone.checked = localStorage.getItem("tb-hide-done") !== "no"; } catch (e) { hideDone.checked = true; }
+  function showFeatures() {
+    var done = new Set(features.filter(function (f) { return f.completed; }).map(function (f) { return f.name; }));
+    document.querySelectorAll("#features a").forEach(function (link) { link.hidden = hideDone.checked && done.has(link.dataset.feature); });
+  }
+  hideDone.addEventListener("change", function () {
+    try { localStorage.setItem("tb-hide-done", hideDone.checked ? "yes" : "no"); } catch (e) {}
+    showFeatures();
+  });
+  showFeatures();
+
   upNext();
+  renderDocs();
   showAge();
   setInterval(showAge, 30000);
   document.addEventListener("visibilitychange", showAge);
-  $("refresh").addEventListener("click", function () { copy("/ticket-board --html"); });
 
   $("q").addEventListener("input", function () { query = $("q").value; changed(); });
   $("reset").addEventListener("click", function () {
@@ -1335,9 +1395,9 @@
   if (!location.hash && data.start && !reloadedFor.length) history.replaceState(null, "", featurePath(data.start));
   var place = savedPlace();
   if (place) collapsed = new Set(place.collapsed.filter(function (name) { return features.some(function (f) { return f.name === name; }); }));
-  // A ticket's or a Feature's address doesn't hold the board's filters, search and sort.
-  // When what it named has gone, the board shows as the reader had it.
-  var offBoard = ticketAt(location.hash) || featureAt(location.hash);
+  // The address of a ticket, a Feature or "Specs and maps" doesn't hold the board's filters,
+  // search and sort. When what it named has gone, the board shows as the reader had it.
+  var offBoard = ticketAt(location.hash) || featureAt(location.hash) || location.hash === DOCS_AT;
   if (place && place.view !== "board" && !offBoard) history.replaceState(null, "", place.board || "#/");
   // Off the board, a reload gives the board what it had; a fresh open takes this address's own.
   var queryFrom = location.hash.indexOf("?");
