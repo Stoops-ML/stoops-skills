@@ -43,8 +43,10 @@
   .brand { display: flex; justify-content: space-between; align-items: center; padding: 0 8px; }
   h1 { font-size: 15px; }
   h2 { font-size: 12px; color: var(--dim); font-weight: 600; padding: 14px 8px 4px; }
-  .counts { display: flex; gap: 14px; padding: 4px 8px 12px; color: var(--dim); }
-  .counts b { color: var(--ink); font-size: 22px; font-variant-numeric: tabular-nums; margin-right: 3px; }
+  .counts { padding: 4px 8px 12px; color: var(--dim); }
+  .counts b { color: var(--ink); font-size: 22px; font-variant-numeric: tabular-nums; }
+  .hide-done { display: flex; align-items: center; gap: 9px; padding: 2px 8px 6px; font-size: 13px; color: var(--dim); cursor: pointer; }
+  .hide-done input { accent-color: var(--acc); margin: 0; flex: none; }
   aside a { display: flex; align-items: center; gap: 9px; padding: 5px 8px; border-radius: 6px; text-decoration: none; }
   aside a:hover { background: var(--soft); }
   aside a[aria-current] { background: var(--soft); font-weight: 600; }
@@ -116,7 +118,6 @@
   .cmd .icon { display: inline-grid; place-items: center; flex: none; }
   #failed { color: var(--ink); font-weight: 600; }
   #failed:not(:empty)::before { content: "⚠ "; color: var(--s4); }
-  #refresh { margin-top: 6px; display: block; height: auto; padding: 4px 9px; text-align: left; overflow-wrap: anywhere; }
 
   a.row { color: inherit; text-decoration: none; }
   /* While a reload puts the reader back, every row has its real height, not an estimate. */
@@ -214,11 +215,12 @@
 <div class="app">
   <aside>
     <div class="brand"><h1>Ticket board</h1><button type="button" class="icon" id="theme" title="Switch light and dark" aria-label="Switch light and dark">◐</button></div>
-    <p class="counts"><span><b id="open-count"></b>open</span><span><b id="closed-count"></b>closed</span></p>
+    <p class="counts"><b id="open-count"></b> open across <span id="open-features"></span> and <b id="closed-count"></b> closed across <span id="closed-features"></span></p>
     <a id="all">All tickets</a>
     <h2>Features</h2>
+    <label class="hide-done"><input type="checkbox" id="hide-done"> Hide completed features</label>
     <nav id="features" aria-label="Features"></nav>
-    <footer>Generated @@GENERATED@@<br><span id="age"></span><p id="failed" role="status"></p><button type="button" class="btn" id="refresh">Copy /ticket-board --html</button></footer>
+    <footer>Generated @@GENERATED@@<br><span id="age"></span><p id="failed" role="status"></p></footer>
   </aside>
   <main>
     <div id="board">
@@ -287,10 +289,12 @@
   var features = data.features.map(function (f) {
     var tickets = data.tickets.filter(function (t) { return t.feature === f.name; });
     var open = tickets.filter(function (t) { return t.open; }).length;
-    // Finished: nothing left in it. A feature still waiting for its tickets is not.
-    var finished = tickets.length ? !open : f.specClosed;
-    return { name: f.name, path: f.path, spec: f.spec, map: f.map, note: f.note, next: f.next, tickets: tickets, open: open, finished: finished };
+    // Completed: it has tickets and nothing is left open in it.
+    var completed = tickets.length > 0 && !open;
+    return { name: f.name, path: f.path, spec: f.spec, map: f.map, note: f.note, next: f.next, tickets: tickets, open: open, completed: completed };
   });
+  // The ones with tickets: only these are in the sidebar and the Feature filter.
+  var ticketed = features.filter(function (f) { return f.tickets.length; });
 
   // What looks wrong about each ticket, in words. Worked out here, and never recorded.
   features.forEach(function (f) {
@@ -309,7 +313,7 @@
 
   // The values each filter offers, and the ones ticked at the start.
   var OPTIONS = {
-    feature: data.features.map(function (f) { return f.name; }),
+    feature: ticketed.map(function (f) { return f.name; }),
     status: unique(data.tickets.map(function (t) { return t.status; })).sort(bySlot),
     type: unique(data.tickets.map(typeValue)).sort(),
     blocked: ["free", "blocked"]
@@ -399,7 +403,8 @@
     var hidden = data.tickets.filter(function (t) { return !t.open && !ticked.status.has(t.status) && passes(t); });
     var docs = [];
     features.forEach(function (f) {
-      if (!ticked.feature.has(f.name)) return;
+      // A Feature without tickets can't be ticked: it is searched unless the filter is narrowed.
+      if (f.tickets.length ? !ticked.feature.has(f.name) : !isDefault("feature")) return;
       Object.keys(DOCS).forEach(function (d) {
         if (!f[d] || !textHas(f[d], word)) return;
         var link = el("a", null, f.name + " " + DOCS[d]);
@@ -537,11 +542,10 @@
         changed();
       }));
     var tiles = el("div", "tiles");
-    chosen.filter(function (f) { return f.finished; }).forEach(function (f) {
+    chosen.forEach(function (f) {
       var tile = add(el("a", "tile"), el("span", "name", f.name),
-        el("span", "dim", f.tickets.length ? f.tickets.length + (f.tickets.length === 1 ? " ticket" : " tickets") + ", all closed" : f.note));
+        el("span", "dim", f.tickets.length + (f.tickets.length === 1 ? " ticket" : " tickets") + ", all closed"), bar(f.tickets));
       tile.href = featureHref(f.name);
-      if (f.tickets.length) tile.appendChild(bar(f.tickets));
       tiles.appendChild(tile);
     });
     return add(box, tiles);
@@ -565,8 +569,8 @@
       listed = true;
     });
     if (listed) return;
-    var chosen = features.filter(function (f) { return ticked.feature.has(f.name); });
-    var closed = !narrowed() && chosen.some(function (f) { return f.tickets.length; }) && chosen.every(function (f) { return !f.open; });
+    var chosen = ticketed.filter(function (f) { return ticked.feature.has(f.name); });
+    var closed = !narrowed() && chosen.length > 0 && chosen.every(function (f) { return f.completed; });
     results.appendChild(closed ? allClosed(chosen)
       : add(el("div", "empty"), el("p", null, "No tickets match these filters.")));
   }
@@ -1085,8 +1089,12 @@
     return add(dd, summary, pop);
   }
 
-  $("open-count").textContent = data.counts.open;
-  $("closed-count").textContent = data.counts.closed;
+  // The open and closed tickets, and how many Features each are spread over.
+  ["open", "closed"].forEach(function (kind) {
+    var across = ticketed.filter(function (f) { return f.tickets.some(function (t) { return t.open === (kind === "open"); }); }).length;
+    $(kind + "-count").textContent = data.counts[kind];
+    $(kind + "-features").textContent = across + (across === 1 ? " feature" : " features");
+  });
   KEYS.forEach(function (k) { $("filters").insertBefore(dropdown(k), $("q")); });
   Object.keys(SORTS).forEach(function (key) {
     var b = el("button", null, SORTS[key].label);
@@ -1096,9 +1104,9 @@
     $("sort").appendChild(b);
   });
   // Features with something left first, each half in name order.
-  features.slice().sort(function (a, b) { return !!b.open - !!a.open; }).forEach(function (f) {
+  ticketed.slice().sort(function (a, b) { return !!b.open - !!a.open; }).forEach(function (f) {
     var closed = f.tickets.length - f.open;
-    var words = f.tickets.length ? f.open + " open, " + closed + " of " + f.tickets.length + " closed" : f.note;
+    var words = f.open + " open, " + closed + " of " + f.tickets.length + " closed";
     var link = el("a");
     link.href = featureHref(f.name);
     link.dataset.feature = f.name;
@@ -1109,16 +1117,29 @@
     link.title = f.name + ": " + words;
     link.setAttribute("aria-label", link.title);
     var ring = el("i", "ring");
-    ring.style.setProperty("--p", f.tickets.length ? 100 * closed / f.tickets.length : 0);
-    add(link, ring, el("span", "name", f.name), el("em", null, f.tickets.length ? String(f.open) : "–"));
+    ring.style.setProperty("--p", 100 * closed / f.tickets.length);
+    add(link, ring, el("span", "name", f.name), el("em", null, String(f.open)));
     $("features").appendChild(link);
   });
+
+  // Completed features are left out of the sidebar unless the reader asked for them. The
+  // browser remembers the choice, as it does light or dark.
+  var hideDone = $("hide-done");
+  try { hideDone.checked = localStorage.getItem("tb-hide-done") !== "no"; } catch (e) { hideDone.checked = true; }
+  function showFeatures() {
+    var done = new Set(features.filter(function (f) { return f.completed; }).map(function (f) { return f.name; }));
+    document.querySelectorAll("#features a").forEach(function (link) { link.hidden = hideDone.checked && done.has(link.dataset.feature); });
+  }
+  hideDone.addEventListener("change", function () {
+    try { localStorage.setItem("tb-hide-done", hideDone.checked ? "yes" : "no"); } catch (e) {}
+    showFeatures();
+  });
+  showFeatures();
 
   upNext();
   showAge();
   setInterval(showAge, 30000);
   document.addEventListener("visibilitychange", showAge);
-  $("refresh").addEventListener("click", function () { copy("/ticket-board --html"); });
 
   $("q").addEventListener("input", function () { query = $("q").value; changed(); });
   $("reset").addEventListener("click", function () {
