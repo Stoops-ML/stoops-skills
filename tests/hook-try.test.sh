@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: tests/hook-try.sh hooks/drift-check.sh lib/req-check.sh lib/trace-check.sh lib/paths.sh lib/test-patterns.gitignore lib/parse-command.pl lib/trailer-check.pl lib/area-table.pl lib/deny-json.pl
+# Covers: tests/hook-try.sh hooks/drift-check.sh lib/req-check.sh lib/trace-check.sh lib/paths.sh lib/test-patterns.gitignore lib/*.pl
 # Tests tests/hook-try.sh: a staged source file is denied alone and allowed with
 # an em-dash `Requirements: unchanged — <reason>` trailer (non-ASCII must reach
 # the drift check intact). Fast.

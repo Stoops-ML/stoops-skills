@@ -655,3 +655,4 @@ sub walk {
   }
 }
 walk($script);
+# end of program

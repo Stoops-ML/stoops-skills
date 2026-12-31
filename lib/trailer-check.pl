@@ -61,3 +61,4 @@ if (@named || @restored) {
   exit 10;
 }
 exit(grep(/^[ \t]*Requirements[ \t]*:[ \t]*restored\b/i, @lines) ? 3 : 1);
+# end of program

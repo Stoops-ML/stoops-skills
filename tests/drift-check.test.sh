@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: hooks/drift-check.sh hooks/hooks.json lib/req-check.sh lib/trace-check.sh lib/paths.sh lib/test-patterns.gitignore lib/parse-command.pl lib/trailer-check.pl lib/area-table.pl lib/deny-json.pl
+# Covers: hooks/drift-check.sh hooks/hooks.json lib/req-check.sh lib/trace-check.sh lib/paths.sh lib/test-patterns.gitignore lib/*.pl
 # Tests for the drift check hook (hooks/drift-check.sh).
 #
 # Each case works in its own throwaway git repo, pipes the PreToolUse JSON
@@ -1724,6 +1724,16 @@ for BROKEN in missing unreadable; do
   fi
 done
 
+# assert_broken_program <file>: the hook blocked, saying it can't read lib/<file>.
+# Exit 2 is Claude Code's deny, with stderr, here in $REPO.err, as the reason.
+assert_broken_program() {
+  local want got
+  [ "$HOOK_STATUS" -eq 2 ] || fail "expected exit 2, got $HOOK_STATUS ($DECISION)"
+  want="Drift check can't read its program file (lib/$1 in the plugin). Reinstall the plugin."
+  got="$(cat "$REPO.err")"
+  [ "$got" = "$want" ] || fail "expected stderr '$want', got '$got'"
+}
+
 # The hook's Perl programs are files in lib/. A copy of the plugin that lacks a
 # readable one must block a commit the whole plugin allows.
 if case_start "program files: a copy of the plugin with all of them allows the commit" adopted; then
@@ -1735,23 +1745,37 @@ if case_start "program files: a copy of the plugin with all of them allows the c
 fi
 
 for PROGRAM in parse-command.pl trailer-check.pl area-table.pl deny-json.pl; do
-  for BROKEN in missing unreadable empty; do
+  for BROKEN in missing unreadable empty truncated; do
     if case_start "program files: $PROGRAM $BROKEN blocks the commit" adopted; then
       plugin_copy "$REPO.plugin"
       rm "$REPO.plugin/lib/$PROGRAM"
       # A directory in the file's place: it exists, but can't be read.
       [ "$BROKEN" != unreadable ] || mkdir "$REPO.plugin/lib/$PROGRAM"
       [ "$BROKEN" != empty ] || : > "$REPO.plugin/lib/$PROGRAM"
+      # Cut off after its header comments: Perl that does nothing and exits 0.
+      [ "$BROKEN" != truncated ] || sed -n '/^#/!q;p' "$ROOT/lib/$PROGRAM" > "$REPO.plugin/lib/$PROGRAM"
       stage tests/a.py
       HOOK="$REPO.plugin/hooks/drift-check.sh" run_hook Bash 'git commit -m "Tidy"' 2> "$REPO.err"
-      # Exit 2 is Claude Code's deny, with stderr as the reason.
-      [ "$HOOK_STATUS" -eq 2 ] || fail "expected exit 2, got $HOOK_STATUS ($DECISION)"
-      WANT="Drift check can't read its program file (lib/$PROGRAM in the plugin). Reinstall the plugin."
-      GOT="$(cat "$REPO.err")"
-      [ "$GOT" = "$WANT" ] || fail "expected stderr '$WANT', got '$GOT'"
+      assert_broken_program "$PROGRAM"
       case_end
     fi
   done
+done
+
+# A variable of the same name as the one the hook reads a program into, left in
+# the environment, must not run in the missing file's place.
+for PAIR in PARSE_INPUT=parse-command.pl TRAILER_CHECK=trailer-check.pl AREA_TABLE=area-table.pl DENY_JSON=deny-json.pl; do
+  PROGRAM="${PAIR#*=}"
+  if case_start "program files: $PROGRAM missing blocks the commit though ${PAIR%=*} is inherited" adopted; then
+    plugin_copy "$REPO.plugin"
+    rm "$REPO.plugin/lib/$PROGRAM"
+    stage tests/a.py
+    export "${PAIR%=*}=exit 0;"
+    HOOK="$REPO.plugin/hooks/drift-check.sh" run_hook Bash 'git commit -m "Tidy"' 2> "$REPO.err"
+    unset "${PAIR%=*}"
+    assert_broken_program "$PROGRAM"
+    case_end
+  fi
 done
 
 # shall: a requirement the commit adds, or whose Statement it changes, has at

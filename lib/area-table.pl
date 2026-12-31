@@ -33,3 +33,4 @@ while (my $line = <STDIN>) {
   s{^(!?)/?}{$1/} for @patterns;
   print join("\0", $cells[0], "docs/requirements/$file", join("\n", @patterns)), "\0" if @patterns;
 }
+# end of program

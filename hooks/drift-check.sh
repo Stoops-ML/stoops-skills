@@ -60,11 +60,13 @@ LIB+=/../lib
 
 # Reads the Perl program lib/$2 into the variable $1, to run with perl -e. All
 # are read up front, with builtins (no process start). One that is missing,
-# unreadable or empty blocks the commit here, with exit 2: run as a file it
-# could exit with a status the hook reads as an answer, and an empty one would
-# pass everything.
+# unreadable or cut short (its last line isn't "# end of program") blocks the
+# commit here, with exit 2: run as a file it could exit with a status the hook
+# reads as an answer, and one with only its comments left would pass everything.
 load_program() {
-  IFS= read -r -d '' "$1" 2>/dev/null < "$LIB/$2" || [ -n "${!1-}" ] || {   # 1 at EOF
+  unset -v "$1"   # a failed redirect skips read: an inherited value would run
+  IFS= read -r -d '' "$1" 2>/dev/null < "$LIB/$2" || :   # 1 at EOF
+  [[ "${!1-}" == *$'\n# end of program\n' ]] || {
     echo "Drift check can't read its program file (lib/$2 in the plugin). Reinstall the plugin." >&2
     exit 2
   }
