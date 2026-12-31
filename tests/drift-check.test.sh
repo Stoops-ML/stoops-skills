@@ -128,11 +128,18 @@ adopt() {
   git commit -q -m 'Adopt requirements'
 }
 
+# A README whose Area table gives aut the file auth.md.
+auth_table() {
+  printf '# Requirements\n\n## Areas\n\n| Code | Area | File | Scope |\n|---|---|---|---|\n| aut | Authentication | auth.md | Sign-in. |\n'
+}
+
 # restored: a fix that brings code back in line with an unchanged requirement.
-# Commit an auth area with req-aut-004 active and req-aut-002 retired.
+# Commit an auth area with req-aut-004 active and req-aut-002 retired, and the
+# Area table row that gives aut that file (no paths, so it owns no source).
 restored_repo() {
+  auth_table > docs/requirements/README.md
   printf '# Auth\n\n## Requirements\n\n### req-aut-004: Lock after failures\n\n### ~~req-aut-002~~: Old (retired)\n' > docs/requirements/auth.md
-  git add docs/requirements/auth.md
+  git add docs/requirements
   git commit -q -m 'Add auth area'
 }
 
@@ -1542,6 +1549,42 @@ Requirements: unchanged — pure rename, no behaviour"'
     case_end
   fi
 
+  if case_start "$TOOL: restored: a requirement outside the area file the Area table gives for its code is denied" restored; then
+    printf '# Billing\n\n## Requirements\n\n### req-aut-007: Elsewhere\n\n### req-bil-001: Charge\n' > docs/requirements/billing.md
+    git add docs/requirements/billing.md
+    git commit -q -m 'Add billing'
+    stage src/app.ts
+    for ID in req-aut-007 req-bil-001; do
+      run_hook "$TOOL" "git commit -m \"fix(app): obey\" -m \"Requirements: restored — $ID\""
+      assert_deny "The restored trailer names $ID, which is not an active requirement in docs/requirements/. Name the requirement the fix restores."
+    done
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: an area file that can't be parsed denies with the parse error" restored; then
+    printf '# Auth\n\n### req-aut-004: Lock\n\n### req-aut-005 No colon\n' > docs/requirements/auth.md
+    git add docs/requirements/auth.md
+    git commit -q -m 'Break the heading'
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004"'
+    assert_deny "Drift check can't look up req-aut-004, which the restored trailer names: its area file can't be parsed (docs/requirements/auth.md:5: cannot parse requirement heading: ### req-aut-005 No colon). Fix that file, commit the fix, then make this commit."
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: a number that isn't three digits is accepted" restored; then
+    printf '# Auth\n\n### req-aut-1000: Past 999\n\n### req-aut-7: Short\n' > docs/requirements/auth.md
+    git add docs/requirements/auth.md
+    git commit -q -m 'Wide IDs'
+    stage src/app.ts
+    for ID in req-aut-1000 req-aut-7; do
+      run_hook "$TOOL" "git commit -m \"fix(app): obey\" -m \"Requirements: restored — $ID\""
+      assert_allow
+    done
+    run_hook "$TOOL" 'git commit -m "fix(app): obey" -m "Requirements: restored — req-aut-100"'
+    assert_deny 'The restored trailer names req-aut-100, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
+    case_end
+  fi
+
   if case_start "$TOOL: restored: a trailer with no ID is denied" restored; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — the lock requirement"'
@@ -1767,7 +1810,7 @@ if case_start "program files: a copy of the plugin with all of them allows the c
   case_end
 fi
 
-for PROGRAM in parse-command.pl trailer-check.pl area-table.pl deny-json.pl; do
+for PROGRAM in parse-command.pl trailer-check.pl req-reader.pl deny-json.pl; do
   for BROKEN in missing unreadable empty truncated; do
     if case_start "program files: $PROGRAM $BROKEN blocks the commit" adopted; then
       plugin_copy "$REPO.plugin"
@@ -1787,7 +1830,7 @@ done
 
 # A variable of the same name as the one the hook reads a program into, left in
 # the environment, must not run in the missing file's place.
-for PAIR in PARSE_INPUT=parse-command.pl TRAILER_CHECK=trailer-check.pl AREA_TABLE=area-table.pl DENY_JSON=deny-json.pl; do
+for PAIR in PARSE_INPUT=parse-command.pl TRAILER_CHECK=trailer-check.pl REQ_READER=req-reader.pl DENY_JSON=deny-json.pl; do
   PROGRAM="${PAIR#*=}"
   if case_start "program files: $PROGRAM missing blocks the commit though ${PAIR%=*} is inherited" adopted; then
     plugin_copy "$REPO.plugin"
@@ -2632,6 +2675,7 @@ fi
 # the resolution adds a source file.
 incoming_requirement() {
   branch_feature
+  write_and_stage docs/requirements/README.md "$(auth_table)"
   write_and_stage docs/requirements/auth.md $'# Auth\n\n### req-aut-004: Lock'
   leave_feature
   start_merge
@@ -2673,6 +2717,33 @@ if case_start "merge: restored can't name a requirement the merge result retires
   write_and_stage src/new.ts added
   run_hook Bash "$RESTORED"
   assert_deny "$DENY_NOT_ACTIVE"
+  case_end
+fi
+
+# main commits an area file that can't be parsed before "feature" branches off;
+# "feature" fixes it, so the merge stages the fix while HEAD still holds the
+# broken one. $1 is what the fixed file holds.
+incoming_fix() {
+  write_and_stage docs/requirements/auth.md $'# Auth\n\n### req-aut-004 No colon'
+  commit_side 'Break the heading'
+  branch_feature
+  write_and_stage docs/requirements/auth.md "$1"
+  leave_feature
+  git merge -q --no-ff --no-commit feature >/dev/null 2>&1 || fail "the merge should be clean"
+  write_and_stage src/new.ts added
+}
+
+if case_start "merge: restored tries the other parent when HEAD's area file can't be parsed" restored; then
+  incoming_fix $'# Auth\n\n### req-aut-004: Lock'
+  run_hook Bash "$RESTORED"
+  assert_allow
+  case_end
+fi
+
+if case_start "merge: restored gives HEAD's parse error when no other parent holds the ID" restored; then
+  incoming_fix $'# Auth\n\n### req-aut-005: Other'
+  run_hook Bash "$RESTORED"
+  assert_deny "Drift check can't look up req-aut-004, which the restored trailer names: its area file can't be parsed (docs/requirements/auth.md:3: cannot parse requirement heading: ### req-aut-004 No colon). Fix that file, commit the fix, then make this commit."
   case_end
 fi
 
@@ -2818,6 +2889,22 @@ if case_start "owner: restored answers only for the Area of its requirement" own
   assert_allow
   run_hook Bash "$(with_trailers 'Requirements: restored — req-bil-009' "$UNCHANGED_AUT")"
   assert_deny 'The restored trailer names req-bil-009, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
+  case_end
+fi
+
+if case_start "owner: restored can't name a requirement or an Area that the same commit adds" owned; then
+  printf '\n### req-aut-009: New\n' >> docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  stage src/billing/charge.ts
+  run_hook Bash "$(with_trailers 'Requirements: restored — req-aut-009')"
+  assert_deny 'The restored trailer names req-aut-009, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
+  git reset -q --hard
+  area_table "$AUT" "$BIL" 'crm crm.md /src/crm/' > docs/requirements/README.md
+  printf '# CRM\n\n## Requirements\n\n### req-crm-001: Contact\n' > docs/requirements/crm.md
+  git add docs/requirements
+  stage src/auth/lock.ts
+  run_hook Bash "$(with_trailers 'Requirements: restored — req-crm-001')"
+  assert_deny 'The restored trailer names req-crm-001, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
   case_end
 fi
 

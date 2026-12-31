@@ -51,7 +51,7 @@ for (@closing) {
 }
 my @restored;
 for (@closing) {
-  push @restored, $1 if /^Requirements:[ \t]*restored[ \t]+(?:\xE2\x80\x94|--?)[ \t]+(req-[a-z]{3}-[0-9]{3})[ \t]*$/;
+  push @restored, $1 if /^Requirements:[ \t]*restored[ \t]+(?:\xE2\x80\x94|--?)[ \t]+(req-[a-z]{3}-[0-9]+)[ \t]*$/;
 }
 my @lines = map { @$_ } @paragraphs;
 exit 2 if !@named && grep { /^[ \t]*Requirements[ \t]*:[ \t]*unchanged\b/i } @lines;
