@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # Ticket board live: the page follows the tickets
 
