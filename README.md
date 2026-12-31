@@ -271,6 +271,7 @@ login-hardening
 ```
 
 - By default only open tickets are shown: anything not `resolved` or `wontfix`.
+- A ticket waits on the tickets its `Blocked by:` line lists, separated by commas: a number for a ticket of the same feature, or a ticket file's path from the repo root, such as `apps/web/.scratch/login/issues/02-lock.md`, for one elsewhere. Text in parentheses is ignored. The board shows a blocker elsewhere as `apps/web/login 02`. An entry that names no ticket is marked `(broken)` and keeps its ticket blocked.
 - `--all` adds the resolved and wontfix tickets to the terminal board. It changes nothing in the page, which always has them.
 - A feature name, such as `/ticket-board ticket-board`, shows only that feature. An unknown name lists the features there are. With `--html` the page still holds every feature, and starts on the named feature's page.
 - `--html` also writes the board as a self-contained HTML page at `.scratch/.status/index.html` (gitignored), prints its path and opens it in your browser. From then on the page [follows the tickets](#the-page-follows-the-tickets).

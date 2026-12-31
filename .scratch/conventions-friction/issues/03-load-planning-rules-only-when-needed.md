@@ -14,7 +14,7 @@
 
 **The risk:** `/to-spec` and `/to-tickets` know nothing of these rules but what the loaded instructions tell them. A pointer that isn't followed loses the requirements from a Spec without any error, so the trial decides whether this ships.
 
-**Blocked by:** 02 (Let a repo's own rule say when a ticket is resolved), which rewrites the same installed section and bumps the same format version
+**Blocked by:** 02 (Let a repo's own rule say when a ticket is resolved, which rewrites the same installed section and bumps the same format version)
 
 **Status:** ready-for-agent
 
