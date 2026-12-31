@@ -38,8 +38,14 @@ done
 
 # Rule 7 also has Claude review the committed work before it resolves the ticket. /implement-spec
 # and its subagents read the same file, and review once on their integration branch.
-for w in '`/implement` or `/diagnosing-bugs`' 'note the base commit' 'Skip the review `/implement` asks for before its commit' 'once, after committing' '`/mattpocock-skills:code-review`' 'everything in `<base>..HEAD`' 'not `<base>` itself' 'mandatory' 'two sub-agents (Standards and Spec) are authorised' 'fix what it finds in a follow-up commit' 'only then resolve the ticket' '`/implement-spec` and its implementer subagents skip both this review and the one `/implement` asks for before its commit' 'To resolve a ticket once its work is committed' 'reviews once, on the integration branch'; do
+for w in '`/implement` or `/diagnosing-bugs`' 'note the base commit' 'Skip the review `/implement` asks for before its commit' 'once, after committing' '`/mattpocock-skills:code-review`' 'everything in `<base>..HEAD`' 'not `<base>` itself' 'mandatory' 'two sub-agents (Standards and Spec) are authorised' 'fix what it finds in a follow-up commit' '`/implement-spec` and its implementer subagents skip both this review and the one `/implement` asks for before its commit' 'reviews once, on the integration branch'; do
   echo "$rule7" | grep -q -F -- "$w" && ok "review rule mentions '$w'" || fail "review rule (rule 7) must mention '$w'"
+done
+
+# The follow-up commit is only the default: a repo's own rule on the moment wins, and nothing else
+# gives way, so the review and its fixes come before that sentence and stay unconditional.
+for w in "A repo's own instruction on when a ticket is resolved wins." 'With none, resolve it only after any review above and its fixes' 'set its `Status: resolved` in a follow-up commit'; do
+  echo "$rule7" | grep -q -F -- "$w" && ok "resolve default mentions '$w'" || fail "resolve rule (rule 7) must mention '$w'"
 done
 
 # The exclusion is stated once, so the resolve condition can't restate or contradict it.
@@ -53,10 +59,12 @@ tpl_v="$(lines "$readme" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 
 skill_v="$(lines "$ROOT/skills/conform/SKILL.md" | grep -o -m1 'Format version: v[0-9]*' | grep -o 'v[0-9]*$')"
 fixture_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v1.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
 [ -n "$tpl_v" ] && [ "$tpl_v" = "$skill_v" ] && ok "SKILL.md progress example version matches the README template ($tpl_v)" || fail "format version: template '$tpl_v', SKILL.md progress example '$skill_v'"
-[ "$tpl_v" = v13 ] && ok "format version is v13" || fail "format version is '$tpl_v', want v13"
-# The previous version's installed text, kept so an upgrade can be tried from it.
+[ "$tpl_v" = v14 ] && ok "format version is v14" || fail "format version is '$tpl_v', want v14"
+# Earlier versions' installed text, kept so an upgrade can be tried from it.
 v12_readme_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v12.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
 [ "$v12_readme_v" = v12 ] && [ -f "$ROOT/tests/fixtures/claude-md-section.v12.md" ] && [ -f "$ROOT/tests/fixtures/coding-standards-requirements.v12.md" ] && ok "frozen v12 README, CLAUDE.md section and review text fixtures exist" || fail "tests/fixtures must hold frozen v12 copies of the README, the CLAUDE.md section and the review text"
+v13_readme_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v13.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
+[ "$v13_readme_v" = v13 ] && [ -f "$ROOT/tests/fixtures/claude-md-section.v13.md" ] && [ -f "$ROOT/tests/fixtures/coding-standards-requirements.v13.md" ] && ok "frozen v13 README, CLAUDE.md section and review text fixtures exist" || fail "tests/fixtures must hold frozen v13 copies of the README, the CLAUDE.md section and the review text"
 # A Legacy ID is frozen history; a retired old ID's replacement is recorded in the old scheme (issue #5).
 legacy_attr="$(lines "$readme" | grep -F -- '- **Legacy ID**')"
 echo "$legacy_attr" | grep -q -F 'stays as written' && echo "$legacy_attr" | grep -q -F 'retires' && echo "$legacy_attr" | grep -q -F '`Replaced by:`' && ok "README says a Legacy ID stays as written and a retired one's replacement goes in the old scheme" || fail 'README must have a Legacy ID bullet saying it stays as written when the old scheme retires it, and to record the replacement there (`Replaced by:`)'

@@ -10,12 +10,18 @@ Only the moment of resolving gives way. The review stays mandatory, runs once af
 
 **Status:** ready-for-agent
 
-- [ ] Rule 7 says that a repo's own instruction on when a ticket is resolved wins over the follow-up commit, which is what happens when there is none
-- [ ] With such an instruction, rule 7 still has Claude review after committing and fix the findings in a follow-up commit
-- [ ] The default is unchanged in a repo with no instruction of its own
-- [ ] Rule 7 is no longer than it is now
-- [ ] `tests/templates.test.sh` checks the new wording and passes
-- [ ] The format version is bumped everywhere it is recorded, so a `/conform` re-run upgrades conformed repos
-- [ ] The README, where it describes resolving a ticket, agrees with the rule
+- [x] Rule 7 says that a repo's own instruction on when a ticket is resolved wins over the follow-up commit, which is what happens when there is none
+- [x] With such an instruction, rule 7 still has Claude review after committing and fix the findings in a follow-up commit
+- [x] The default is unchanged in a repo with no instruction of its own
+- [x] Rule 7 is no longer than it is now
+- [x] `tests/templates.test.sh` checks the new wording and passes
+- [x] The format version is bumped everywhere it is recorded, so a `/conform` re-run upgrades conformed repos
+- [x] The README, where it describes resolving a ticket, agrees with the rule
 
 After the release, a `/conform` re-run in TAVAI brings the rule in, and TAVAI can drop its "This wins over rule 7" sentence. That is TAVAI's change, not this ticket's.
+
+## Notes
+
+- Rule 7 went from 1480 to 1470 characters. The format is v14, and the v13 text is frozen in `tests/fixtures/`.
+- Criteria 2 and 3 were checked by reading the wording; no `/conform` upgrade or review trial was run.
+- Full suite on 2026-12-31: all 10 suites passed (`drift-check.test.sh`: 529 passed, 0 failed), in 954 s, over the 300 s budget.
