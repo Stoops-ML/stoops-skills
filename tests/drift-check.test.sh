@@ -343,24 +343,46 @@ run_hook_with_git() {
   PATH="$path"
 }
 
+BS='\'
+NATIVE_WORK=""
+if command -v cygpath >/dev/null 2>&1; then NATIVE_WORK="$(cygpath -w "$WORK")"; fi
+
+# json_string <text>: sets JSON to <text> as a quoted JSON string. Text outside
+# ASCII is passed through as the UTF-8 it is.
+json_string() {
+  local s="$1" i ch code
+  s="${s//"$BS"/"$BS$BS"}"
+  s="${s//\"/"$BS"\"}"
+  s="${s//$'\n'/"${BS}n"}"
+  s="${s//$'\r'/"${BS}r"}"
+  s="${s//$'\t'/"${BS}t"}"
+  if [[ "$s" == *[$'\001'-$'\037']* ]]; then
+    for ((i = 1; i < 32; i++)); do
+      printf -v code '%04x' "$i"
+      printf -v ch "\\u$code"
+      s="${s//"$ch"/"${BS}u$code"}"
+    done
+  fi
+  JSON="\"$s\""
+}
+
 # Run the hook as Claude Code would for tool $1 with command $2.
 # Sets HOOK_STATUS, HOOK_STDOUT, DECISION (allow|deny) and REASON.
 run_hook() {
   local tool="$1" command="$2" input cwd
   # Claude Code sends a native path: C:\Users\... on Windows.
-  cwd="$(pwd)"
-  if command -v cygpath >/dev/null 2>&1; then cwd="$(cygpath -w "$cwd")"; fi
-  input="$(TOOL="$tool" COMMAND="$command" CWD="$cwd" perl -MJSON::PP -e '
-    binmode STDOUT, ":encoding(UTF-8)";
-    use Encode qw(decode);
-    print JSON::PP->new->canonical->encode({
-      session_id      => "test",
-      cwd             => decode("UTF-8", $ENV{CWD}),
-      hook_event_name => "PreToolUse",
-      tool_name       => $ENV{TOOL},
-      tool_input      => { command => decode("UTF-8", $ENV{COMMAND}), description => "test" },
-    });
-  ')"
+  cwd="$PWD"
+  if [ -n "$NATIVE_WORK" ] && [[ "$cwd" == "$WORK"/* ]]; then
+    cwd="$NATIVE_WORK${cwd#"$WORK"}"
+    cwd="${cwd//\//$BS}"
+  elif [ -n "$NATIVE_WORK" ]; then
+    cwd="$(cygpath -w "$cwd")"
+  fi
+  # Encoded in bash: a perl per call to do it slows the smoke cases, which the
+  # commit guard waits on.
+  json_string "$command"; command="$JSON"
+  json_string "$cwd"
+  input="{\"cwd\":$JSON,\"hook_event_name\":\"PreToolUse\",\"session_id\":\"test\",\"tool_input\":{\"command\":$command,\"description\":\"test\"},\"tool_name\":\"$tool\"}"
   HOOK_STDOUT="$(printf '%s' "$input" | bash "$HOOK")"
   HOOK_STATUS=$?
   decode_output
@@ -1019,9 +1041,11 @@ git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x
     BARE=$'Rename helper\n\nSays "why", it\'s done.'
     TRAILED="$BARE"$'\n\n'"$TRAILER"
 
-    if case_start "smoke: $TOOL: heredoc: the message of a commit fed by one is read" adopted; then
-      stage src/app.ts
-      for OPTION in '-F -' '-qF -' '--file=-'; do
+    # A case per option: together they are the slowest of the smoke cases, and
+    # apart they run side by side.
+    for OPTION in '-F -' '-qF -' '--file=-'; do
+      if case_start "smoke: $TOOL: heredoc: the message of a commit fed by one is read, $OPTION" adopted; then
+        stage src/app.ts
         for OPENER in "<<'EOF'" '<<"EOF"' '<<\EOF' '<<EOF' "<<-'EOF'" '<<-"EOF"' '<<-\EOF' '<<-EOF'; do
           CLOSE=EOF
           case "$OPENER" in '<<-'*) CLOSE=$'\tEOF' ;; esac
@@ -1030,7 +1054,12 @@ git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x
           feed "git commit $OPTION" "$OPENER" "$BARE" "$CLOSE"
           assert_deny "$(deny_1 'src/app.ts')"
         done
-      done
+        case_end
+      fi
+    done
+
+    if case_start "smoke: $TOOL: heredoc: a fed message with tabs stripped, or CRLF line ends, is read" adopted; then
+      stage src/app.ts
       # <<- strips the tabs, so an indented message has its trailer.
       feed 'git commit -F -' "<<-'EOF'" $'\tRename helper\n\t\n\t'"$TRAILER" $'\tEOF'
       assert_allow

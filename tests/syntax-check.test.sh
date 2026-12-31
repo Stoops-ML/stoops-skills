@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Covers: always .claude/hooks/syntax-check.sh
 # Tests .claude/hooks/syntax-check.sh: which shell scripts its syntax check
-# covers. Each case builds a scratch repo, feeds the hook a commit command on
-# stdin with the repo as CLAUDE_PROJECT_DIR, and checks the exit code and the
-# file named in the error. The scratch repos have no tests/, so the hook stops
-# after the syntax check.
+# covers, and which of the later checks it runs for a change. Each case builds
+# a scratch repo, feeds the hook a commit command on stdin with the repo as
+# CLAUDE_PROJECT_DIR, and checks the exit code and what the error names. The
+# syntax cases' repos have no tests/, so the hook stops after those checks.
 #   bash tests/syntax-check.test.sh
 
 set -u
@@ -41,6 +41,41 @@ new_repo splitout;  split tests/t.sh ls;             expect "for loop outside sk
 new_repo other;    bad lib/x.sh
 out="$(echo 'git status' | CLAUDE_PROJECT_DIR="$r" bash "$HOOK" 2>&1)"
 if [ $? = 0 ]; then echo "ok   - a command that isn't a commit passes"; else echo "FAIL - non-commit command was blocked: $out"; failed=1; fi
+
+# The checks after the syntax check, run from stand-ins in a scratch repo's
+# tests/: a copy of the real runner, a templates suite that fails while a file
+# `broken-template` exists, and a drift check suite that covers hooks/d.sh,
+# logs that it ran and fails while a file `broken-smoke` exists.
+guarded() {   # guarded <name>: such a repo, committed
+  new_repo "$1"; mkdir -p tests hooks docs; cp "$ROOT/tests/all.sh" tests/all.sh
+  printf '%s\n' broken-template broken-smoke smoke-ran > .gitignore
+  printf '%s\n' '#!/usr/bin/env bash' '# Covers: templates/' \
+    '[ ! -f broken-template ] || { echo "FAIL - template"; exit 1; }' > tests/templates.test.sh
+  printf '%s\n' '#!/usr/bin/env bash' '# Covers: hooks/d.sh' 'echo "$*" >> smoke-ran' \
+    '[ ! -f broken-smoke ] || { echo "FAIL - smoke: case"; exit 1; }' > tests/drift-check.test.sh
+  good hooks/d.sh; echo x > docs/a.md; mkdir templates; echo x > templates/t.md
+  git add -A; git -c user.name=t -c user.email=t@t commit -q -m base
+}
+smoke_ran() {   # smoke_ran <name> <yes|no>
+  local ran=no; [ -f "$r/smoke-ran" ] && ran=yes
+  if [ "$ran" = "$2" ]; then echo "ok   - $1"; else echo "FAIL - $1: smoke cases ran: $ran, want $2"; failed=1; fi
+}
+guarded docsonly; echo y >> docs/a.md; touch broken-smoke
+expect "a docs-only change passes without the smoke cases" 0;   smoke_ran "a docs-only change runs no smoke case" no
+guarded covered; echo '# edit' >> hooks/d.sh; touch broken-smoke
+expect "a failing smoke case blocks a change the drift suite covers" 2 "FAIL - smoke: case"
+guarded passing; echo '# edit' >> hooks/d.sh; git add -A
+expect "a covered change with passing smoke cases passes" 0;    smoke_ran "a staged covered change runs the smoke cases" yes
+if [ "$(cat "$r/smoke-ran" 2>/dev/null)" = smoke: ]; then echo "ok   - only the smoke: cases are asked for"
+else echo "FAIL - the drift suite got: $(cat "$r/smoke-ran" 2>/dev/null)"; failed=1; fi
+guarded newfile; good hooks/new.sh; touch broken-smoke
+expect "a new file no header covers runs the smoke cases" 2 "FAIL - smoke: case"
+guarded template; echo y >> docs/a.md; touch broken-template
+expect "a broken template blocks even a docs-only change" 2 "FAIL - template"
+guarded norunner; rm tests/all.sh; touch broken-smoke
+expect "without a runner to select with, the smoke cases run" 2 "FAIL - smoke: case"
+guarded stale; git rm -q --cached hooks/d.sh; rm hooks/d.sh; touch broken-smoke
+expect "when the runner can't select, the smoke cases run" 2 "FAIL - smoke: case"
 
 # Every real suite's `# Covers:` header (read by tests/all.sh --since): each
 # suite has one, and each pattern matches a tracked file, asked of git itself.

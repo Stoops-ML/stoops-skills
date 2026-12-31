@@ -254,5 +254,19 @@ ALL_BUDGET_SELECTIVE=100 ALL_BUDGET_FULL=1 run --since HEAD
 check "since: a run that skips no suite warns over the full budget" \
   bash -c 'printf "%s\n" "$1" | grep -q "^WARNING: the run took [0-9]*s, over its 1s budget$"' _ "$out"
 
+# --- --list ---
+# The commit guard asks the runner which suites a change selects.
+
+new_repo list; mkdir lib; echo x > lib/a.sh; echo x > lib/b.sh
+COVERS=always stub fast 0 0; COVERS=lib/a.sh stub a 0 0; COVERS=lib/b.sh stub b 0 0; commit base
+echo y >> lib/b.sh; run --since HEAD --list
+check "list: prints only the selected suites' names, one per line" [ "$out" = "$(printf 'b\nfast')" ]
+check "list: exits 0" [ "$code" = 0 ]
+check "list: runs no suite" [ -z "$(ls ran)" ]
+echo x > other.txt; run --list --since HEAD
+check "list: an unmapped file lists every suite, with no other line" [ "$out" = "$(printf 'a\nb\nfast')" ]
+rm lib/a.sh; git rm -q --cached lib/a.sh; run --since HEAD --list
+check "list: a stale header exits non-zero" [ "$code" != 0 ]
+
 [ "$failed" = 0 ] && echo "all passed"
 exit "$failed"

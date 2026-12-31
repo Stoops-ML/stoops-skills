@@ -6,6 +6,7 @@
 #   bash tests/all.sh                 # every suite side by side (the default)
 #   bash tests/all.sh --serial        # one suite at a time, to measure each one's own time
 #   bash tests/all.sh --since <ref>   # only the suites that cover the files changed since <ref>
+#   bash tests/all.sh --list          # print the names of the suites it would run, and run none
 # Each suite's output goes to its own file, so suites never interleave. A run
 # over its budget prints a warning after the summary but keeps its exit code.
 # ALL_BUDGET_FULL and ALL_BUDGET_SELECTIVE override the budgets, for tests.
@@ -30,11 +31,12 @@ BUDGET_SELECTIVE="${ALL_BUDGET_SELECTIVE:-120}"      # seconds, for a selective 
 IGNORE=(.scratch/ docs/ GLOSSARY.md CODING_STANDARDS.md CLAUDE.md .claude-plugin/plugin.json 'tests/page-check.*'
   tests/conform-trial-setup.sh tests/conform-trial-check.sh tests/conform-rerun-check.sh tests/conventions-trial-seed.sh)
 
-usage() { echo "usage: bash tests/all.sh [--serial] [--since <ref>]" >&2; exit 2; }
-serial=0 selective=0 since=""
+usage() { echo "usage: bash tests/all.sh [--serial] [--since <ref>] [--list]" >&2; exit 2; }
+serial=0 selective=0 since="" list=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --serial) serial=1 ;;
+    --list) list=1 ;;
     --since) [ $# -ge 2 ] || usage; selective=1 since="$2"; shift ;;
     *) usage ;;
   esac
@@ -134,6 +136,11 @@ if [ "$selective" = 1 ]; then
   total_suites="${#suites[@]}"; suites=(${selected[@]+"${selected[@]}"})
   # A run that skips no suite is a full run, and is held to the full budget.
   [ "${#skipped[@]}" -gt 0 ] && budget="$BUDGET_SELECTIVE"
+fi
+
+if [ "$list" = 1 ]; then
+  for suite in ${suites[@]+"${suites[@]}"}; do name="${suite##*/}"; echo "${name%.test.sh}"; done
+  exit 0
 fi
 
 # run_suite <path>: runs one suite with its output in $tmp/<name>.out, writes
