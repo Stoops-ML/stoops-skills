@@ -2206,6 +2206,157 @@ def long_names_repo(repo: Path) -> None:
     write(repo / ".scratch/an-unbroken_name_that_goes_on_and_on_far_past_what_a_narrow_page_holds_in_one_line/spec.md", "# Longer\n")
 
 
+# Components
+
+
+def components_repo(repo: Path) -> None:
+    """Root Features and four Components, one nested inside another and one with only closed
+    tickets. `alpha` is a Feature of the root, of `app` and of `app/sub`."""
+    ticket(repo, "alpha", 1, "Root work", "ready-for-agent")
+    write(repo / ".scratch/alpha/spec.md", "# Root alpha\n\nThe quokka.\n")
+    app = repo / "app"
+    ticket(app, "alpha", 1, "Screen work", "ready-for-agent")
+    ticket(app, "alpha", 2, "Screen done", "resolved")
+    write(app / ".scratch/alpha/spec.md", "# App alpha\n\nThe wombat.\n")
+    ticket(app, "beta", 1, "More screen work", "claimed")
+    ticket(app / "sub", "alpha", 1, "Nested work", "ready-for-agent")
+    ticket(repo / "app-x", "gamma", 1, "Other work", "ready-for-agent")
+    write(repo / "app-x/.scratch/planned/map.md", "# Planned\n")
+    ticket(repo / "lib", "old", 1, "Shipped work", "resolved")
+
+
+def outlined(page, list_: str) -> list[str]:
+    """What a list shows, in order: each Component's heading as `# <name>`, each Feature by name."""
+    return page.evaluate(
+        """list => [...document.querySelectorAll(`${list} > .comp, ${list} > a, ${list} > .grp`)]
+             .filter(e => e.checkVisibility())
+             .map(e => e.matches('.comp') ? '# ' + e.textContent : e.querySelector('.name').textContent)""",
+        list_,
+    )
+
+
+def component_box(name: str) -> str:
+    return f'{dropdown("feature")} input[data-component="{name}"]'
+
+
+def box_state(page, name: str) -> str:
+    return page.eval_on_selector(component_box(name), "b => b.indeterminate ? 'partly' : b.checked ? 'ticked' : 'unticked'")
+
+
+APP = ["app/alpha/01", "app/beta/01"]
+ELSEWHERE = ["alpha/01", "app/sub/alpha/01", "app-x/gamma/01"]
+ACROSS = ["alpha/01", *APP, "app/sub/alpha/01", "app-x/gamma/01"]
+
+
+def group_components(browser) -> None:
+    with written_url(components_repo) as url, opened(browser, url) as (page, errors, _):
+        got = outlined(page, "#features")
+        want = ["alpha", "# app", "alpha", "beta", "# app/sub", "alpha", "# app-x", "gamma"]
+        check("components: the sidebar lists Features under their Component, root first", got == want, got)
+        got = page.locator("#features a").evaluate_all("as => as.map(a => a.dataset.feature)")
+        check("components: each sidebar entry is its own Feature", len(set(got)) == 6, got)
+        page.get_by_role("checkbox", name="Hide completed features").uncheck()
+        got = outlined(page, "#features")
+        check("components: a Component with only completed Features has its heading when they show", got == [*want, "# lib", "old"], got)
+
+        got = outlined(page, "#results")
+        want = ["alpha", "# app", "app/alpha", "app/beta", "# app/sub", "app/sub/alpha", "# app-x", "app-x/gamma"]
+        check("components: the main list groups Features under their Component, root first", got == want, got)
+
+        open_dropdown(page, "feature")
+        got = [" ".join(t.split()) for t in page.locator(f"{dropdown('feature')} label").all_inner_texts()]
+        want = ["alpha 1", "app 3", "alpha 2", "beta 1", "app/sub 1", "alpha 1", "app-x 1", "gamma 1", "lib 1", "old 1"]
+        check("components: the Feature filter groups Features under their Component", got == want, got)
+        page.set_checked(component_box("app"), False)
+        got = rows(page), summaries(page)[0]
+        check("components: unticking a Component hides its own Features, not a nested one's", got == (ELSEWHERE, "Feature 4 of 6"), got)
+        got = outlined(page, "#results")
+        check("components: and its heading", "# app" not in got and "# app/sub" in got, got)
+        unticked_at = page.evaluate("location.hash")
+        page.set_checked(component_box("app"), True)
+        got = rows(page)
+        check("components: ticking a Component shows its Features again", got == ACROSS, got)
+        tick(page, "feature", "app/beta", on=False)
+        got = rows(page), box_state(page, "app")
+        want = ["alpha/01", "app/alpha/01", "app/sub/alpha/01", "app-x/gamma/01"], "partly"
+        check("components: a Feature is unticked on its own, and its Component is then partly ticked", got == want, got)
+        page.set_checked(component_box("app"), True)
+        got = rows(page), box_state(page, "app")
+        check("components: ticking a partly ticked Component ticks all of it", got == (ACROSS, "ticked"), got)
+        page.keyboard.press("Escape")
+
+        page.fill("#q", "SUB")
+        got = rows(page)
+        check("components: search matches a Component's name", got == ["app/sub/alpha/01"], got)
+        page.fill("#q", "lib")
+        got = page.inner_text("#results")
+        check("components: and counts its closed tickets", "1 more match in closed tickets" in got, got)
+        page.fill("#q", "app-x")
+        got = found(page)[1]
+        check("components: and finds its Specs and maps", got == ["app-x/planned Map"], got)
+        page.fill("#q", "wombat")
+        got = found(page)[1]
+        check("components: a Spec link names the Component's Feature", got == ["app/alpha Spec"], got)
+        follow(page, page.locator("#results .found a"))
+        got = feature_title(page), "wombat" in page.inner_text("#feature .md")
+        check("components: and opens its Spec, not the root's of the same name", got == ("app/alpha", True), got)
+        follow(page, page.locator("#docs-link"))
+        follow(page, page.get_by_role("link", name="alpha Spec", exact=True))
+        got = feature_title(page), "quokka" in page.inner_text("#feature .md")
+        check("components: the root Feature of that name has its own", got == ("alpha", True), got)
+
+        page.goto("about:blank")
+        page.goto(url + unticked_at)
+        got = rows(page), box_state(page, "app")
+        check("components: the address keeps an unticked Component", got == (ELSEWHERE, "unticked"), (unticked_at, got))
+        press_all(page, "feature")
+        page.set_checked(component_box("app"), True)
+        page.keyboard.press("Escape")
+        got = page.evaluate("location.hash")
+        check("components: the address names a wholly ticked Component", got == "#/?component=app", got)
+        page.reload()
+        got = rows(page)
+        check("components: reload keeps the view", got == APP, got)
+        follow(page, page.locator('#features a[data-feature="app-x/gamma"]'))
+        page.go_back()
+        page.wait_for_function("!location.hash.startsWith('#/feature/')")
+        got = rows(page)
+        check("components: Back keeps the view", got == APP, got)
+        repo = repo_of(url)
+        ticket(repo / "app", "delta", 1, "New work", "ready-for-agent")
+        write_page(repo)
+        page.reload()
+        got = rows(page)
+        check("components: a ticked Component takes in its new Feature", got == [*APP, "app/delta/01"], got)
+
+        every = ["alpha/01", *APP, "app/delta/01", "app/sub/alpha/01", "app-x/gamma/01"]
+        for name, tail, want in (
+            ("a Component", "#/?component=app%2Fsub", ["app/sub/alpha/01"]),
+            ("a Component and a Feature", "#/?component=app-x&feature=alpha", ["alpha/01", "app-x/gamma/01"]),
+            ("a known Component beside an unknown one", "#/?component=nope&component=app-x", ["app-x/gamma/01"]),
+            ("an unknown Component", "#/?component=nope", every),
+            ("an unknown Feature", "#/?feature=nope%2Falpha", every),
+            ("an unknown Feature's page", "#/feature/nope%2Falpha", every),
+        ):
+            page.goto("about:blank")
+            page.goto(url + tail)
+            got = rows(page)
+            check(f"components: an address naming {name}", got == want, got)
+        check("components: no script errors", not errors, errors)
+    with written_url(small_repo) as url, opened(browser, url) as (page, _, _):
+        got = page.locator(".comp, input[data-component], .of-comp").count()
+        check("components: a repo with no Components has no headings or Component boxes", got == 0, got)
+    with written_url(deep_repo) as url, opened(browser, url, NARROW) as (page, _, _):
+        got = page.evaluate(SIDEWAYS)
+        open_dropdown(page, "feature")
+        got += page.evaluate(SIDEWAYS)
+        check(f"components: a long Component name doesn't make the page scroll sideways at {NARROW} px", got == [], got)
+
+
+def deep_repo(repo: Path) -> None:
+    ticket(repo / ("an-unbroken_component_name_that_goes_on_and_on/" * 3), "alpha", 1, "Deep work", "claimed")
+
+
 GROUPS = {
     "docs": group_docs,
     "list": group_list,
@@ -2233,6 +2384,7 @@ GROUPS = {
     "clean": group_clean,
     "narrow": group_narrow,
     "speed": group_speed,
+    "components": group_components,
 }
 
 
