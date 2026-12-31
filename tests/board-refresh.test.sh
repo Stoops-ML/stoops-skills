@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: hooks/board-refresh.sh hooks/hooks.json lib/board-rewrite.sh skills/ticket-board/ lib/tickets.sh
+# Covers: hooks/board-refresh.sh hooks/hooks.json lib/board-rewrite.sh lib/board-changes.pl skills/ticket-board/ lib/tickets.sh
 # Tests hooks/board-refresh.sh, which rewrites the Ticket board's page when the
 # tickets have changed. Each case has its own scratch repo, in a path with spaces,
 # writes a page there with the board script, then feeds the hook an event's JSON on
@@ -262,7 +262,7 @@ settled() {
   if [ -n "$said" ]; then fail "$name" "$said"; return; fi
   for dir in . "$@"; do
     files="$(ls -A "$dir/.scratch/.status" | tr '\n' ' ')"
-    if [ "$files" != ".gitignore index.html version.js " ]; then fail "$name" "files beside the page: $files"; return; fi
+    if [ "$files" != ".gitignore index.html version.js watch " ]; then fail "$name" "files beside the page: $files"; return; fi
   done
   pass "$name"
 }
@@ -352,9 +352,10 @@ c_fails_unwritable() {
   for f in "$dir"/* "$dir/.gitignore"; do
     if (: >> "$f") 2>/dev/null; then chmod -R u+w "$dir"; fail "$1" "setup: $f can still be written"; return; fi
   done
-  # The hook starts perl only to rewrite, so a perl that says it ran shows that one was tried.
+  # The hook starts perl to look and to rewrite, and only the rewrite locks: a perl that says
+  # which it was asked for shows that one was tried.
   local bin="$PWD.bin"; mkdir "$bin"
-  printf '#!/usr/bin/env bash\necho ran > %q; exec %q "$@"\n' "$bin/ran" "$(command -v perl)" > "$bin/perl"; chmod +x "$bin/perl"
+  printf '#!/usr/bin/env bash\n[[ $1 != -MFcntl=* ]] || echo ran > %q; exec %q "$@"\n' "$bin/ran" "$(command -v perl)" > "$bin/perl"; chmod +x "$bin/perl"
   hook_path="$bin:$PATH" fire PostToolUse:Edit
   chmod -R u+w "$dir"
   if [ ! -e "$bin/ran" ]; then fail "$1" "no rewrite was tried: $said"
@@ -510,6 +511,108 @@ reaches "event: from a subdirectory" PostToolUse:Bash "src/deep dir" 'ticket .*/
 queue "event: a repo whose path holds a space and a non-ASCII character" c_odd_path
 queue "event: from a worktree, whose own page is rewritten" c_worktree
 queue "event: a worktree with no page is left alone, and so is the main checkout's page" c_worktree_no_page
+
+# Components: `app`, and `group/libs/core` further down, each there before the page is written.
+# The page's paths are from the repo's root.
+components() {
+  ticket app/.scratch/pay 01 ready-for-agent Pay; ticket app/.scratch/pay 02 ready-for-agent Refund
+  ticket group/libs/core/.scratch/pay 01 ready-for-agent Core; echo '# Core spec' > group/libs/core/.scratch/pay/spec.md
+}
+c_component() { components; c_reaches "$@"; }
+in_component() { queue "$1" c_component "${@:2}"; }
+
+in_component "component: a ticket's status" PostToolUse:Edit . 'ticket app/.*/01-t.md claimed Pay' ticket app/.scratch/pay 01 claimed Pay
+in_component "component: a ticket added, further down" PostToolUse:Write . 'ticket group/libs/core/.*/02-t.md claimed More' ticket group/libs/core/.scratch/pay 02 claimed More
+in_component "component: a ticket renamed" PostToolUse:Bash . 'ticket app/.*/02-new.md .*' mv app/.scratch/pay/issues/02-t.md app/.scratch/pay/issues/02-new.md
+in_component "component: a ticket deleted" PostToolUse:Bash . '!ticket app/.*/02-t.md .*' rm app/.scratch/pay/issues/02-t.md
+in_component "component: a Spec" PostToolUse:Edit . 'text group/.*/spec.md # New spec ' spec '# New spec' group/libs/core/.scratch/pay/spec.md
+in_component "component: a map added" PostToolUse:Write . 'text app/.*/map.md # New map ' spec '# New map' app/.scratch/pay/map.md
+in_component "component: a new Feature" PostToolUse:Write . 'feature app/fresh' ticket app/.scratch/fresh 01 ready-for-agent
+in_component "component: its .scratch/ deleted" PostToolUse:Bash . '!feature app/pay' rm -r app/.scratch
+in_component "component: a folder above it renamed" PostToolUse:Bash . 'feature grouped/libs/core/pay' mv group grouped
+in_component "component: from a session inside it" PostToolUse:Bash "group/libs/core" 'ticket app/.*/01-t.md claimed Pay' ticket app/.scratch/pay 01 claimed Pay
+
+# What appears after the page is written. `group/empty` is a directory that was there all along.
+later() { mkdir -p group/empty; c_reaches "$@"; }
+new() { queue "$1" later "${@:2}"; }
+first_ticket() { ticket "$1/.scratch/fresh" 01 ready-for-agent Fresh; }
+# The hook looks between the .scratch/ appearing and its first ticket.
+scratch_first() { mkdir -p late/.scratch/fresh; fire Stop:; ticket late/.scratch/fresh 01 ready-for-agent Fresh; }
+# Looked once already, so that the page has been checked against what was there.
+looked_first() { fire Stop:; first_ticket group/empty; }
+moved_in() { ticket "$PWD.away/.scratch/old" 01 ready-for-agent Old; sleep 0.2; write_page; mv "$PWD.away" group/came; }
+
+new "new: a Component's first ticket" PostToolUse:Write . 'feature brand/fresh' first_ticket brand
+new "new: a Component several new folders down" PostToolUse:Bash . 'feature a/b/c/fresh' first_ticket a/b/c
+new "new: in a folder that was there, empty" PostToolUse:Write . 'feature group/empty/fresh' first_ticket group/empty
+new "new: in a folder of source, after a look that found nothing" Stop: . 'feature group/empty/fresh' looked_first
+new "new: a .scratch/ that a look saw before its first ticket" PostToolUse:Write . 'feature late/fresh' scratch_first
+new "new: a folder moved in with tickets older than the page" PostToolUse:Bash . 'feature group/came/old' moved_in
+
+# What isn't searched: an ignored folder, a repo of its own, a worktree and installed
+# dependencies. A change there rewrites nothing, whether the folder was there before the page was
+# written or came after.
+unsearched() {
+  local d
+  for d in out nested node_modules/dep .claude/worktrees/w; do ticket "$d/.scratch/copy" 01 ready-for-agent Copy; done
+}
+hidden() { echo 'out/' > .gitignore; git init -q nested; git worktree add -q -b w .claude/worktrees/w; unsearched; }
+change_hidden() {
+  local d
+  for d in out nested node_modules/dep .claude/worktrees/w; do
+    ticket "$d/.scratch/copy" 01 claimed Copy; ticket "$d/.scratch/more" 02 ready-for-agent
+  done
+}
+c_quiet() {   # c_quiet <name> <there before the page | came after it>
+  local was
+  echo 'out/' > .gitignore
+  if [ "$2" = before ]; then hidden; write_page; was="$(version)"; change_hidden
+  else write_page; was="$(version)"; hidden; rm .gitignore; echo 'out/' > .gitignore; change_hidden; fi
+  fire PostToolUse:Bash; fire Stop:
+  if [ "$was" != "$(version)" ]; then fail "$1" "rewritten: $said"$'\n'"$(shown)"; else rewrites "$1"; fi
+}
+queue "quiet: ignored, nested, worktree and dependency folders there before the page" c_quiet before
+queue "quiet: such folders made after the page" c_quiet after
+c_ignore_patterns() {
+  local was; echo 'app/' > .gitignore; components; write_page
+  if shown | grep -q 'feature app/pay'; then fail "$1" "setup: the ignored Component is on the page"; return; fi
+  : > .gitignore; fire PostToolUse:Edit
+  if ! shown | grep -q 'feature app/pay'; then fail "$1" "a Component no longer ignored didn't reach the page: $said"; return; fi
+  echo 'app/' > .gitignore; was="$(version)"; fire Stop:; was="$(version)"
+  ticket app/.scratch/pay 01 claimed Pay; fire PostToolUse:Edit
+  if [ "$was" != "$(version)" ]; then fail "$1" "a change in a Component ignored since rewrote the page"; else rewrites "$1"; fi
+}
+queue "quiet: a change to the ignore patterns is followed both ways" c_ignore_patterns
+# The ignore file is above the folder it ignores, which nothing else changes.
+c_ignore_deleted() {
+  mkdir -p group/libs; echo code > group/libs/kept.ts; echo 'libs/core/' > group/.gitignore; components; write_page
+  rm group/.gitignore; fire PostToolUse:Bash
+  if [ -n "$said" ] || ! shown | grep -qx 'feature group/libs/core/pay'; then fail "$1" "$said"$'\n'"$(shown)"; else rewrites "$1"; fi
+}
+queue "new: a Component no longer ignored once the ignore file is deleted" c_ignore_deleted
+c_old_page() {   # a page written before the list was kept
+  components; write_page; rm .scratch/.status/watch
+  ticket app/.scratch/pay 01 claimed Pay; fire PostToolUse:Edit
+  if ! shown | grep -qx 'ticket app/.*/01-t.md claimed Pay'; then fail "$1" "$said"$'\n'"$(shown)"; else rewrites "$1"; fi
+}
+queue "component: a page with no list beside it" c_old_page
+c_component_fails() {
+  local was; components; write_page; was="$(cksum < "$PAGE")"; stand_in "$FAILS"
+  first_ticket brand; fire PostToolUse:Write
+  if [ "$(starts)" != 1 ]; then fail "$1" "$(starts) rewrites began, 1 expected"; return; fi
+  kept "$1" "$was" || return
+  stand_in 'bash "$REAL_BOARD" "$@"'; fire Stop:
+  if ! shown | grep -qx 'feature brand/fresh'; then fail "$1" "the next check didn't try again"
+  elif [ "$(marks)" != 0 ]; then fail "$1" "the good write didn't clear the failure"
+  else settled "$1"; fi
+}
+queue "failure: of a new Component's rewrite, recorded and tried again" c_component_fails
+c_unchanged_components() {
+  local was; components; write_page; was="$(version)"
+  fire Stop:; echo more >> "src/deep dir/app.ts"; echo new > src/new.ts; fire PostToolUse:Write; fire Stop:
+  if [ "$was" != "$(version)" ]; then fail "$1" "rewritten with no ticket changed"; else rewrites "$1"; fi
+}
+queue "unchanged: Components and new source files rewrite nothing" c_unchanged_components
 
 queue "unchanged: the page isn't rewritten" c_unchanged
 queue "unchanged: a file outside .scratch/ or beside the page doesn't count" c_unchanged_elsewhere

@@ -25,7 +25,8 @@
 # which version.js beside it repeats, so that an open tab can tell it has been
 # rewritten and reload. Each file is replaced whole, and neither until both are written.
 # Once written, the page follows the tickets until it is deleted: hooks/board-refresh.sh
-# runs this script with --html --no-open when something under .scratch/ has changed.
+# runs this script with --html --no-open when something under a .scratch/, the root's or a
+# Component's, has changed. What the hook looks at is listed beside the page (lib/board-changes.pl).
 # The hook adds to version.js that such a rewrite failed; replacing the file clears that.
 # The page's modification time is the moment this run began reading, not when it finished:
 # hooks/board-refresh.sh rewrites the page when the tickets changed after it (the rules are
@@ -72,10 +73,10 @@ records=""
 record() { local r; printf -v r '%s\n' "${@//$'\n'/}"; records+="$r"; }
 # The page is page.html with its @@DATA@@ line replaced by the two elements and @@GENERATED@@
 # by the time, with LF line endings. It is left as it was when anything can't be read.
-write_page() {   # write_page <root> <open> <closed> <start feature or empty> <page.html> <page> <version file> <when reading began>, reading $records on stdin
+write_page() {   # write_page <root> <open> <closed> <start feature or empty> <page.html> <page> <version file> <when reading began> <board-changes.pl>, reading $records on stdin
   perl -MJSON::PP -MTime::HiRes=gettimeofday,sleep,stat,utime -e '
     binmode STDIN; binmode STDOUT;
-    my ($root, $open, $closed, $start, $source, $page, $version_file, $began) = @ARGV;
+    my ($root, $open, $closed, $start, $source, $page, $version_file, $began, $changes) = @ARGV;
     my $js = JSON::PP->new->allow_nonref;
     sub field { my $v = <STDIN>; defined $v or die "board.sh: truncated page data\n"; chomp $v; $v }
     sub json { my $e = $js->encode($_[0]); $e =~ s/</\\u003c/g; $e =~ s/>/\\u003e/g; $e =~ s/&/\\u0026/g; $e }
@@ -196,6 +197,12 @@ write_page() {   # write_page <root> <open> <closed> <start feature or empty> <p
       finish_version($written = $shown);
       replace($version_file);
       $unversioned = 0;
+    }
+    # What the hook looks at to see a change in a Component is brought up to the moment this run
+    # began reading, so that it also knows of one that is removed before the hook first looks.
+    # The page is written either way.
+    if (-e ".git" && open my $in, "<:raw", $changes) {
+      eval(do { local $/; <$in> }) and look_around($began, $began, read_list());
     }
   ' "$@"
 }
@@ -395,7 +402,7 @@ page=.scratch/.status/index.html; version_file=.scratch/.status/version.js
 printf '*\n' > .scratch/.status/.gitignore || exit 1
 # The repo root as the system writes it, but with forward slashes (the page turns them).
 root_shown="$(pwd -W 2>/dev/null || pwd)"
-printf '%s' "$records" | write_page "$root_shown" "$page_open" "$page_closed" "$start" "$here/page.html" "$page" "$version_file" "$began" || exit 1
+printf '%s' "$records" | write_page "$root_shown" "$page_open" "$page_closed" "$start" "$here/page.html" "$page" "$version_file" "$began" "$here/../../lib/board-changes.pl" || exit 1
 page_abs="${root_shown%/}/$page"
 echo
 echo "Page: $page_abs"

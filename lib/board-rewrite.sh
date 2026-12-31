@@ -7,17 +7,15 @@
 # script is found from it. Sourcing starts no process, changed one, and rewrite prints nothing.
 #
 # Only the board script writes the page or knows what is in it. It sets the page's
-# modification time to the moment it began reading, so anything under .scratch/
-# that changed after that moment may not be on the page yet.
+# modification time to the moment it began reading, so anything under a .scratch/,
+# the root's or a Component's, that changed after that moment may not be on the page
+# yet. What is looked at, and how, is in lib/board-changes.pl.
 
 page=.scratch/.status/index.html
 board="${BASH_SOURCE[0]%/*}/../skills/ticket-board/board.sh"
+changes="${BASH_SOURCE[0]%/*}/board-changes.pl"
 
-# Directories count too: they change when a file in them is added, renamed or deleted. This
-# compares the time of the last change of any kind (ctime), since a file copied over another
-# can bring an old modification time with it. Three levels reach a feature's issues/*.md.
-find_changed=(find -L .scratch -maxdepth 3 -path .scratch/.status -prune -o \( -type d -o -name '*.md' \) -cnewer "$page" -print)
-changed() { [ -n "$("${find_changed[@]}")" ]; }
+changed() { perl "$changes" </dev/null >/dev/null 2>&1; }
 
 # A rewrite takes about 3 s. One still going after this many seconds has hung: it is stopped
 # with everything it started. (The variable is for the tests.)
@@ -28,8 +26,8 @@ rewrite_again=3
 
 # rewrite: runs the board script, unless another run is. Fails when it didn't rewrite the page.
 # Once the board script has rewritten the page and the claim is let go, it looks again itself, as
-# changed does but with no process start, and returns 3 when something changed meanwhile, so that
-# the caller rewrites again without starting a find (rewrite_again).
+# changed does but with no process start of its own, and returns 3 when something changed
+# meanwhile, so that the caller rewrites again without looking first (rewrite_again).
 # The claim is a lock on a file that is always beside the page, so it leaves nothing behind.
 # The system drops it when the process holding it ends, however it ends: a dead run's claim
 # is free at once, and a live run's is never taken, however slow.
@@ -45,33 +43,16 @@ rewrite_again=3
 # with nothing left to rewrite there is none either, since no later check would clear it.
 rewrite() {
   perl -MFcntl=:flock -MPOSIX=:sys_wait_h -e '
-    use Time::HiRes ();
-    my ($claim_file, $version_file, $give_up, $again, $find_words) = splice @ARGV, 0, 5;
-    my @find_changed = splice @ARGV, 0, $find_words;
-    my @board = @ARGV;
-    # What find_changed finds, read here: under .scratch/ (links followed) to three levels, less
-    # .scratch/.status, a directory or *.md file whose last change came after the page was written.
-    sub changed_since_page {
-      my $since = (Time::HiRes::stat ".scratch/.status/index.html")[9] // return 0;
-      my @look = ([".scratch", 0]);
-      while (my $at = shift @look) {
-        my ($path, $depth) = @$at;
-        return 1 if (-d $path || $path =~ /\.md\z/) && (Time::HiRes::stat $path)[10] > $since;
-        next unless -d $path && $depth < 3 && opendir my $dir, $path;
-        for (readdir $dir) {
-          next if $_ eq "." || $_ eq "..";
-          push @look, ["$path/$_", $depth + 1] unless "$path/$_" eq ".scratch/.status";
-        }
-      }
-      0
-    }
+    my ($claim_file, $version_file, $give_up, $again, $changes, @board) = @ARGV;
+    # board_changed, as the hook runs it: loaded into this process, so that looking again starts none.
+    open my $source, "<:raw", $changes or exit 1;
+    eval(do { local $/; <$source> }) or die $@;
+    close $source;
     sub failed {
       if (open my $version, "+>>", $version_file) {
         seek $version, 0, 0;
         my $recorded = grep /failed = true/, <$version>;
-        my $changed;
-        if (open my $found, "-|", @find_changed) { $changed = <$found> }
-        print $version "(window.boardLatest = window.boardLatest || {}).failed = true;\n" if defined $changed && !$recorded;
+        print $version "(window.boardLatest = window.boardLatest || {}).failed = true;\n" if board_changed() && !$recorded;
         close $version;
       }
       exit 1;
@@ -99,7 +80,7 @@ rewrite() {
     alarm 0;
     failed() if $code;
     close $claim;
-    exit(changed_since_page() ? $again : 0);
-  ' .scratch/.status/.gitignore .scratch/.status/version.js "$give_up" "$rewrite_again" "${#find_changed[@]}" "${find_changed[@]}" \
+    exit(board_changed() ? $again : 0);
+  ' .scratch/.status/.gitignore .scratch/.status/version.js "$give_up" "$rewrite_again" "$changes" \
     bash --noprofile --norc "$board" --html --no-open </dev/null >/dev/null 2>&1
 }
