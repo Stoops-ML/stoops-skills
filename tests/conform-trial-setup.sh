@@ -8,9 +8,11 @@
 # plugin's current format and two open items (a third with --legacy, naming the
 # legacy doc), for the retire step (step 9). There req-aut-002 carries AUTH-13
 # but states only part of that section, so the coverage pass must not count it.
-# Pass --v12 for the same repo as the previous version left it (frozen text in
-# tests/fixtures/, no Paths column, a retired Area), for the upgrade that adds
-# Area paths; add --no-progress to leave out progress.md. Not with --legacy.
+# Pass --from <version> for the same repo as that format version left it, plus a
+# retired Area, for trials of upgrades. It is built from that version's frozen
+# copies in tests/fixtures/ (README, CLAUDE.md section and review text), with a
+# Paths column only if its README has one; a version lacking a copy builds
+# nothing. Add --no-progress to leave out progress.md. Not with --legacy.
 # The source repos' tests/test_auth.py has one test that asserts its behaviour
 # (audit) and three that don't, for the drafting step.
 # Pass --empty for a repo with no source (docs and Matt's setup only), for the
@@ -24,12 +26,19 @@
 # Add --standards (likewise) for a repo with its own CODING_STANDARDS.md, holding
 # no ## Requirements section, for the append offer on install and (with
 # --installed) on upgrade.
-#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --v12 | --empty] [--adrs] [--legacy] [--standards] [--no-progress]
+#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --from <version> | --empty] [--adrs] [--legacy] [--standards] [--no-progress]
 
 set -eu
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --v12 | --empty] [--adrs] [--legacy] [--standards] [--no-progress]}"
-case " $* " in *" --v12 "*) case " $* " in *" --legacy "*) echo "--v12 does not combine with --legacy" >&2; exit 1 ;; esac ;; esac
+dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --from <version> | --empty] [--adrs] [--legacy] [--standards] [--no-progress]}"
+case " $* " in *" --from "*)
+  [ "${2:-}" = "--from" ] || { echo "--from goes right after the directory" >&2; exit 1; }
+  case " $* " in *" --legacy "*) echo "--from does not combine with --legacy" >&2; exit 1 ;; esac
+  from="${3:?--from needs a format version, such as 13}"
+  for f in requirements-readme claude-md-section coding-standards-requirements; do
+    [ -f "$ROOT/tests/fixtures/$f.v$from.md" ] || { echo "no frozen copy of format v$from: tests/fixtures/$f.v$from.md is missing" >&2; exit 1; }
+  done ;;
+esac
 case " $* " in *" --legacy "*) case " $* " in *" --empty "*) echo "--legacy needs source; it does not combine with --empty" >&2; exit 1 ;; esac ;; esac
 [ ! -e "$dir" ] || { echo "$dir already exists" >&2; exit 1; }
 mkdir -p "$dir"
@@ -252,16 +261,19 @@ fi
 # --reviewed: every Area reviewed, at the plugin's current format, as the last
 # Area's commit leaves a repo. With --legacy, progress.md lists the fixture doc
 # as pending and aut's area file pins a Source: to it, for the retire step.
-if [ "${2:-}" = "--reviewed" ] || [ "${2:-}" = "--v12" ]; then
-  if [ "$2" = "--v12" ]; then
+if [ "${2:-}" = "--reviewed" ] || [ "${2:-}" = "--from" ]; then
+  if [ "$2" = "--from" ]; then
     F="$ROOT/tests/fixtures"
-    readme_t="$F/requirements-readme.v12.md"; section_t="$F/claude-md-section.v12.md"; review_t="$F/coding-standards-requirements.v12.md"
-    rows='| aut | Authentication | authentication.md | Sign-in |\n| bil | Billing | billing.md | Charges |\n| cfg | Configuration | configuration.md | Settings |\n| exp | Export (retired) | export.md | Nightly export |'
+    readme_t="$F/requirements-readme.v$from.md"; section_t="$F/claude-md-section.v$from.md"; review_t="$F/coding-standards-requirements.v$from.md"
   else
     T="$ROOT/templates"
     readme_t="$T/requirements-readme.md"; section_t="$T/claude-md-section.md"; review_t="$T/coding-standards-requirements.md"
-    rows='| aut | Authentication | authentication.md | Sign-in | /src/auth/ |\n| bil | Billing | billing.md | Charges | /src/billing/ |\n| cfg | Configuration | configuration.md | Settings | /src/config/ |'
   fi
+  # One row per Area, with a paths cell when that README's table has the column.
+  paths=""; if tr -d '\r' < "$readme_t" | grep -q '^| Code .*| Paths |$'; then paths=1; fi
+  row() { printf '| %s | %s | %s | %s |' "$1" "$2" "$3" "$4"; [ -z "$paths" ] || printf ' %s' "${5:+$5 }|"; }
+  rows="$(row aut Authentication authentication.md Sign-in /src/auth/)\n$(row bil Billing billing.md Charges /src/billing/)\n$(row cfg Configuration configuration.md Settings /src/config/)"
+  [ "$2" = "--reviewed" ] || rows="$rows\n$(row exp 'Export (retired)' export.md 'Nightly export' '')"
   ver="$(grep -o -m1 'stoops-skills:format v[0-9]*' "$readme_t" | grep -o 'v[0-9]*$')"
   init="$(git rev-parse HEAD)"
   mkdir -p docs/requirements .scratch/conform/issues

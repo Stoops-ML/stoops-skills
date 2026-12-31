@@ -56,12 +56,23 @@ tpl_v="$(lines "$readme" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 
 skill_v="$(lines "$ROOT/skills/conform/SKILL.md" | grep -o -m1 'Format version: v[0-9]*' | grep -o 'v[0-9]*$')"
 fixture_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v1.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
 [ -n "$tpl_v" ] && [ "$tpl_v" = "$skill_v" ] && ok "SKILL.md progress example version matches the README template ($tpl_v)" || fail "format version: template '$tpl_v', SKILL.md progress example '$skill_v'"
-[ "$tpl_v" = v14 ] && ok "format version is v14" || fail "format version is '$tpl_v', want v14"
-# Earlier versions' installed text, kept so an upgrade can be tried from it.
-for v in v12 v13; do
-  frozen_v="$(lines "$ROOT/tests/fixtures/requirements-readme.$v.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
-  [ "$frozen_v" = "$v" ] && [ -f "$ROOT/tests/fixtures/claude-md-section.$v.md" ] && [ -f "$ROOT/tests/fixtures/coding-standards-requirements.$v.md" ] && ok "frozen $v README, CLAUDE.md section and review text fixtures exist" || fail "tests/fixtures must hold frozen $v copies of the README, the CLAUDE.md section and the review text"
-done
+# A format bump freezes the installed text of the version it leaves, so that an upgrade
+# can be tried from it (conform-trial-setup.sh --from). The previous version is worked
+# out from the template's, so a bump that freezes nothing fails here.
+if [ -n "$tpl_v" ]; then
+  prev="v$((${tpl_v#v} - 1))"
+  for f in requirements-readme claude-md-section coding-standards-requirements; do
+    frozen="tests/fixtures/$f.$prev.md"
+    [ -f "$ROOT/$frozen" ] && ok "frozen $prev copy exists: $frozen" || fail "$frozen is missing: freeze the $prev installed text there"
+  done
+  frozen="tests/fixtures/requirements-readme.$prev.md"
+  if [ -f "$ROOT/$frozen" ]; then
+    frozen_v="$(lines "$ROOT/$frozen" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
+    [ "$frozen_v" = "$prev" ] && ok "$frozen carries $prev" || fail "$frozen carries format '$frozen_v', want $prev"
+  fi
+else
+  fail "no format version in the README template, so no previous version to check"
+fi
 # A Legacy ID is frozen history; a retired old ID's replacement is recorded in the old scheme (issue #5).
 legacy_attr="$(lines "$readme" | grep -F -- '- **Legacy ID**')"
 echo "$legacy_attr" | grep -q -F 'stays as written' && echo "$legacy_attr" | grep -q -F 'retires' && echo "$legacy_attr" | grep -q -F '`Replaced by:`' && ok "README says a Legacy ID stays as written and a retired one's replacement goes in the old scheme" || fail 'README must have a Legacy ID bullet saying it stays as written when the old scheme retires it, and to record the replacement there (`Replaced by:`)'
