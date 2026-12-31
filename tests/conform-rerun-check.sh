@@ -10,7 +10,7 @@
 #   same     fully conformed at the plugin's version: nothing changed, no commit
 #   upgrade  format version bumped: README format span and CLAUDE.md section
 #            replaced, area table and ## Conventions untouched; a table with no
-#            Paths column gains one (repo built with --installed or --v12): each
+#            Paths column gains one (repo built with --installed or --from 12): each
 #            live Area's cell claims its own source and no other's, a retired or
 #            declined Area's cell is empty (name the declined codes after
 #            <case>), progress.md agrees with the cells, .drift-ignore is as it

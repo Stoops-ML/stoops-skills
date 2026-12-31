@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: hooks/drift-check.sh hooks/hooks.json lib/req-check.sh lib/trace-check.sh lib/paths.sh lib/test-patterns.gitignore
+# Covers: hooks/drift-check.sh hooks/hooks.json lib/req-check.sh lib/trace-check.sh lib/paths.sh lib/test-patterns.gitignore lib/*.pl
 # Tests for the drift check hook (hooks/drift-check.sh).
 #
 # Each case works in its own throwaway git repo, pipes the PreToolUse JSON
@@ -96,6 +96,7 @@ case_start() {
   fi
   CURRENT="$name"
   CASE_FAILED=0
+  CASE_START=$SECONDS
   REPO="$WORK/repo-$SEEN"
   cp -r "$FIXTURES/$fixture" "$REPO"
   cd "$REPO" || exit 1
@@ -103,6 +104,7 @@ case_start() {
 
 case_end() {
   cd "$WORK" || exit 1
+  printf '%d %s\n' "$((SECONDS - CASE_START))" "$CURRENT" > "$WORK/case-$SEEN.took"
   if [ "$CASE_FAILED" -eq 0 ]; then
     PASSED=$((PASSED + 1))
     echo "ok   - $CURRENT"
@@ -126,11 +128,18 @@ adopt() {
   git commit -q -m 'Adopt requirements'
 }
 
+# A README whose Area table gives aut the file auth.md.
+auth_table() {
+  printf '# Requirements\n\n## Areas\n\n| Code | Area | File | Scope |\n|---|---|---|---|\n| aut | Authentication | auth.md | Sign-in. |\n'
+}
+
 # restored: a fix that brings code back in line with an unchanged requirement.
-# Commit an auth area with req-aut-004 active and req-aut-002 retired.
+# Commit an auth area with req-aut-004 active and req-aut-002 retired, and the
+# Area table row that gives aut that file (no paths, so it owns no source).
 restored_repo() {
+  auth_table > docs/requirements/README.md
   printf '# Auth\n\n## Requirements\n\n### req-aut-004: Lock after failures\n\n### ~~req-aut-002~~: Old (retired)\n' > docs/requirements/auth.md
-  git add docs/requirements/auth.md
+  git add docs/requirements
   git commit -q -m 'Add auth area'
 }
 
@@ -210,8 +219,20 @@ print_file() {
   while IFS= read -r line; do printf '%s\n' "$line"; LAST_LINE="$line"; done < "$1"
 }
 
+# print_slowest: the five cases that took longest, in whole seconds. A case
+# much slower than the rest holds a worker while the others run out of work.
+print_slowest() {
+  local took name
+  echo
+  echo "Slowest cases:"
+  cat "$WORK"/case-*.took | sort -rn | head -n 5 | while read -r took name; do
+    printf '%5ds  %s\n' "$took" "$name"
+  done
+}
+
 # print_summary <passed> <failed> <skipped>: the closing lines and the status.
 print_summary() {
+  [ $(($1 + $2)) -eq 0 ] || print_slowest
   echo
   echo "$1 passed, $2 failed, $3 skipped"
   if [ $(($1 + $2)) -eq 0 ]; then
@@ -343,24 +364,46 @@ run_hook_with_git() {
   PATH="$path"
 }
 
+BS='\'
+NATIVE_WORK=""
+if command -v cygpath >/dev/null 2>&1; then NATIVE_WORK="$(cygpath -w "$WORK")"; fi
+
+# json_string <text>: sets JSON to <text> as a quoted JSON string. Text outside
+# ASCII is passed through as the UTF-8 it is.
+json_string() {
+  local s="$1" i ch code
+  s="${s//"$BS"/"$BS$BS"}"
+  s="${s//\"/"$BS"\"}"
+  s="${s//$'\n'/"${BS}n"}"
+  s="${s//$'\r'/"${BS}r"}"
+  s="${s//$'\t'/"${BS}t"}"
+  if [[ "$s" == *[$'\001'-$'\037']* ]]; then
+    for ((i = 1; i < 32; i++)); do
+      printf -v code '%04x' "$i"
+      printf -v ch "\\u$code"
+      s="${s//"$ch"/"${BS}u$code"}"
+    done
+  fi
+  JSON="\"$s\""
+}
+
 # Run the hook as Claude Code would for tool $1 with command $2.
 # Sets HOOK_STATUS, HOOK_STDOUT, DECISION (allow|deny) and REASON.
 run_hook() {
   local tool="$1" command="$2" input cwd
   # Claude Code sends a native path: C:\Users\... on Windows.
-  cwd="$(pwd)"
-  if command -v cygpath >/dev/null 2>&1; then cwd="$(cygpath -w "$cwd")"; fi
-  input="$(TOOL="$tool" COMMAND="$command" CWD="$cwd" perl -MJSON::PP -e '
-    binmode STDOUT, ":encoding(UTF-8)";
-    use Encode qw(decode);
-    print JSON::PP->new->canonical->encode({
-      session_id      => "test",
-      cwd             => decode("UTF-8", $ENV{CWD}),
-      hook_event_name => "PreToolUse",
-      tool_name       => $ENV{TOOL},
-      tool_input      => { command => decode("UTF-8", $ENV{COMMAND}), description => "test" },
-    });
-  ')"
+  cwd="$PWD"
+  if [ -n "$NATIVE_WORK" ] && [[ "$cwd" == "$WORK"/* ]]; then
+    cwd="$NATIVE_WORK${cwd#"$WORK"}"
+    cwd="${cwd//\//$BS}"
+  elif [ -n "$NATIVE_WORK" ]; then
+    cwd="$(cygpath -w "$cwd")"
+  fi
+  # Encoded in bash: a perl per call to do it slows the smoke cases, which the
+  # commit guard waits on.
+  json_string "$command"; command="$JSON"
+  json_string "$cwd"
+  input="{\"cwd\":$JSON,\"hook_event_name\":\"PreToolUse\",\"session_id\":\"test\",\"tool_input\":{\"command\":$command,\"description\":\"test\"},\"tool_name\":\"$tool\"}"
   HOOK_STDOUT="$(printf '%s' "$input" | bash "$HOOK")"
   HOOK_STATUS=$?
   decode_output
@@ -397,9 +440,13 @@ assert_deny() {
   if [ "$HOOK_STATUS" -ne 0 ]; then fail "expected deny, hook exited $HOOK_STATUS"; return; fi
   if [ "$DECISION" != deny ]; then fail "expected deny, got $DECISION"; return; fi
   if [ "$REASON" != "$1" ]; then
-    fail "wrong deny message"
-    fail "  expected: $1"
-    fail "  actual:   $REASON"
+    # The messages are long, so show each from just before where they differ.
+    local at=0 from
+    while [ "${1:at:1}" = "${REASON:at:1}" ]; do at=$((at + 1)); done
+    from=$((at > 30 ? at - 30 : 0))
+    fail "wrong deny message, differing at character $at"
+    fail "  expected: ${1:from:150}"
+    fail "  actual:   ${REASON:from:150}"
   fi
 }
 
@@ -408,7 +455,8 @@ deny_1() {
 }
 DENY_UNSEEABLE='Drift check can'\''t see what this commit will include. Stage files with git add in a separate command, then run git commit -m "…" with no paths and no -a.'
 DENY_NO_MESSAGE='Drift check needs the commit message up front. Pass it with -m or -F (or -C / --no-edit).'
-DENY_TRAILER='The Requirements trailer must be in the message'\''s final trailer block and give a reason of at least three words: "Requirements: unchanged — <reason>", or "Requirements: unchanged (xxx) — <reason>" for one Area.'
+DENY_TRAILER='The Requirements trailer must be in one of the message'\''s closing paragraphs (trailer lines only, with no prose after them) and give a reason of at least three words: "Requirements: unchanged — <reason>", or "Requirements: unchanged (xxx) — <reason>" for one Area.'
+DENY_RESTORED='The restored trailer must be in one of the message'\''s closing paragraphs (trailer lines only, with no prose after them) and name a Requirement ID: "Requirements: restored — req-xxx-nnn".'
 
 # Message 1 as worded for a commit that finishes a merge.
 deny_merge() {
@@ -1014,9 +1062,11 @@ git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x
     BARE=$'Rename helper\n\nSays "why", it\'s done.'
     TRAILED="$BARE"$'\n\n'"$TRAILER"
 
-    if case_start "smoke: $TOOL: heredoc: the message of a commit fed by one is read" adopted; then
-      stage src/app.ts
-      for OPTION in '-F -' '-qF -' '--file=-'; do
+    # A case per option: together they are the slowest of the smoke cases, and
+    # apart they run side by side.
+    for OPTION in '-F -' '-qF -' '--file=-'; do
+      if case_start "smoke: $TOOL: heredoc: the message of a commit fed by one is read, $OPTION" adopted; then
+        stage src/app.ts
         for OPENER in "<<'EOF'" '<<"EOF"' '<<\EOF' '<<EOF' "<<-'EOF'" '<<-"EOF"' '<<-\EOF' '<<-EOF'; do
           CLOSE=EOF
           case "$OPENER" in '<<-'*) CLOSE=$'\tEOF' ;; esac
@@ -1025,7 +1075,12 @@ git commit -m x' 'f() { cd ..; }; git commit -m x' 'cd .. | cat; git commit -m x
           feed "git commit $OPTION" "$OPENER" "$BARE" "$CLOSE"
           assert_deny "$(deny_1 'src/app.ts')"
         done
-      done
+        case_end
+      fi
+    done
+
+    if case_start "smoke: $TOOL: heredoc: a fed message with tabs stripped, or CRLF line ends, is read" adopted; then
+      stage src/app.ts
       # <<- strips the tabs, so an indented message has its trailer.
       feed 'git commit -F -' "<<-'EOF'" $'\tRename helper\n\t\n\t'"$TRAILER" $'\tEOF'
       assert_allow
@@ -1218,7 +1273,7 @@ Co-Authored-By: Someone <someone@example.com>
     case_end
   fi
 
-  if case_start "$TOOL: message: the multi-line form with the trailer outside the final block is denied" adopted; then
+  if case_start "$TOOL: message: the multi-line form with the trailer above the attribution lines passes" adopted; then
     stage src/app.ts
     if [ "$TOOL" = Bash ]; then
       run_hook "$TOOL" 'git commit -m "$(cat <<'\''EOF'\''
@@ -1236,6 +1291,30 @@ Add app
 Requirements: unchanged — pure rename, no behaviour
 
 Co-Authored-By: Someone <someone@example.com>
+'@; git log -1"
+    fi
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: message: the multi-line form with prose after the trailer is denied" adopted; then
+    stage src/app.ts
+    if [ "$TOOL" = Bash ]; then
+      run_hook "$TOOL" 'git commit -m "$(cat <<'\''EOF'\''
+Add app
+
+Requirements: unchanged — pure rename, no behaviour
+
+Some closing prose.
+EOF
+)" && git log -1'
+    else
+      run_hook "$TOOL" "git commit -m @'
+Add app
+
+Requirements: unchanged — pure rename, no behaviour
+
+Some closing prose.
 '@; git log -1"
     fi
     assert_deny "$DENY_TRAILER"
@@ -1257,7 +1336,7 @@ Co-Authored-By: Someone <someone@example.com>
     case_end
   fi
 
-  if case_start "$TOOL: message: --trailer joins an existing final trailer block" adopted; then
+  if case_start "$TOOL: message: --trailer joins an existing trailer paragraph" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour" --trailer "Co-Authored-By: Someone <s@example.com>"'
     assert_allow
@@ -1362,7 +1441,7 @@ EOF
 
   # --- trailer ---
 
-  if case_start "$TOOL: trailer: other trailers after it in the final block still count" adopted; then
+  if case_start "$TOOL: trailer: other trailers after it in its paragraph still count" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour
 Co-Authored-By: Someone <someone@example.com>"'
@@ -1394,7 +1473,7 @@ Requirements: unchanged — pure rename, no behaviour"'
     case_end
   fi
 
-  if case_start "$TOOL: trailer: as the subject line alone it is not a trailer block, message 4" adopted; then
+  if case_start "$TOOL: trailer: as the subject line alone it is not a closing paragraph, message 4" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Requirements: unchanged — pure rename, no behaviour"'
     assert_deny "$DENY_TRAILER"
@@ -1436,6 +1515,29 @@ Requirements: unchanged — pure rename, no behaviour"'
     case_end
   fi
 
+  if case_start "$TOOL: restored: a requirement with a plain heading and Status: retired is denied" restored; then
+    printf '# Auth\n\n## Requirements\n\n### req-aut-004: Lock\n\nThe system shall lock.\n\n- Status: retired\n' > docs/requirements/auth.md
+    git add docs/requirements/auth.md
+    git commit -q -m 'Retire by status'
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004"'
+    assert_deny 'The restored trailer names req-aut-004, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
+    case_end
+  fi
+
+  # A requirement with no Status line stays active, whatever a later one says.
+  if case_start "$TOOL: restored: a proposed, approved or implemented requirement passes" restored; then
+    printf '# Auth\r\n\r\n## Requirements\r\n\r\n### req-aut-005: A\r\n\r\n- Status: proposed\r\n\r\n### req-aut-006: B\r\n\r\n- Status: approved\r\n\r\n### req-aut-007: C\r\n\r\n- Status: implemented\r\n\r\n### req-aut-008: D\r\n\r\n### req-aut-009: E\r\n\r\n- Status: retired\r\n' > docs/requirements/auth.md
+    git add docs/requirements/auth.md
+    git commit -q -m 'Statuses'
+    stage src/app.ts
+    for ID in 005 006 007 008; do
+      run_hook "$TOOL" "git commit -m \"fix(app): obey\" -m \"Requirements: restored — req-aut-$ID\""
+      assert_allow
+    done
+    case_end
+  fi
+
   if case_start "$TOOL: restored: an ID that appears only as an example in README.md is denied" restored; then
     stage src/app.ts
     printf '### req-aut-003: Example\n' >> docs/requirements/README.md
@@ -1447,17 +1549,69 @@ Requirements: unchanged — pure rename, no behaviour"'
     case_end
   fi
 
-  if case_start "$TOOL: restored: a trailer with no ID is denied" restored; then
+  if case_start "$TOOL: restored: a requirement outside the area file the Area table gives for its code is denied" restored; then
+    printf '# Billing\n\n## Requirements\n\n### req-aut-007: Elsewhere\n\n### req-bil-001: Charge\n' > docs/requirements/billing.md
+    git add docs/requirements/billing.md
+    git commit -q -m 'Add billing'
     stage src/app.ts
-    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — the lock requirement"'
-    assert_deny 'The restored trailer must be in the message'\''s final trailer block and name a Requirement ID: "Requirements: restored — req-xxx-nnn".'
+    for ID in req-aut-007 req-bil-001; do
+      run_hook "$TOOL" "git commit -m \"fix(app): obey\" -m \"Requirements: restored — $ID\""
+      assert_deny "The restored trailer names $ID, which is not an active requirement in docs/requirements/. Name the requirement the fix restores."
+    done
     case_end
   fi
 
-  if case_start "$TOOL: restored: a trailer outside the final block is denied" restored; then
+  if case_start "$TOOL: restored: an area file that can't be parsed denies with the parse error" restored; then
+    printf '# Auth\n\n### req-aut-004: Lock\n\n### req-aut-005 No colon\n' > docs/requirements/auth.md
+    git add docs/requirements/auth.md
+    git commit -q -m 'Break the heading'
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004"'
+    assert_deny "Drift check can't look up req-aut-004, which the restored trailer names: its area file at HEAD can't be parsed (docs/requirements/auth.md:5: cannot parse requirement heading: ### req-aut-005 No colon). Fix that file, commit the fix, then make this commit."
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: a table row naming a file that isn't an area file holds nothing" restored; then
+    mkdir -p docs/requirements/sub
+    printf '# Sub\n\n### req-sub-001: Nested\n' > docs/requirements/sub/sub.md
+    printf '# Outside\n\n### req-out-001: Outside\n' > docs/outside.md
+    printf '# Text\n\n### req-txt-001: Text\n' > docs/requirements/notes.txt
+    printf '# Requirements\n\n### req-rea-001: Example\n\n## Areas\n\n| Code | Area | File | Scope |\n|---|---|---|---|\n| rea | R | README.md | x |\n| sub | S | sub/sub.md | x |\n| out | O | ../outside.md | x |\n| txt | T | notes.txt | x |\n' > docs/requirements/README.md
+    git add docs
+    git commit -q -m 'Odd rows'
+    stage src/app.ts
+    for ID in req-rea-001 req-sub-001 req-out-001 req-txt-001; do
+      run_hook "$TOOL" "git commit -m \"fix(app): obey\" -m \"Requirements: restored — $ID\""
+      assert_deny "The restored trailer names $ID, which is not an active requirement in docs/requirements/. Name the requirement the fix restores."
+    done
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: a number that isn't three digits is accepted" restored; then
+    printf '# Auth\n\n### req-aut-1000: Past 999\n\n### req-aut-7: Short\n' > docs/requirements/auth.md
+    git add docs/requirements/auth.md
+    git commit -q -m 'Wide IDs'
+    stage src/app.ts
+    for ID in req-aut-1000 req-aut-7; do
+      run_hook "$TOOL" "git commit -m \"fix(app): obey\" -m \"Requirements: restored — $ID\""
+      assert_allow
+    done
+    run_hook "$TOOL" 'git commit -m "fix(app): obey" -m "Requirements: restored — req-aut-100"'
+    assert_deny 'The restored trailer names req-aut-100, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: a trailer with no ID is denied" restored; then
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — the lock requirement"'
+    assert_deny "$DENY_RESTORED"
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: a trailer with prose after it is denied" restored; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004" -m "Some closing prose."'
-    assert_deny 'The restored trailer must be in the message'\''s final trailer block and name a Requirement ID: "Requirements: restored — req-xxx-nnn".'
+    assert_deny "$DENY_RESTORED"
     case_end
   fi
 
@@ -1495,6 +1649,40 @@ Requirements: restored — req-aut-004"'
     git commit -q -m 'Fix' -m 'Requirements: restored — req-aut-004'
     stage src/app.ts
     run_hook "$TOOL" 'git commit --amend --no-edit'
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: trailer: unchanged and restored count in any closing paragraph" restored; then
+    stage src/app.ts
+    for LINE in "$TRAILER" 'Requirements: unchanged (aut) — pure rename, no behaviour' 'Requirements: restored — req-aut-004'; do
+      run_hook "$TOOL" "git commit -m 'Fix' -m 'Body.' -m '$LINE' -m 'Co-Authored-By: A <a@example.com>' -m 'Claude-Session: https://example.com/s'"
+      assert_allow
+      run_hook "$TOOL" "git commit -m 'Fix' -m 'Refs: 12' -m '$LINE' -m 'Co-Authored-By: A <a@example.com>'"
+      assert_allow
+    done
+    case_end
+  fi
+
+  if case_start "$TOOL: trailer: a bad trailer in a closing paragraph above the last is denied" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" "git commit -m 'Fix' -m 'Requirements: unchanged — pure rename' -m 'Co-Authored-By: A <a@example.com>'"
+    assert_deny "$DENY_TRAILER"
+    case_end
+  fi
+
+  if case_start "$TOOL: trailer: the subject is never a closing paragraph" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" "git commit -m '$TRAILER' -m 'Co-Authored-By: A <a@example.com>'"
+    assert_deny "$DENY_TRAILER"
+    case_end
+  fi
+
+  if case_start "$TOOL: trailer: --trailer joins the last closing paragraph, and both count" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" "git commit -m 'Fix' -m '$TRAILER' -m 'Co-Authored-By: A <a@example.com>' --trailer 'Claude-Session: https://example.com/s'"
+    assert_allow
+    run_hook "$TOOL" "git commit -m 'Fix' -m 'Co-Authored-By: A <a@example.com>' --trailer '$TRAILER'"
     assert_allow
     case_end
   fi
@@ -1595,19 +1783,79 @@ if case_start "early exit: a failure to read the input blocks" adopted; then
   case_end
 fi
 
+# plugin_copy <dir>: the hook and lib/, as installed.
+plugin_copy() {
+  mkdir -p "$1/hooks"
+  cp "$HOOK" "$1/hooks/"
+  cp -r "$ROOT/lib" "$1/"
+}
+
 # The test-file patterns come from lib/test-patterns.gitignore. A copy of the
 # hook whose lib/ lacks a readable one must deny a source commit, not allow it.
 for BROKEN in missing unreadable; do
   if case_start "test patterns $BROKEN: a commit staging a test file is denied" adopted; then
     PLUGIN="$WORK/plugin-$BROKEN"
-    mkdir -p "$PLUGIN/hooks" "$PLUGIN/lib"
-    cp "$HOOK" "$PLUGIN/hooks/"
-    cp "$ROOT/lib/paths.sh" "$PLUGIN/lib/"
+    plugin_copy "$PLUGIN"
+    rm "$PLUGIN/lib/test-patterns.gitignore"
     # A directory in the file's place: it exists, but cat can't read it.
     [ "$BROKEN" = unreadable ] && mkdir "$PLUGIN/lib/test-patterns.gitignore"
     stage tests/a.py
     HOOK="$PLUGIN/hooks/drift-check.sh" run_hook Bash 'git commit -m "Tidy"'
     assert_deny "Drift check can't read its test-file patterns (lib/test-patterns.gitignore in the plugin). Reinstall the plugin."
+    case_end
+  fi
+done
+
+# assert_broken_program <file>: the hook blocked, saying it can't read lib/<file>.
+# Exit 2 is Claude Code's deny, with stderr, here in $REPO.err, as the reason.
+assert_broken_program() {
+  local want got
+  [ "$HOOK_STATUS" -eq 2 ] || fail "expected exit 2, got $HOOK_STATUS ($DECISION)"
+  want="Drift check can't read its program file (lib/$1 in the plugin). Reinstall the plugin."
+  got="$(cat "$REPO.err")"
+  [ "$got" = "$want" ] || fail "expected stderr '$want', got '$got'"
+}
+
+# The hook's Perl programs are files in lib/. A copy of the plugin that lacks a
+# readable one must block a commit the whole plugin allows.
+if case_start "program files: a copy of the plugin with all of them allows the commit" adopted; then
+  plugin_copy "$REPO.plugin"
+  stage tests/a.py
+  HOOK="$REPO.plugin/hooks/drift-check.sh" run_hook Bash 'git commit -m "Tidy"'
+  assert_allow
+  case_end
+fi
+
+for PROGRAM in parse-command.pl trailer-check.pl req-reader.pl deny-json.pl; do
+  for BROKEN in missing unreadable empty truncated; do
+    if case_start "program files: $PROGRAM $BROKEN blocks the commit" adopted; then
+      plugin_copy "$REPO.plugin"
+      rm "$REPO.plugin/lib/$PROGRAM"
+      # A directory in the file's place: it exists, but can't be read.
+      [ "$BROKEN" != unreadable ] || mkdir "$REPO.plugin/lib/$PROGRAM"
+      [ "$BROKEN" != empty ] || : > "$REPO.plugin/lib/$PROGRAM"
+      # Cut off after its header comments: Perl that does nothing and exits 0.
+      [ "$BROKEN" != truncated ] || sed -n '/^#/!q;p' "$ROOT/lib/$PROGRAM" > "$REPO.plugin/lib/$PROGRAM"
+      stage tests/a.py
+      HOOK="$REPO.plugin/hooks/drift-check.sh" run_hook Bash 'git commit -m "Tidy"' 2> "$REPO.err"
+      assert_broken_program "$PROGRAM"
+      case_end
+    fi
+  done
+done
+
+# A variable of the same name as the one the hook reads a program into, left in
+# the environment, must not run in the missing file's place.
+for PAIR in PARSE_INPUT=parse-command.pl TRAILER_CHECK=trailer-check.pl REQ_READER=req-reader.pl DENY_JSON=deny-json.pl; do
+  PROGRAM="${PAIR#*=}"
+  if case_start "program files: $PROGRAM missing blocks the commit though ${PAIR%=*} is inherited" adopted; then
+    plugin_copy "$REPO.plugin"
+    rm "$REPO.plugin/lib/$PROGRAM"
+    stage tests/a.py
+    export "${PAIR%=*}=exit 0;"
+    HOOK="$REPO.plugin/hooks/drift-check.sh" run_hook Bash 'git commit -m "Tidy"' 2> "$REPO.err"
+    unset "${PAIR%=*}"
+    assert_broken_program "$PROGRAM"
     case_end
   fi
 done
@@ -2443,6 +2691,7 @@ fi
 # the resolution adds a source file.
 incoming_requirement() {
   branch_feature
+  write_and_stage docs/requirements/README.md "$(auth_table)"
   write_and_stage docs/requirements/auth.md $'# Auth\n\n### req-aut-004: Lock'
   leave_feature
   start_merge
@@ -2470,6 +2719,74 @@ if case_start "merge: restored can't name a requirement the merge result retires
   write_and_stage src/new.ts added
   run_hook Bash "$RESTORED"
   assert_deny "$DENY_NOT_ACTIVE"
+  case_end
+fi
+
+if case_start "merge: restored can't name a requirement the merge result retires by status" restored; then
+  branch_feature
+  write_and_stage src/theirs.ts theirs
+  leave_feature
+  write_and_stage docs/requirements/auth.md $'# Auth\n\n### req-aut-004: Lock\n\n- Status: retired'
+  commit_side 'Retire on main'
+  git checkout -q feature
+  start_merge "$MAIN"
+  write_and_stage src/new.ts added
+  run_hook Bash "$RESTORED"
+  assert_deny "$DENY_NOT_ACTIVE"
+  case_end
+fi
+
+# main commits an area file that can't be parsed before "feature" branches off;
+# "feature" fixes it, so the merge stages the fix while HEAD still holds the
+# broken one. $1 is what the fixed file holds.
+incoming_fix() {
+  write_and_stage docs/requirements/auth.md $'# Auth\n\n### req-aut-004 No colon'
+  commit_side 'Break the heading'
+  branch_feature
+  write_and_stage docs/requirements/auth.md "$1"
+  leave_feature
+  git merge -q --no-ff --no-commit feature >/dev/null 2>&1 || fail "the merge should be clean"
+  write_and_stage src/new.ts added
+}
+
+if case_start "merge: restored tries the other parent when HEAD's area file can't be parsed" restored; then
+  incoming_fix $'# Auth\n\n### req-aut-004: Lock'
+  run_hook Bash "$RESTORED"
+  assert_allow
+  case_end
+fi
+
+if case_start "merge: restored gives HEAD's parse error when no other parent holds the ID" restored; then
+  incoming_fix $'# Auth\n\n### req-aut-005: Other'
+  run_hook Bash "$RESTORED"
+  assert_deny "Drift check can't look up req-aut-004, which the restored trailer names: its area file at HEAD can't be parsed (docs/requirements/auth.md:3: cannot parse requirement heading: ### req-aut-004 No colon). Abort the merge (git merge --abort), fix that file, commit the fix, then merge again."
+  case_end
+fi
+
+# The resolution keeps HEAD's broken file, so only the other parent can be read.
+if case_start "merge: restored gives the staged files' parse error, to be fixed in the merge" restored; then
+  incoming_fix $'# Auth\n\n### req-aut-004: Lock'
+  git checkout -q HEAD -- docs/requirements/auth.md
+  run_hook Bash "$RESTORED"
+  assert_deny "Drift check can't look up req-aut-004, which the restored trailer names: its area file in the staged files can't be parsed (docs/requirements/auth.md:3: cannot parse requirement heading: ### req-aut-004 No colon). Fix that file, stage it with git add, then make this commit."
+  write_and_stage docs/requirements/auth.md $'# Auth\n\n### req-aut-004: Lock'
+  run_hook Bash "$RESTORED"
+  assert_allow
+  case_end
+fi
+
+# The other parent's file is broken and the resolution keeps HEAD's, which
+# doesn't have the ID.
+if case_start "merge: restored gives the other parent's parse error, naming its commit" restored; then
+  branch_feature
+  write_and_stage docs/requirements/auth.md $'# Auth\n\n### req-aut-005 No colon'
+  leave_feature
+  git merge -q --no-ff --no-commit feature >/dev/null 2>&1 || fail "the merge should be clean"
+  git checkout -q HEAD -- docs/requirements/auth.md
+  write_and_stage src/new.ts added
+  THEIRS="$(git rev-parse feature)"
+  run_hook Bash 'git commit -m Merge -m "Requirements: restored — req-aut-005"'
+  assert_deny "Drift check can't look up req-aut-005, which the restored trailer names: its area file in the merged commit ${THEIRS:0:7} can't be parsed (docs/requirements/auth.md:3: cannot parse requirement heading: ### req-aut-005 No colon). Abort the merge (git merge --abort), fix that file on the branch being merged, commit the fix, then merge again."
   case_end
 fi
 
@@ -2588,6 +2905,15 @@ if case_start "owner: several Areas are denied until each has answered" owned; t
   case_end
 fi
 
+if case_start "owner: trailers split over closing paragraphs count together" owned; then
+  stage src/auth/lock.ts src/billing/charge.ts
+  run_hook Bash "git commit -m 'Change' -m '$UNCHANGED_AUT' -m '$UNCHANGED_BIL' -m 'Co-Authored-By: A <a@example.com>'"
+  assert_allow
+  run_hook Bash "git commit -m 'Change' -m '$UNCHANGED_AUT' -m 'Some closing prose.' -m '$UNCHANGED_BIL'"
+  assert_deny "$(deny_areas 'aut auth.md src/auth/lock.ts')"
+  case_end
+fi
+
 if case_start "owner: the message names two of an Area's files and counts the rest" owned; then
   stage src/auth/a.ts src/auth/b.ts src/auth/c.ts
   run_hook Bash "$(with_trailers)"
@@ -2606,6 +2932,22 @@ if case_start "owner: restored answers only for the Area of its requirement" own
   assert_allow
   run_hook Bash "$(with_trailers 'Requirements: restored — req-bil-009' "$UNCHANGED_AUT")"
   assert_deny 'The restored trailer names req-bil-009, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
+  case_end
+fi
+
+if case_start "owner: restored can't name a requirement or an Area that the same commit adds" owned; then
+  printf '\n### req-aut-009: New\n' >> docs/requirements/auth.md
+  git add docs/requirements/auth.md
+  stage src/billing/charge.ts
+  run_hook Bash "$(with_trailers 'Requirements: restored — req-aut-009')"
+  assert_deny 'The restored trailer names req-aut-009, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
+  git reset -q --hard
+  area_table "$AUT" "$BIL" 'crm crm.md /src/crm/' > docs/requirements/README.md
+  printf '# CRM\n\n## Requirements\n\n### req-crm-001: Contact\n' > docs/requirements/crm.md
+  git add docs/requirements
+  stage src/auth/lock.ts
+  run_hook Bash "$(with_trailers 'Requirements: restored — req-crm-001')"
+  assert_deny 'The restored trailer names req-crm-001, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
   case_end
 fi
 

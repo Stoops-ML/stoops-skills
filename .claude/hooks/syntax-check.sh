@@ -45,23 +45,38 @@ if [ -n "$splits" ]; then
   exit 2
 fi
 
-# The templates conform installs, and the skill's links to them.
-if [ -f tests/templates.test.sh ] && ! templates="$(bash tests/templates.test.sh 2>&1)"; then
-  {
-    echo "Template checks failed; fix them before committing:"
-    echo "$templates"
-  } >&2
-  exit 2
+# bash -n doesn't check the drift hook's Perl programs (lib/*.pl), so also run the
+# smoke cases: one per outcome. They take over a minute on Windows, so they run
+# only when the runner's selection for the uncommitted changes includes their
+# suite (its `# Covers:` header). That selection counts untracked files, which a
+# `git add -A && git commit` adds after this hook has run. When the runner can't
+# say, they run.
+run_smoke=0
+if [ -f tests/drift-check.test.sh ]; then
+  run_smoke=1
+  if selected="$(bash tests/all.sh --since HEAD --list 2>/dev/null)"; then
+    case $'\n'"$selected"$'\n' in *$'\ndrift-check\n'*) ;; *) run_smoke=0 ;; esac
+  fi
 fi
 
-# bash -n can't see the Perl inside the drift hook's heredocs, so also run the
-# smoke cases: one per outcome, a few seconds.
-[ -f tests/drift-check.test.sh ] || exit 0
-if ! smoke="$(bash tests/drift-check.test.sh smoke: 2>&1)"; then
-  {
-    echo "Drift check smoke tests failed; fix them before committing:"
-    echo "$smoke"
-  } >&2
-  exit 2
+# The templates conform installs, and the skill's links to them: on every
+# commit, beside the smoke cases.
+out="$(mktemp -d)" || exit 2
+trap 'rm -rf "$out"' EXIT
+templates_pid="" smoke_pid="" failed=0
+if [ -f tests/templates.test.sh ]; then
+  bash tests/templates.test.sh > "$out/templates" 2>&1 & templates_pid=$!
 fi
-exit 0
+if [ "$run_smoke" = 1 ]; then
+  bash tests/drift-check.test.sh smoke: > "$out/smoke" 2>&1 & smoke_pid=$!
+fi
+# report <pid> <file> <heading>: waits for a check, and prints it if it failed.
+report() {
+  [ -n "$1" ] || return 0
+  wait "$1" && return 0
+  { echo "$3 failed; fix them before committing:"; cat "$out/$2"; } >&2
+  failed=2
+}
+report "$templates_pid" templates "Template checks"
+report "$smoke_pid" smoke "Drift check smoke tests"
+exit "$failed"

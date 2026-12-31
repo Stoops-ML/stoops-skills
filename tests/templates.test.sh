@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: templates/ skills/*/SKILL.md skills/conform/ lib/req-check.sh lib/trace-check.sh lib/paths.sh tests/fixtures/ references/ README.md .claude-plugin/
+# Covers: templates/ skills/*/SKILL.md skills/conform/ lib/req-check.sh lib/req-reader.pl lib/trace-check.sh lib/paths.sh tests/fixtures/ references/ README.md .claude-plugin/
 # Checks the installed-convention templates and the /conform skill's links to them.
 # These are the files conform copies into a user's repo, so a slip here ships to
 # every install. Runs under bash with grep and coreutils only.
@@ -38,9 +38,12 @@ done
 
 # Rule 7 also has Claude review the committed work before it resolves the ticket. /implement-spec
 # and its subagents read the same file, and review once on their integration branch.
-for w in '`/implement` or `/diagnosing-bugs`' 'note the base commit' 'Skip the review `/implement` asks for before its commit' 'once, after committing' '`/mattpocock-skills:code-review`' 'everything in `<base>..HEAD`' 'not `<base>` itself' 'mandatory' 'two sub-agents (Standards and Spec) are authorised' 'fix what it finds in a follow-up commit' 'only then resolve the ticket' '`/implement-spec` and its implementer subagents skip both this review and the one `/implement` asks for before its commit' 'To resolve a ticket once its work is committed' 'reviews once, on the integration branch'; do
+for w in '`/implement` or `/diagnosing-bugs`' 'note the base commit' 'Skip the review `/implement` asks for before its commit' 'once, after committing' '`/mattpocock-skills:code-review`' 'everything in `<base>..HEAD`' 'not `<base>` itself' 'mandatory' 'two sub-agents (Standards and Spec) are authorised' 'fix what it finds in a follow-up commit' 'only then resolve the ticket' 'To resolve a ticket once its work is committed' '`/implement-spec` and its implementer subagents skip both this review and the one `/implement` asks for before its commit' 'reviews once, on the integration branch'; do
   echo "$rule7" | grep -q -F -- "$w" && ok "review rule mentions '$w'" || fail "review rule (rule 7) must mention '$w'"
 done
+
+# The resolve timing above is only the default: a repo's own rule on the moment wins.
+echo "$rule7" | grep -q -F "A repo's own instruction on when a ticket is resolved wins" && ok "resolve rule gives way to a repo's own instruction" || fail "rule 7 must say a repo's own instruction on when a ticket is resolved wins"
 
 # The exclusion is stated once, so the resolve condition can't restate or contradict it.
 [ "$(echo "$rule7" | grep -o -F '`/implement-spec`' | grep -c '')" -eq 1 ] && ok "review rule names /implement-spec once" || fail "rule 7 must name /implement-spec exactly once"
@@ -53,10 +56,41 @@ tpl_v="$(lines "$readme" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 
 skill_v="$(lines "$ROOT/skills/conform/SKILL.md" | grep -o -m1 'Format version: v[0-9]*' | grep -o 'v[0-9]*$')"
 fixture_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v1.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
 [ -n "$tpl_v" ] && [ "$tpl_v" = "$skill_v" ] && ok "SKILL.md progress example version matches the README template ($tpl_v)" || fail "format version: template '$tpl_v', SKILL.md progress example '$skill_v'"
-[ "$tpl_v" = v13 ] && ok "format version is v13" || fail "format version is '$tpl_v', want v13"
-# The previous version's installed text, kept so an upgrade can be tried from it.
-v12_readme_v="$(lines "$ROOT/tests/fixtures/requirements-readme.v12.md" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
-[ "$v12_readme_v" = v12 ] && [ -f "$ROOT/tests/fixtures/claude-md-section.v12.md" ] && [ -f "$ROOT/tests/fixtures/coding-standards-requirements.v12.md" ] && ok "frozen v12 README, CLAUDE.md section and review text fixtures exist" || fail "tests/fixtures must hold frozen v12 copies of the README, the CLAUDE.md section and the review text"
+# A format bump freezes the installed text of the version it leaves, so that an upgrade
+# can be tried from it (conform-trial-setup.sh --from). The previous version is worked
+# out from the template's, so a bump that freezes nothing fails here.
+if [ -n "$tpl_v" ]; then
+  prev="v$((${tpl_v#v} - 1))"
+  for f in requirements-readme claude-md-section coding-standards-requirements; do
+    frozen="tests/fixtures/$f.$prev.md"
+    [ -f "$ROOT/$frozen" ] && ok "frozen $prev copy exists: $frozen" || fail "$frozen is missing: freeze the $prev installed text there"
+  done
+  frozen="tests/fixtures/requirements-readme.$prev.md"
+  if [ -f "$ROOT/$frozen" ]; then
+    frozen_v="$(lines "$ROOT/$frozen" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
+    [ "$frozen_v" = "$prev" ] && ok "$frozen carries $prev" || fail "$frozen carries format '$frozen_v', want $prev"
+  fi
+  # Only the README has a marker, so each copy is also compared with its template as it
+  # was before the bump: at HEAD while the bump is uncommitted, else before its commit.
+  if git -C "$ROOT" show HEAD:templates/requirements-readme.md 2>/dev/null | grep -q -F "stoops-skills:format $prev -->"; then
+    base=HEAD
+  else
+    bump="$(git -C "$ROOT" log -1 --format=%H -S"stoops-skills:format $tpl_v -->" -- templates/requirements-readme.md)"
+    base="$(git -C "$ROOT" rev-parse -q --verify "$bump^" 2>/dev/null)"
+  fi
+  if [ -z "$base" ]; then
+    fail "git history doesn't reach the $tpl_v bump, so the frozen $prev copies can't be checked (a shallow clone needs its full history)"
+  else
+    for f in requirements-readme claude-md-section coding-standards-requirements; do
+      frozen="tests/fixtures/$f.$prev.md"
+      [ -f "$ROOT/$frozen" ] || continue   # reported above
+      was="$(git -C "$ROOT" show "$base:templates/$f.md" | tr -d '\r')"
+      [ -n "$was" ] && [ "$was" = "$(lines "$ROOT/$frozen")" ] && ok "$frozen is the $prev text of templates/$f.md" || fail "$frozen differs from templates/$f.md as it was at $prev"
+    done
+  fi
+else
+  fail "no format version in the README template, so no previous version to check"
+fi
 # A Legacy ID is frozen history; a retired old ID's replacement is recorded in the old scheme (issue #5).
 legacy_attr="$(lines "$readme" | grep -F -- '- **Legacy ID**')"
 echo "$legacy_attr" | grep -q -F 'stays as written' && echo "$legacy_attr" | grep -q -F 'retires' && echo "$legacy_attr" | grep -q -F '`Replaced by:`' && ok "README says a Legacy ID stays as written and a retired one's replacement goes in the old scheme" || fail 'README must have a Legacy ID bullet saying it stays as written when the old scheme retires it, and to record the replacement there (`Replaced by:`)'

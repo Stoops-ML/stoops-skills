@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: lib/trace-check.sh lib/paths.sh lib/req-check.sh lib/test-patterns.gitignore templates/claude-md-section.md templates/requirements-readme.md
+# Covers: lib/trace-check.sh lib/paths.sh lib/req-check.sh lib/req-reader.pl lib/test-patterns.gitignore templates/claude-md-section.md templates/requirements-readme.md
 # Tests lib/trace-check.sh at its command line: each case builds a throwaway
 # git repo, runs the check from its root, and compares stdout and the exit code
 # (and stderr for errors).
@@ -17,7 +17,9 @@ failed=0
 new_repo() {
   r="$tmp/$1"; mkdir -p "$r/docs/requirements"; cd "$r" || exit 1
   git init -q -b main; git config core.autocrlf false
-  cat > docs/requirements/README.md <<'EOF'
+  # Its own identity: a CI runner has none, and the cases commit.
+  git config user.name t; git config user.email t@e
+  cat >docs/requirements/README.md <<'EOF'
 # Requirements
 
 ## File format
@@ -694,6 +696,15 @@ git add -A
 expect_tree "name: the commit that installs the workflow is exempt" 0 '' "$(snapshot)" "$base"
 expect_tree "name: but not beside a base that can't be read" 1 \
 "$(nameless 001 'brand new' tests/b.test.sh)" "$(snapshot)" "$base" 0000000000000000000000000000000000000000
+
+# --- Invocation ---
+
+# Only Windows names the script with backslashes; elsewhere this is the path as
+# usual.
+CHECK="$ROOT/lib/trace-check.sh"
+! command -v cygpath >/dev/null 2>&1 || CHECK="$(cygpath -w "$CHECK")"
+new_repo backslashes
+expect "invocation: a script path with backslashes finds its lib files" 0 ''
 
 [ "$failed" = 0 ] && echo "all passed"
 exit "$failed"

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Covers: skills/ticket-board/ lib/tickets.sh lib/trace-check.sh lib/paths.sh lib/req-check.sh lib/test-patterns.gitignore README.md
+# Covers: skills/ticket-board/ lib/tickets.sh lib/trace-check.sh lib/paths.sh lib/req-check.sh lib/req-reader.pl lib/test-patterns.gitignore README.md
 # Tests skills/ticket-board/board.sh at its command line: builds small scratch
 # repos, one per fact, runs the board from the repo root and checks the lines it
 # prints. Whitespace is squeezed before matching, so column padding doesn't
-# matter. The skill's prompt is tried by hand (see docs/agents/workflow.md).
+# matter. The skill's prompt is tried by hand (see docs/agents/trials.md).
 #   bash tests/ticket-board.test.sh [-j N] [filter ...]
 #   SERIAL=1 bash tests/ticket-board.test.sh blocked
 # A filter is a section name (`blocked`) or the start of a case name

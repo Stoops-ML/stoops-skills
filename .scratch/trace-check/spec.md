@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # Trace check: fail when a requirement's test or a test's Requirement ID doesn't resolve
 

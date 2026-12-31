@@ -1,6 +1,6 @@
-# 09: Docs, end-to-end check and release
+# 09: Docs and end-to-end check
 
-**What to build:** The finished board is described, tried in a real session and released.
+**What to build:** The finished board is described and tried in a real session.
 
 **Blocked by:** 01, 02, 03, 08
 
@@ -12,4 +12,3 @@
 - [ ] Manual: the watcher is gone a few minutes after the tab is closed, and after the session ends.
 - [ ] Manual: a tab left in the background for more than five minutes is still watched.
 - [ ] `bash tests/all.sh` and `bash tests/page-check.sh` pass, with the results recorded on this ticket.
-- [ ] The plugin's minor version is bumped in its own commit.

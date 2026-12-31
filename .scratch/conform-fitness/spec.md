@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # Areas own source paths, and close the gaps a review and a fresh-agent trial found
 

@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # Ticket board page: read, search and act on tickets from the page
 

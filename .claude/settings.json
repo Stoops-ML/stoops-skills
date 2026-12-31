@@ -8,7 +8,8 @@
             "type": "command",
             "shell": "bash",
             "command": "bash --noprofile --norc \"$CLAUDE_PROJECT_DIR/.claude/hooks/syntax-check.sh\"",
-            "timeout": 120,
+            "timeout": 600,
+            "onFailure": "block",
             "statusMessage": "Checking shell scripts and drift check smoke tests"
           }
         ]

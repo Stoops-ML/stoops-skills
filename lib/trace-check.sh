@@ -54,11 +54,11 @@
 #    workflow. An unreadable base has no entry and no test. <file> is the area
 #    file.
 #
-# Errors: not in a git repo, no docs/requirements/README.md, or a file
-# req-check can't parse (its reason on stderr).
-# Area files are what lib/paths.sh's is_area_file says, with lib/req-check.sh's
-# requirement-heading rules. Retired means a `### ~~req-…~~` heading or
-# `Status: retired`.
+# Errors: not in a git repo, no docs/requirements/README.md, or an area file
+# the requirements reader can't parse (its reason on stderr, as the
+# requirements check words it).
+# Area files are what lib/paths.sh's is_area_file says. The Area table and the
+# requirements are read by lib/req-reader.pl, which says when one is retired.
 #
 # Working tree (no arguments): area files are read from the working tree,
 # tracked or not (so /conform can check an unstaged draft). "Tracked" means
@@ -79,9 +79,11 @@
 # Runtime: bash, git, coreutils and perl, as for the drift check.
 
 set -u
-# This directory, as an absolute path, with no program start.
-lib="${BASH_SOURCE[0]%/*}"
-[ "$lib" != "${BASH_SOURCE[0]}" ] || lib=.
+# This directory, as an absolute path, with no program start. A Windows path may
+# use backslashes throughout.
+self="${BASH_SOURCE[0]//\\//}"
+lib="${self%/*}"
+[ "$lib" != "$self" ] || lib=.
 case "$lib" in /* | [A-Za-z]:*) ;; *) lib="$PWD/$lib" ;; esac
 fail() { echo "trace-check: $*" >&2; exit 2; }
 . "$lib/paths.sh" || fail "can't read the path rules ($lib/paths.sh)"
@@ -205,7 +207,8 @@ bases_given=$(($# > 1 ? $# - 1 : 0))
 
 perl -e '
   use strict; use warnings;
-  my ($bash, $req_check, $paths_sh, $scratch, $bases_given, @trees) = @ARGV;
+  my ($bash, $reader, $paths_sh, $scratch, $bases_given, @trees) = @ARGV;
+  require $reader;
   sub fail { die "@_\n" }
   sub slurp { my $f = shift; open(my $fh, "<:raw", $f) or return undef; local $/; my $s = <$fh>; close $fh; $s // "" }
   sub nul_list { my $f = shift; grep { length } split /\0/, (slurp($f) // fail("$f: $!")) }
@@ -216,8 +219,7 @@ perl -e '
 
   # What a check reads: "tracked", the tracked paths; "has", whether a path has
   # content; "read", that content; "load", fetches contents ahead of "read";
-  # "cites", whether a file may hold a Requirement ID; "req_check", the path to
-  # give req-check for a file.
+  # "cites", whether a file may hold a Requirement ID.
   sub working_tree {
     my %tracked = map { $_ => 1 } nul_list("$scratch/candidates");
     return {
@@ -226,7 +228,6 @@ perl -e '
       read => sub { slurp($_[0]) // fail("$_[0]: $!") },
       load => sub {},
       cites => sub { 1 },
-      req_check => sub { $_[0] },
     };
   }
 
@@ -261,7 +262,6 @@ perl -e '
     close($fh) or fail("git cat-file failed");
   }
 
-  my $copies = 0;
   sub git_tree {
     my $tree = shift;
     my (%tracked, %oid);
@@ -280,37 +280,22 @@ perl -e '
       read => $read,
       load => $load,
       cites => sub { $cites{ $_[0] } },
-      # A copy under a number, so that no two paths share a file on any OS.
-      req_check => sub {
-        my $copy = "$scratch/copy-" . ++$copies;
-        open(my $fh, ">:raw", $copy) or fail("$copy: $!");
-        print $fh $read->($_[0]);
-        close($fh) or fail("$copy: $!");
-        return $copy;
-      },
     };
   }
 
-  # Runs req-check --attributes on the files at the repo paths given and
-  # returns its fields, naming the files by those paths.
-  sub attributes {
+  # The requirements in the area files at the paths given, each with its "file".
+  # An area file that can not be read or parsed is an error.
+  sub parsed_requirements {
     my ($view, @paths) = @_;
     $view->{load}->(@paths);
-    my %path_of = map { $view->{req_check}->($_) => $_ } @paths;
-    my %copy_of = reverse %path_of;
-    open(my $rc, "-|", $bash, "-c", q{err=$1; shift; exec "$BASH" "$@" 2>"$err"}, "req-check",
-      "$scratch/req-check.err", $req_check, "--attributes", map { $copy_of{$_} } @paths) or fail("can not run req-check: $!");
-    binmode $rc;
-    my @fields = do { local $/ = "\0"; map { chomp; $_ } <$rc> };
-    unless (close($rc)) {
-      my $why = slurp("$scratch/req-check.err") // "";
-      $why =~ s/\Q$_\E:/$path_of{$_}:/g for keys %path_of;
-      $why =~ s/\n\z//;
-      fail($why);
+    my @reqs;
+    for my $path (@paths) {
+      my $content = eval { $view->{read}->($path) } // fail("req-check: " . $@ =~ s/\n\z//r);
+      my ($requirements, $error) = ReqReader::requirements($content);
+      fail("req-check: $path:$error") if defined $error;
+      push @reqs, map { +{ %$_, file => $path } } @$requirements;
     }
-    @fields % 5 == 0 or fail("unexpected output from req-check");
-    $fields[$_] = $path_of{ $fields[$_] } for grep { $_ % 5 == 0 } 0 .. $#fields;
-    return @fields;
+    return @reqs;
   }
 
   # The kind of a Verification value, plus its [path, name] entries for kind
@@ -348,18 +333,7 @@ perl -e '
     $has->($readme) or fail("no $readme");
 
     # The Areas table: area code => its area file.
-    my (%area_file, $in_areas);
-    for my $line (split /^/, $view->{read}->($readme)) {
-      $line =~ s/\r?\n\z//;
-      if ($line =~ /^##\s/) { $in_areas = $line =~ /^##\s+Areas\s*$/; next }
-      next unless $in_areas && $line =~ s/^\s*\|//;
-      $line =~ s/\|\s*$//;
-      my @cells = map { s/\A\s+|\s+\z//gr } split /(?<!\\)\|/, $line, -1;
-      next unless @cells >= 3 && $cells[0] =~ /^[a-z]{3}$/;
-      my $file = $cells[2] =~ /^\[[^\]]*\]\(([^)\s]+)\)$/ ? $1 : $cells[2];
-      $file =~ s{^\./}{};
-      $area_file{$cells[0]} = "docs/requirements/$file";
-    }
+    my %area_file = map { $_->{code} => $_->{file} } ReqReader::areas($view->{read}->($readme));
 
     my @area_files = grep { $has->($_) } sort keys %is_area;
     my %seen;
@@ -367,16 +341,8 @@ perl -e '
     # exactly that name (not just -f, which matches any case on Windows).
     my @table_files = grep { !$is_area{$_} && $tracked{$_} && $has->($_) && !$seen{$_}++ } sort values %area_file;
 
-    # Every requirement in the area files and the files the table names, from
-    # req-check --attributes.
-    my @reqs;
-    if (@area_files || @table_files) {
-      my @fields = attributes($view, @area_files, @table_files);
-      while (my ($file, $id, $heading, $status, $ver) = splice(@fields, 0, 5)) {
-        push @reqs, { file => $file, id => $id, ver => $ver,
-          retired => ($heading eq "retired" || $status eq "retired"), implemented => $status eq "implemented" };
-      }
-    }
+    # Every requirement in the area files and the files the table names.
+    my @reqs = parsed_requirements($view, @area_files, @table_files);
 
     # Per file, each requirement ID => "live" or "retired" (live if any copy is).
     my %defined;
@@ -387,7 +353,7 @@ perl -e '
 
     my (@verification_paths, @parsed, %listed);
     for my $r (grep { $is_area{$_->{file}} } @reqs) {
-      my ($kind, @entries) = verification($r->{ver});
+      my ($kind, @entries) = verification($r->{verification});
       push @verification_paths, map { $_->[0] } @entries;
       $listed{ entry_key($r, @$_) } = 1 for @entries;
       push @parsed, [$r, $kind, @entries] unless $r->{retired};
@@ -431,7 +397,7 @@ perl -e '
         elsif (index($view->{read}->($path), $name) < 0) { push @reasons, "no test \"$name\" in $path" }
       }
       if ($kind eq "bad-test") { push @reasons, "cannot parse Verification" }
-      elsif ($r->{implemented} && $implemented_reason{$kind}) { push @reasons, $implemented_reason{$kind} }
+      elsif ($r->{status} eq "implemented" && $implemented_reason{$kind}) { push @reasons, $implemented_reason{$kind} }
       push @findings, "$r->{file}: $r->{id}: $_" for @reasons;
     }
 
@@ -552,7 +518,7 @@ perl -e '
   }) { print STDERR "trace-check: $@"; exit 2 }
   print "$_\n" for @findings;
   exit(@findings ? 1 : 0);
-' -- "$BASH" "$lib/req-check.sh" "$lib/paths.sh" "$scratch" "$bases_given" "${trees[@]+"${trees[@]}"}"
+' -- "$BASH" "$lib/req-reader.pl" "$lib/paths.sh" "$scratch" "$bases_given" "${trees[@]+"${trees[@]}"}"
 code=$?
 # Any other exit (perl dying, or missing) is an error, never "no findings".
 case "$code" in 0|1) exit "$code" ;; *) exit 2 ;; esac

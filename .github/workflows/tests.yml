@@ -1,0 +1,26 @@
+# The full test suite, on Linux. The only check of code that Claude didn't commit,
+# and of results being the same on every OS. See docs/agents/workflow.md.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # tests/templates.test.sh reads the templates as they were before the
+          # last format bump, which a shallow clone doesn't have.
+          fetch-depth: 0
+      # tests/templates.test.sh checks the README's skill names against this
+      # plugin, where Claude Code would install it, and skips without it.
+      - run: git clone --depth 1 --branch v1.3.1 https://github.com/mattpocock/skills "$HOME/.claude/plugins/cache/ci/mattpocock-skills/1.3.1"
+      # Exits non-zero when any suite fails, which fails the run.
+      - run: bash tests/all.sh

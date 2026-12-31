@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The requirements check, shared by hooks/drift-check.sh and /conform's Check.
+# The requirements check, shared by hooks/drift-check.sh and /conform's Check:
+# the command line over the requirements reader (lib/req-reader.pl).
 # Reports every requirement whose Statement (the text between its `### req-…`
 # heading and its first attribute line, `- Status:`) has more than one
 # whole-word, case-insensitive "shall":
@@ -15,10 +16,9 @@
 # `<req-id>`, `live` or `retired` (from its heading), and the values of its
 # first `- Status:` and `- Verification:` lines between its heading and the
 # next heading, in any order (trimmed, CR dropped; empty when missing), each
-# NUL-terminated, and exits 0: the trace check (lib/trace-check.sh) reads
-# requirements with it. Every mode exits 2 on an error: no file given, a NUL
-# byte in a file (it would end a --statements field early), a path
-# that isn't a readable regular file, or a heading that names a requirement
+# NUL-terminated, and exits 0. Every mode exits 2 on an error: no file given,
+# a NUL byte in a file (it would end a --statements field early), a path that
+# isn't a readable regular file, or a heading that names a requirement
 # (any `#`s, then `req-` or `~~req-`, in any case) but isn't exactly
 # `### req-xxx-nnn: <title>` or `### ~~req-xxx-nnn~~: <title>`.
 # Retired requirements (`### ~~req-…~~`) have no Statement to check.
@@ -33,60 +33,37 @@ case "${1:-}" in
 esac
 [ "$#" -gt 0 ] || { echo "usage: req-check.sh [--statements | --attributes] <area-file>..." >&2; exit 2; }
 
+# This directory, as an absolute path (perl's require searches no relative one),
+# with no program start. A Windows path may use backslashes throughout.
+self="${BASH_SOURCE[0]//\\//}"
+lib="${self%/*}"
+[ "$lib" != "$self" ] || lib=.
+case "$lib" in /* | [A-Za-z]:*) ;; *) lib="$PWD/$lib" ;; esac
+
 perl -e '
   use strict; use warnings;
+  require(shift);
   my $mode = shift;
   my $found = 0;
   for my $file (@ARGV) {
     -f $file or do { print STDERR "req-check: $file: not a regular file\n"; exit 2 };
     open(my $fh, "<", $file) or do { print STDERR "req-check: $file: $!\n"; exit 2 };
-    my ($id, $count, $text);
-    my $close_statement = sub {
-      if (defined $id && $mode eq "statements") {
-        $text =~ s/\A\s+|\s+\z//g;
-        print "$file\0$id\0$text\0";
-      } elsif (defined $id && $mode eq "findings" && $count > 1) { print "$file: $id: $count \"shall\"s\n"; $found = 1 }
-      undef $id;
-    };
-    # The requirement being read for --attributes: [id, live|retired, status,
-    # verification], until the next heading.
-    my $req;
-    my $close_req = sub {
-      print join("\0", $file, map { $_ // "" } @$req[0 .. 3]), "\0" if $req && $mode eq "attributes";
-      undef $req;
-    };
-    my $value = sub { my $v = shift; $v =~ s/\A\s+|\s+\z//g; $v };
-    while (my $line = <$fh>) {
-      $line =~ s/\r?\n\z//;
-      $line =~ /\0/ and do { print STDERR "req-check: $file:$.: contains a NUL byte\n"; exit 2 };
-      if ($req) {   # read alongside the Statement rules below, never instead of them
-        $req->[2] //= $value->($1) if $line =~ /^- Status:(.*)/;
-        $req->[3] //= $value->($1) if $line =~ /^- Verification:(.*)/;
-      }
-      if ($line =~ /^\s*#+\s*(?:~~\s*)?req-/i) {
-        $close_statement->();
-        $close_req->();
-        if ($line =~ /^### ~~(req-[a-z]{3}-[0-9]+)~~: \S/) { $req = [$1, "retired"]; next }
-        ($id) = $line =~ /^### (req-[a-z]{3}-[0-9]+): \S/
-          or do { print STDERR "req-check: $file:$.: cannot parse requirement heading: $line\n"; exit 2 };
-        ($count, $text) = (0, "");
-        $req = [$id, "live"];
-      } elsif ($line =~ /^#{1,6}\s/) {
-        $close_statement->();
-        $close_req->();
-      } elsif ($line =~ /^- Status:/) {
-        $close_statement->();
-      } elsif (defined $id) {
-        $text .= "$line\n";
-        $count++ while $line =~ /\bshall\b/gi;
+    my $text = do { local $/; <$fh> // "" };
+    close($fh);
+    my ($requirements, $error) = ReqReader::requirements($text);
+    for my $r (@$requirements) {
+      if ($mode eq "attributes") {
+        print join("\0", $file, $r->{id}, $r->{struck} ? "retired" : "live", $r->{status}, $r->{verification}), "\0"
+          if $r->{complete};
+      } elsif (defined $r->{statement}) {
+        if ($mode eq "statements") { print "$file\0$r->{id}\0$r->{statement}\0" }
+        elsif ($r->{shalls} > 1) { print "$file: $r->{id}: $r->{shalls} \"shall\"s\n"; $found = 1 }
       }
     }
-    $close_statement->();
-    $close_req->();
-    close($fh);
+    if (defined $error) { print STDERR "req-check: $file:$error\n"; exit 2 }
   }
   exit($found ? 1 : 0);
-' -- "$mode" "$@"
+' -- "$lib/req-reader.pl" "$mode" "$@"
 code=$?
 # Any other exit (perl dying, or missing) is an error, never "no findings".
 case "$code" in 0|1) exit "$code" ;; *) exit 2 ;; esac
