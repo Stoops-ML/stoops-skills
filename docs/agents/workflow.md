@@ -7,10 +7,12 @@ Full suite: `bash tests/all.sh`, with `run_in_background`. It runs every `tests/
 While working a ticket, `bash tests/all.sh --since <base>` runs only the suites that cover the files changed since `<base>`: committed, uncommitted, and untracked files that aren't ignored. It combines with `--serial`, and with `--list`, which prints the selected suites' names and runs none. It prints the suites it selected and why the rest were skipped. A ref git can't resolve is an error, and no suite runs.
 
 - **Coverage header.** Each suite names what it covers in a `# Covers:` line in its leading comments: git pathspec globs relative to the repo root, space-separated (`*` also matches `/`; a directory covers everything under it). Include the scripts the tested script runs or sources, such as `lib/tickets.sh`. The word `always` among the patterns marks a suite that runs on every selective run: the fast `req-check` and `syntax-check`. A new suite needs a header; `tests/syntax-check.test.sh` checks that every suite has one and that each pattern matches a tracked file.
-- **Selection**, for each changed file: a file on the ignore list (`.scratch/`, `docs/`, `GLOSSARY.md`, `CODING_STANDARDS.md`, `CLAUDE.md`, `.claude-plugin/plugin.json`, `tests/page-check.*`, and the trial scripts `tests/conform-trial-setup.sh`, `tests/conform-trial-check.sh`, `tests/conform-rerun-check.sh` and `tests/conventions-trial-seed.sh`; kept in `tests/all.sh`) selects nothing; a change to the runner selects every suite; otherwise the file selects each suite whose header matches it, and a suite's own file selects that suite. A file no header matches selects every suite, and the runner names it: add it to the right header if a suite does cover it.
+- **Selection**, for each changed file: a file on the ignore list (`.scratch/`, `docs/`, `.github/`, `GLOSSARY.md`, `CODING_STANDARDS.md`, `CLAUDE.md`, `.claude-plugin/plugin.json`, `tests/page-check.*`, and the trial scripts `tests/conform-trial-setup.sh`, `tests/conform-trial-check.sh`, `tests/conform-rerun-check.sh` and `tests/conventions-trial-seed.sh`; kept in `tests/all.sh`) selects nothing; a change to the runner selects every suite; otherwise the file selects each suite whose header matches it, and a suite's own file selects that suite. A file no header matches selects every suite, and the runner names it: add it to the right header if a suite does cover it.
 - **Stale header.** Before a selective run, a pattern that matches no tracked file (a renamed or deleted script) stops the runner with an error naming the suite and the pattern. A full run doesn't read the headers.
 
 Budgets, kept in `tests/all.sh`: 300 seconds for a full run, 120 seconds for a selective run (`--since`); a `--since` run that skips no suite is a full run, held to the full budget. A run over its budget prints a `WARNING:` line after the summary and keeps its exit code; a wall-clock time is too noisy on a laptop to fail a run. `ALL_BUDGET_FULL` and `ALL_BUDGET_SELECTIVE` override them, for tests.
+
+When other agents are running tests at the same time (the implementers of `/implement-spec`), suites take several times as long. Iterate on the drift check by case name (`bash tests/drift-check.test.sh <prefix>`), and run `bash tests/all.sh --since <base>` once, on the finished work.
 
 A run prints each suite's time, so none is recorded here. On the Windows laptop a full run is over its budget and prints the warning; `drift-check.test.sh` is the slowest suite and sets the total.
 
@@ -30,7 +32,7 @@ A run prints each suite's time, so none is recorded here. On the Windows laptop 
 
 `.github/workflows/tests.yml` runs `bash tests/all.sh` on every push and pull request, on Linux (`ubuntu-latest`), and the run is red when any suite fails. It checks out the full history (`fetch-depth: 0`), which the template checks need. It is the only check of a commit Claude didn't make, and of the standard that results are the same on every OS, so fix a difference in behaviour rather than skip the case; a suite that can't run on Linux is reported to the user before anything is skipped. It doesn't run the browser check for the page or the trials.
 
-A runner has no git identity, so a suite that commits sets its own in the repos it builds. It has no `mattpocock-skills` either, so the README skill-name check in `templates.test.sh` skips itself there.
+A runner has no git identity, so a suite that commits sets its own in the repos it builds. The workflow clones `mattpocock-skills`, at a pinned tag, to where the plugin would be installed, for the README skill-name check in `templates.test.sh`; raise the tag when the plugin is updated.
 
 ## Trials and the browser check
 
@@ -43,6 +45,8 @@ Before a spec or ticket calls an attribute or term new, grep `templates/requirem
 For each trial criterion, say which script checks it, or mark it manual; a criterion with no mechanical form (such as "a re-run changes nothing") invites a weaker stand-in. In a docs-only ticket the README structure check is `bash tests/templates.test.sh`; mark prose and diagram criteria (such as "the flowchart still renders") manual.
 
 A refactor or extraction ticket whose regression check is an existing test also names at least one input that test doesn't cover (an unexpected file, an empty directory, a malformed line) and checks it, so "the old test still passes" isn't the whole check.
+
+Commit a spec and its tickets to `main` once they are written: a worktree has only committed files, so an implementer can't read an untracked ticket.
 
 Commit a glossary or doc edit that a ticket relies on before the ticket is worked, and in its own commit when the file also holds unrelated changes. A criterion such as "no term the glossary doesn't define" names the terms it covers, so each one can be checked against the committed glossary.
 
