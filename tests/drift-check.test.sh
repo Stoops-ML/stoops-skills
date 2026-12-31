@@ -409,6 +409,7 @@ deny_1() {
 DENY_UNSEEABLE='Drift check can'\''t see what this commit will include. Stage files with git add in a separate command, then run git commit -m "…" with no paths and no -a.'
 DENY_NO_MESSAGE='Drift check needs the commit message up front. Pass it with -m or -F (or -C / --no-edit).'
 DENY_TRAILER='The Requirements trailer must be in one of the message'\''s closing paragraphs (trailer lines only, with no prose after them) and give a reason of at least three words: "Requirements: unchanged — <reason>", or "Requirements: unchanged (xxx) — <reason>" for one Area.'
+DENY_RESTORED='The restored trailer must be in one of the message'\''s closing paragraphs (trailer lines only, with no prose after them) and name a Requirement ID: "Requirements: restored — req-xxx-nnn".'
 
 # Message 1 as worded for a commit that finishes a merge.
 deny_merge() {
@@ -1474,14 +1475,14 @@ Requirements: unchanged — pure rename, no behaviour"'
   if case_start "$TOOL: restored: a trailer with no ID is denied" restored; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — the lock requirement"'
-    assert_deny 'The restored trailer must be in one of the message'\''s closing paragraphs (trailer lines only, with no prose after them) and name a Requirement ID: "Requirements: restored — req-xxx-nnn".'
+    assert_deny "$DENY_RESTORED"
     case_end
   fi
 
   if case_start "$TOOL: restored: a trailer with prose after it is denied" restored; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004" -m "Some closing prose."'
-    assert_deny 'The restored trailer must be in one of the message'\''s closing paragraphs (trailer lines only, with no prose after them) and name a Requirement ID: "Requirements: restored — req-xxx-nnn".'
+    assert_deny "$DENY_RESTORED"
     case_end
   fi
 

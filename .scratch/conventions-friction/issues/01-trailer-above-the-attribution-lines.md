@@ -17,7 +17,7 @@ The check reads the trailer from the message's *closing paragraphs*: the unbroke
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] `Requirements: unchanged`, with and without an Area, and `Requirements: restored` are each accepted in any closing paragraph, from Bash and from PowerShell
 - [x] Trailers for several Areas count together when they are split over closing paragraphs

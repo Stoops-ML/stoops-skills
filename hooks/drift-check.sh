@@ -739,17 +739,17 @@ for (split /\r?\n/, $msg) {
   push @$current, $_;
 }
 my $trailer_line = qr/^[A-Za-z0-9-]+[ \t]*:/;
-my $is_block = sub {
+my $is_trailer_paragraph = sub {
   my @block = @_;
   @block && $block[0] =~ $trailer_line && !grep { $_ !~ $trailer_line && !/^[ \t]+\S/ } @block;
 };
 if (@ARGV) {
-  if (@paragraphs >= 2 && $is_block->(@{ $paragraphs[-1] })) { push @{ $paragraphs[-1] }, @ARGV }
+  if (@paragraphs >= 2 && $is_trailer_paragraph->(@{ $paragraphs[-1] })) { push @{ $paragraphs[-1] }, @ARGV }
   else { push @paragraphs, [@ARGV] }
 }
 my @closing;
 for my $paragraph (reverse @paragraphs[1 .. $#paragraphs]) {
-  last unless $is_block->(@$paragraph);
+  last unless $is_trailer_paragraph->(@$paragraph);
   unshift @closing, @$paragraph;
 }
 my @named;
