@@ -271,6 +271,7 @@ login-hardening
 ```
 
 - By default only open tickets are shown: anything not `resolved` or `wontfix`.
+- A ticket waits on the tickets its `Blocked by:` line lists, separated by commas: a number for a ticket of the same feature, or a ticket file's path from the repo root, such as `apps/web/.scratch/login/issues/02-lock.md`, for one elsewhere. Text in parentheses is ignored. The board shows a blocker elsewhere as `apps/web/login 02`. An entry that names no ticket is marked `(broken)` and keeps its ticket blocked.
 - `--all` adds the resolved and wontfix tickets to the terminal board. It changes nothing in the page, which always has them.
 - A feature name, such as `/ticket-board ticket-board`, shows only that feature. An unknown name lists the features there are. With `--html` the page still holds every feature, and starts on the named feature's page.
 - `--html` also writes the board as a self-contained HTML page at `.scratch/.status/index.html` (gitignored), prints its path and opens it in your browser. From then on the page [follows the tickets](#the-page-follows-the-tickets).
@@ -281,6 +282,7 @@ login-hardening
 The page works offline and makes no network request. It says when it was generated and how old that is. It holds the full text of every ticket, Spec and map, so anyone you send the file to can read all of them.
 
 - **The board** lists tickets grouped by feature, each with its status, its type, whether it is blocked and how many of its criteria are ticked, under a status bar per feature. A sidebar counts the open and closed tickets and how many features each are spread over, and lists the features that have tickets, each with its open count and how much of it is closed. A feature without tickets (only a Spec or map) is in neither the sidebar nor the feature filter. "Hide completed features", on until you untick it, leaves the features with nothing open out of the sidebar only. Closed tickets are hidden until you tick their statuses.
+- **Components.** In a monorepo, the sidebar, the list and the Feature filter group features under their Component, root features first, and the filter ticks or unticks a Component as a whole (a Component nested inside it is ticked on its own). Search matches a Component's name, and the address names a wholly ticked Component, so features it gains later show too.
 - **Up next** gives each feature's frontier ticket and copies the command that starts it.
 - **Flags** mark a ticket with an unrecognised status or a missing one (except in a feature with a map), one that waits on a ticket that doesn't exist, and a resolved one with unticked criteria.
 - **Filters and search.** Tick any combination of features, statuses, types and blocked or free, sort by number, title, status or progress, and search the full text of tickets, Specs and maps. The page's address keeps them, so reload, Back and bookmarks do too. A feature's page has the same filters, search and sort, shared with the board, all but the Feature filter.

@@ -2,7 +2,7 @@
 
 **What to build:** The README presents `/implement-spec` in the main flow as the alternative to `/implement`. The diagram matters most, since readers are more likely to look at it than read the text.
 
-**Blocked by:** 01 (the trial). If the trial finds a broken Requirements rule, this also waits for its fix.
+**Blocked by:** 01 (the trial; if the trial finds a broken Requirements rule, this also waits for its fix)
 
 **Status:** resolved
 
