@@ -397,9 +397,13 @@ assert_deny() {
   if [ "$HOOK_STATUS" -ne 0 ]; then fail "expected deny, hook exited $HOOK_STATUS"; return; fi
   if [ "$DECISION" != deny ]; then fail "expected deny, got $DECISION"; return; fi
   if [ "$REASON" != "$1" ]; then
-    fail "wrong deny message"
-    fail "  expected: $1"
-    fail "  actual:   $REASON"
+    # The messages are long, so show each from just before where they differ.
+    local at=0 from
+    while [ "${1:at:1}" = "${REASON:at:1}" ]; do at=$((at + 1)); done
+    from=$((at > 30 ? at - 30 : 0))
+    fail "wrong deny message, differing at character $at"
+    fail "  expected: ${1:from:150}"
+    fail "  actual:   ${REASON:from:150}"
   fi
 }
 
