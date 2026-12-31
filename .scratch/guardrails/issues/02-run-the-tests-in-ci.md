@@ -8,7 +8,7 @@ The workflow checks out the full git history (`fetch-depth: 0` in `actions/check
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] A workflow runs the full suite on pushes and pull requests, and fails when a suite fails
 - [x] Every suite passes there, or the ticket's notes name what doesn't run and the user's decision on it
