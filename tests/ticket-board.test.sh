@@ -797,7 +797,7 @@ t_readme() {   # the sample board in the README is what the board prints, paddin
 
 c_from_subfolder() {   # run from a Component's subfolder: the whole repo, and the page at the root
   local out; out="$(cd app/src && bash "$BOARD" --html --no-open 2>&1 | tr -d '\r' | tr -s ' ')"
-  if [ "$(printf '%s\n' "$out" | head -1)" = "Tickets: 3 open, 1 closed" ] && printf '%s\n' "$out" | grep -qx 'alpha' \
+  if [ "$(printf '%s\n' "$out" | head -1)" = "Tickets: 4 open, 1 closed" ] && printf '%s\n' "$out" | grep -qx 'alpha' \
     && printf '%s\n' "$out" | grep -qx "Page: $(pwd -W 2>/dev/null || pwd)/.scratch/.status/index.html" \
     && [ -f "$PAGE" ] && [ ! -e app/src/.scratch ] && [ ! -e app/.scratch/.status ]; then pass "$1"
   else fail "$1" "got:"$'\n'"$out"; fi
@@ -814,7 +814,7 @@ t_components() {   # a monorepo: each subfolder with its own .scratch/ or docs/r
   new_repo components
   ticket .scratch/alpha 01 ready-for-agent "" "Root alpha"
   ticket app/.scratch/alpha 01 ready-for-agent "" "App alpha"; ticket app/.scratch/gamma 01 resolved "" "App gamma"
-  ticket app/sub/.scratch/beta 01 ready-for-agent "" "Sub beta"
+  ticket app/sub/.scratch/beta 01 ready-for-agent "" "Sub beta"; ticket app-x/.scratch/zeta 01 ready-for-agent "" "Dash zeta"
   mkdir -p app/src lib/docs/requirements; echo '# Requirements' > lib/docs/requirements/README.md; : > app/src/main.sh
   # Copies of tickets the board must not read: an ignored folder, installed dependencies (not
   # ignored), a nested repo and a worktree.
@@ -823,9 +823,9 @@ t_components() {   # a monorepo: each subfolder with its own .scratch/ or docs/r
   commit
   git worktree add -q -b other "$r/tree"
   mkdir nested && git -C nested init -q && ticket nested/.scratch/copy 01 ready-for-agent "" "Nested copy"
-  order "components: root Features first, then each Component's, named <component>/<feature>" \
-    'alpha' ' 01 Root alpha .*' 'app/alpha' ' 01 App alpha .*' 'app/gamma' 'app/sub/beta' ' 01 Sub beta .*'
-  first_line "components: the summary counts every Component's tickets" "Tickets: 3 open, 1 closed"
+  order "components: root Features first, then each Component's, named <component>/<feature>, a nested one straight after its own" \
+    'alpha' ' 01 Root alpha .*' 'app/alpha' ' 01 App alpha .*' 'app/gamma' 'app/sub/beta' ' 01 Sub beta .*' 'app-x/zeta'
+  first_line "components: the summary counts every Component's tickets" "Tickets: 4 open, 1 closed"
   lacks "components: an ignored folder, dependencies, a nested repo and a worktree are not read" 'copy|Copy|^tree|^other'
   lacks "components: a Component with Requirements and no .scratch/ adds no Feature" '^lib'
   args=(app)
@@ -841,12 +841,12 @@ t_components() {   # a monorepo: each subfolder with its own .scratch/ or docs/r
   has   "components: a nested Component's Feature can be named" ' 01 Sub beta .*'
   exact "components: a Component with no .scratch/ can be named" "No tickets under lib/.scratch/."$'\n'"exit 0" lib
   exact "components: an unknown name lists the Features and the Components" \
-    "No feature named 'nope' under .scratch/. Known features: alpha, app/alpha, app/gamma, app/sub/beta. Known components: app, app/sub, lib."$'\n'"exit 1" nope
+    "No feature named 'nope' under .scratch/. Known features: alpha, app/alpha, app/gamma, app/sub/beta, app-x/zeta. Known components: app, app/sub, app-x, lib."$'\n'"exit 1" nope
   exact "components: a Feature named with a Component it isn't in is unknown" \
-    "No feature named 'lib/alpha' under .scratch/. Known features: alpha, app/alpha, app/gamma, app/sub/beta. Known components: app, app/sub, lib."$'\n'"exit 1" lib/alpha
+    "No feature named 'lib/alpha' under .scratch/. Known features: alpha, app/alpha, app/gamma, app/sub/beta, app-x/zeta. Known components: app, app/sub, app-x, lib."$'\n'"exit 1" lib/alpha
   queue c_from_subfolder "components: run from a subfolder, the board shows the whole repo and writes the page at the root"
   queue c_component_data "components: the page's data names each Feature by Component, and each Up next command by its path from the root" \
-    "alpha .scratch/alpha /implement .scratch/alpha/issues/01-t.md; app/alpha app/.scratch/alpha /implement app/.scratch/alpha/issues/01-t.md; app/gamma app/.scratch/gamma -; app/sub/beta app/sub/.scratch/beta /implement app/sub/.scratch/beta/issues/01-t.md | alpha .scratch/alpha/issues/01-t.md; app/alpha app/.scratch/alpha/issues/01-t.md; app/gamma app/.scratch/gamma/issues/01-t.md; app/sub/beta app/sub/.scratch/beta/issues/01-t.md"
+    "alpha .scratch/alpha /implement .scratch/alpha/issues/01-t.md; app/alpha app/.scratch/alpha /implement app/.scratch/alpha/issues/01-t.md; app/gamma app/.scratch/gamma -; app/sub/beta app/sub/.scratch/beta /implement app/sub/.scratch/beta/issues/01-t.md; app-x/zeta app-x/.scratch/zeta /implement app-x/.scratch/zeta/issues/01-t.md | alpha .scratch/alpha/issues/01-t.md; app/alpha app/.scratch/alpha/issues/01-t.md; app/gamma app/.scratch/gamma/issues/01-t.md; app/sub/beta app/sub/.scratch/beta/issues/01-t.md; app-x/zeta app-x/.scratch/zeta/issues/01-t.md"
   queue c_start_on "components: a name that picks one Feature starts the page there, and a Component starts it on the board" \
     app/alpha:app/alpha app/sub/beta:app/sub/beta app:null alpha:null lib:null
   # Committed and uncommitted tickets are both read, and a Spec or map alone makes a Feature.

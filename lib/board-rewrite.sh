@@ -23,10 +23,13 @@ changed() { [ -n "$("${find_changed[@]}")" ]; }
 # with everything it started. (The variable is for the tests.)
 give_up="${BOARD_REFRESH_GIVE_UP:-60}"
 
+# What rewrite returns when the tickets changed again while it ran.
+rewrite_again=3
+
 # rewrite: runs the board script, unless another run is. Fails when it didn't rewrite the page.
 # Once the board script has rewritten the page and the claim is let go, it looks again itself, as
 # changed does but with no process start, and returns 3 when something changed meanwhile, so that
-# the caller rewrites again without starting a find.
+# the caller rewrites again without starting a find (rewrite_again).
 # The claim is a lock on a file that is always beside the page, so it leaves nothing behind.
 # The system drops it when the process holding it ends, however it ends: a dead run's claim
 # is free at once, and a live run's is never taken, however slow.
@@ -43,7 +46,7 @@ give_up="${BOARD_REFRESH_GIVE_UP:-60}"
 rewrite() {
   perl -MFcntl=:flock -MPOSIX=:sys_wait_h -e '
     use Time::HiRes ();
-    my ($claim_file, $version_file, $give_up, $find_words) = splice @ARGV, 0, 4;
+    my ($claim_file, $version_file, $give_up, $again, $find_words) = splice @ARGV, 0, 5;
     my @find_changed = splice @ARGV, 0, $find_words;
     my @board = @ARGV;
     # What find_changed finds, read here: under .scratch/ (links followed) to three levels, less
@@ -96,7 +99,7 @@ rewrite() {
     alarm 0;
     failed() if $code;
     close $claim;
-    exit(changed_since_page() ? 3 : 0);
-  ' .scratch/.status/.gitignore .scratch/.status/version.js "$give_up" "${#find_changed[@]}" "${find_changed[@]}" \
+    exit(changed_since_page() ? $again : 0);
+  ' .scratch/.status/.gitignore .scratch/.status/version.js "$give_up" "$rewrite_again" "${#find_changed[@]}" "${find_changed[@]}" \
     bash --noprofile --norc "$board" --html --no-open </dev/null >/dev/null 2>&1
 }

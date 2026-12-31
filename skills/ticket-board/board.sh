@@ -32,12 +32,14 @@
 # in lib/board-rewrite.sh), and a run leaves a page in place whose run began reading later
 # than it did. A run that can't put version.js beside a page in place sets that time back, so
 # that the hook tries again.
-# A name that picks one feature is also the feature the page starts on. --no-open writes the page without
+# A name that picks one feature is also the feature the page starts on. A name can match more
+# than one way (a Component and a Feature of that name): the board then shows them all. --no-open writes the page without
 # opening it, and does nothing without --html. The run neither waits for the opener nor
 # fails when it does, or when there is none.
 # Ticket rules (status, blockers, open, frontier) and the parsing of titles come
 # from lib/tickets.sh, which reads each ticket once. Process starts are slow on
 # Windows, so nothing here starts one (or a subshell) per Component, feature or ticket.
+# Needs bash 4.4 or later (associative arrays, namerefs, and `wait` on a process substitution).
 
 set -u
 here="${BASH_SOURCE[0]%/*}"; [ "$here" != "${BASH_SOURCE[0]}" ] || here=.
@@ -237,7 +239,7 @@ components=()
 declare -A component_features=()   # Component -> its Feature directories' names, newline-separated
 if [ "$in_repo" = yes ]; then
   while IFS= read -r -d '' p; do
-    case "/$p" in */node_modules/*|*/bower_components/*|*/.venv/*|*/venv/*) continue ;; esac
+    case "/$p" in */node_modules/*|*/bower_components/*) continue ;; esac
     # The nearest marker from the top: a .scratch/ (then a Feature) or a docs/requirements/.
     s="${p%%/.scratch/*}"; d="${p%%/docs/requirements/*}"
     [[ $p == .scratch/* ]] && s=""
@@ -255,12 +257,19 @@ if [ "$in_repo" = yes ]; then
     ':(top,glob)**/docs/requirements/**' 2>/dev/null)
   wait "$!" || echo "board.sh: git could not list the repo's files, so only the root's .scratch/ is shown." >&2
 fi
-# In name order (bytewise), so that a nested Component follows the one it is in.
-for ((i = 1; i < ${#components[@]}; i++)); do
-  c="${components[i]}"; j=$i
-  while [ "$j" -gt 0 ] && [[ ${components[j - 1]} > $c ]]; do components[j]="${components[j - 1]}"; j=$((j - 1)); done
-  components[j]="$c"
-done
+# sort_paths <array name>: sorts the array's paths bytewise, but with `/` before every other
+# byte, so that a Component's nested Components follow it straight away (`app`, `app/sub`, `app-x`).
+sort_paths() {
+  local -n sorted_="$1"
+  local i j p key
+  local -a keys_=()
+  for ((i = 0; i < ${#sorted_[@]}; i++)); do
+    p="${sorted_[i]}"; key="${p//\//$'\001'}"; j=$i
+    while [ "$j" -gt 0 ] && [[ ${keys_[j - 1]} > $key ]]; do sorted_[j]="${sorted_[j - 1]}"; keys_[j]="${keys_[j - 1]}"; j=$((j - 1)); done
+    sorted_[j]="$p"; keys_[j]="$key"
+  done
+}
+sort_paths components
 
 # Each Feature, root first and then by Component, with its directory, its Component (empty at
 # the root) and its tickets (newline-separated) at the same index. A Feature is named by its bare
@@ -276,11 +285,7 @@ for feature in .scratch/*/; do add_feature "${feature%/}" ""; done
 for c in "${components[@]+"${components[@]}"}"; do
   names=()
   while IFS= read -r f; do [ -n "$f" ] && names+=("$f"); done <<< "${component_features[$c]}"
-  for ((i = 1; i < ${#names[@]}; i++)); do
-    f="${names[i]}"; j=$i
-    while [ "$j" -gt 0 ] && [[ ${names[j - 1]} > $f ]]; do names[j]="${names[j - 1]}"; j=$((j - 1)); done
-    names[j]="$f"
-  done
+  sort_paths names
   for f in "${names[@]+"${names[@]}"}"; do add_feature "$c/.scratch/$f" "$c"; done
 done
 
@@ -300,8 +305,7 @@ if [ "$named" = yes ] && [ -n "$name" ]; then
   done
 fi
 if [ "$named" = yes ] && [ "$known" = no ]; then
-  list=""; for i in "${!features[@]}"; do [ -n "${feature_components[$i]}" ] || list="$list${list:+, }${features[$i]}"; done
-  for i in "${!features[@]}"; do [ -z "${feature_components[$i]}" ] || list="$list${list:+, }${features[$i]}"; done
+  list=""; for f in "${features[@]+"${features[@]}"}"; do list="$list${list:+, }$f"; done
   msg="No feature named '$name' under .scratch/. Known features: ${list:-none}."
   if [ "${#components[@]}" != 0 ]; then
     list=""; for c in "${components[@]}"; do list="$list${list:+, }$c"; done
@@ -390,9 +394,9 @@ page=.scratch/.status/index.html; version_file=.scratch/.status/version.js
 [ -d .scratch/.status ] || mkdir -p .scratch/.status || exit 1
 printf '*\n' > .scratch/.status/.gitignore || exit 1
 # The repo root as the system writes it, but with forward slashes (the page turns them).
-root="$(pwd -W 2>/dev/null || pwd)"
-printf '%s' "$records" | write_page "$root" "$page_open" "$page_closed" "$start" "$here/page.html" "$page" "$version_file" "$began" || exit 1
-page_abs="${root%/}/$page"
+root_shown="$(pwd -W 2>/dev/null || pwd)"
+printf '%s' "$records" | write_page "$root_shown" "$page_open" "$page_closed" "$start" "$here/page.html" "$page" "$version_file" "$began" || exit 1
+page_abs="${root_shown%/}/$page"
 echo
 echo "Page: $page_abs"
 [ "$opening" = yes ] || exit 0

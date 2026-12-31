@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] Every `.scratch/` under the repo root is found with nothing to configure, including in a Component nested inside another
@@ -29,3 +29,6 @@
 - New `components` section in `tests/ticket-board.test.sh` (19 cases, 17 of which fail on the old board). Existing cases are unchanged, which covers "no Components, output and data unchanged".
 - The browser check (`tests/page-check.sh`) was not run: this environment has no Chrome. Feature names now hold `/` in a monorepo; the page encodes them with `encodeURIComponent` in every address, so `#/feature/app%2Falpha` and `#/ticket/app%2Falpha/01` stay distinct from the root's `alpha`. Grouping the page by Component is ticket 02.
 - `bash tests/all.sh --since f5d63e1`: every selected suite passes but one case of `board-refresh.test.sh` ("nothing beside the page can be written"), which fails on `main` too in this environment because its shell runs as root, and root can write a read-only file. Run as a non-root user, that case passes.
+- Reviewed with `/mattpocock-skills:code-review f5d63e1`, Standards and Spec sub-agents in parallel. Fixed in the follow-up commit: Components were sorted bytewise, so `app-x` came between `app` and `app/sub`; they now sort with `/` first, so a nested Component follows its own (case added). The two copies of the insertion sort became `sort_paths`; the rewrite's "changed again" code is named (`rewrite_again`); the unknown-name list is one loop; the shown root has its own name; the script states its bash 4.4 floor. `.venv/` and `venv/` are no longer left out by name, since a venv ignores itself.
+- Left as they are, on purpose: the printed board groups by order and the `<component>/` prefix, with no heading per Component, so a repo with no Components prints as before. A name that matches both a Component and a Feature shows both. A Component's `.scratch/` that `.gitignore` covers is not read, as the Spec says of ignored folders, while the root's is always read, as before.
+- Until ticket 04, the refresh hook still looks for changes in the root's `.scratch/` only, so an open page is rewritten for a Component's change only when something at the root changes too.
