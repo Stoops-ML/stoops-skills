@@ -121,6 +121,7 @@ Before the rest of the watcher is built, a short trial must show, in the develop
 - **Workflow doc.** Describes the new suite.
 - **Skill description.** Mentions `--watch`.
 - **Requirements.** None change: this repo has no Requirements files.
+
 ## Testing Decisions
 
 - **What makes a good test:** it does what a developer, the page or a browser does, and checks what they would get: the page's data, the watcher's answer, what the tab shows, whether a process is still running. It doesn't check the names of working files or how the watcher takes turns with the hook.
