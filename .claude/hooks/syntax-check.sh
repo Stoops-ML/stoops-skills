@@ -55,7 +55,8 @@ if [ -f tests/templates.test.sh ] && ! templates="$(bash tests/templates.test.sh
 fi
 
 # bash -n can't see the Perl inside the drift hook's heredocs, so also run the
-# smoke cases: one per outcome, a few seconds.
+# smoke cases: one per outcome. With the template checks they can take minutes
+# on Windows, which the timeout in ../settings.json has to cover.
 [ -f tests/drift-check.test.sh ] || exit 0
 if ! smoke="$(bash tests/drift-check.test.sh smoke: 2>&1)"; then
   {
