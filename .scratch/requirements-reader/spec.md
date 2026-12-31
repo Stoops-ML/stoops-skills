@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # One reader for Areas and requirements
 

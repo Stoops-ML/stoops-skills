@@ -4,7 +4,7 @@
 
 **Blocked by:** 01, 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] The separate Area table program and the drift check's own heading search are gone
@@ -24,3 +24,8 @@
 - Suite changes besides the new cases: the `restored` fixture and the `merge: restored may name a requirement only the other branch had` case gained an Area table row for `aut`, which a `restored` trailer now needs; the program-file cases name `req-reader.pl` in place of `area-table.pl`.
 - Uncovered input, compared by hand with the hook at 3fbdae0: an Area table with a `\|` in a cell, rows cut short (`| bil | two cells |`, `| crm |`, `|||`) and a file cell of `../..`. Source in two Areas with no trailer, and `restored` trailers naming the good row, the cut-short row and the `../..` row, each gave the same exit code and output before and after.
 - No process count was measured: by reading the diff, the only change on a path without a `restored` trailer is that the one Area table `perl` now runs the reader's program.
+
+## After review
+
+- The parse-error deny now names the tree it read (`HEAD`, the merged commit or the staged files), and its advice fits that tree: a staged file is fixed and `git add`ed into the commit; during a merge, a broken `HEAD` or merged commit needs `git merge --abort` first.
+- A table row naming anything but an area file (README.md, a subdirectory, a `../` path, a non-`.md` file) holds no `restored` ID, as before this ticket. The trace check still reads a tracked file such a row names (README.md, a subdirectory, a non-`.md` file), so a citation of an ID there passes it while the `restored` trailer is denied. That difference was left as is.

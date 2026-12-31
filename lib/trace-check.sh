@@ -79,9 +79,11 @@
 # Runtime: bash, git, coreutils and perl, as for the drift check.
 
 set -u
-# This directory, as an absolute path, with no program start.
-lib="${BASH_SOURCE[0]%/*}"
-[ "$lib" != "${BASH_SOURCE[0]}" ] || lib=.
+# This directory, as an absolute path, with no program start. A Windows path may
+# use backslashes throughout.
+self="${BASH_SOURCE[0]//\\//}"
+lib="${self%/*}"
+[ "$lib" != "$self" ] || lib=.
 case "$lib" in /* | [A-Za-z]:*) ;; *) lib="$PWD/$lib" ;; esac
 fail() { echo "trace-check: $*" >&2; exit 2; }
 . "$lib/paths.sh" || fail "can't read the path rules ($lib/paths.sh)"

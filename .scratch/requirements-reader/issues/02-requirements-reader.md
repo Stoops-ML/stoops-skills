@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] The requirements check's modes, output, errors and exit codes are unchanged
@@ -21,3 +21,4 @@
 - The paths `ReqReader::areas` returns have no caller yet, so nothing runs them until ticket 03.
 - `drift-check.test.sh` and `hook-try.test.sh` name the reader through their `lib/*.pl` pattern.
 - `bash tests/all.sh --since 181b786`: 8 suites pass; `drift-check.test.sh` 553 passed, 0 failed.
+- After review: the trace check now turns backslashes in its own script path into slashes, as the requirements check does. Before, it couldn't find its `lib/` files when named that way from outside `lib/`. The new `invocation:` case exercises backslashes only on Windows; elsewhere it runs the usual path.

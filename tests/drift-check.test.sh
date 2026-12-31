@@ -1567,7 +1567,23 @@ Requirements: unchanged — pure rename, no behaviour"'
     git commit -q -m 'Break the heading'
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004"'
-    assert_deny "Drift check can't look up req-aut-004, which the restored trailer names: its area file can't be parsed (docs/requirements/auth.md:5: cannot parse requirement heading: ### req-aut-005 No colon). Fix that file, commit the fix, then make this commit."
+    assert_deny "Drift check can't look up req-aut-004, which the restored trailer names: its area file at HEAD can't be parsed (docs/requirements/auth.md:5: cannot parse requirement heading: ### req-aut-005 No colon). Fix that file, commit the fix, then make this commit."
+    case_end
+  fi
+
+  if case_start "$TOOL: restored: a table row naming a file that isn't an area file holds nothing" restored; then
+    mkdir -p docs/requirements/sub
+    printf '# Sub\n\n### req-sub-001: Nested\n' > docs/requirements/sub/sub.md
+    printf '# Outside\n\n### req-out-001: Outside\n' > docs/outside.md
+    printf '# Text\n\n### req-txt-001: Text\n' > docs/requirements/notes.txt
+    printf '# Requirements\n\n### req-rea-001: Example\n\n## Areas\n\n| Code | Area | File | Scope |\n|---|---|---|---|\n| rea | R | README.md | x |\n| sub | S | sub/sub.md | x |\n| out | O | ../outside.md | x |\n| txt | T | notes.txt | x |\n' > docs/requirements/README.md
+    git add docs
+    git commit -q -m 'Odd rows'
+    stage src/app.ts
+    for ID in req-rea-001 req-sub-001 req-out-001 req-txt-001; do
+      run_hook "$TOOL" "git commit -m \"fix(app): obey\" -m \"Requirements: restored — $ID\""
+      assert_deny "The restored trailer names $ID, which is not an active requirement in docs/requirements/. Name the requirement the fix restores."
+    done
     case_end
   fi
 
@@ -2743,7 +2759,34 @@ fi
 if case_start "merge: restored gives HEAD's parse error when no other parent holds the ID" restored; then
   incoming_fix $'# Auth\n\n### req-aut-005: Other'
   run_hook Bash "$RESTORED"
-  assert_deny "Drift check can't look up req-aut-004, which the restored trailer names: its area file can't be parsed (docs/requirements/auth.md:3: cannot parse requirement heading: ### req-aut-004 No colon). Fix that file, commit the fix, then make this commit."
+  assert_deny "Drift check can't look up req-aut-004, which the restored trailer names: its area file at HEAD can't be parsed (docs/requirements/auth.md:3: cannot parse requirement heading: ### req-aut-004 No colon). Abort the merge (git merge --abort), fix that file, commit the fix, then merge again."
+  case_end
+fi
+
+# The resolution keeps HEAD's broken file, so only the other parent can be read.
+if case_start "merge: restored gives the staged files' parse error, to be fixed in the merge" restored; then
+  incoming_fix $'# Auth\n\n### req-aut-004: Lock'
+  git checkout -q HEAD -- docs/requirements/auth.md
+  run_hook Bash "$RESTORED"
+  assert_deny "Drift check can't look up req-aut-004, which the restored trailer names: its area file in the staged files can't be parsed (docs/requirements/auth.md:3: cannot parse requirement heading: ### req-aut-004 No colon). Fix that file, stage it with git add, then make this commit."
+  write_and_stage docs/requirements/auth.md $'# Auth\n\n### req-aut-004: Lock'
+  run_hook Bash "$RESTORED"
+  assert_allow
+  case_end
+fi
+
+# The other parent's file is broken and the resolution keeps HEAD's, which
+# doesn't have the ID.
+if case_start "merge: restored gives the other parent's parse error, naming its commit" restored; then
+  branch_feature
+  write_and_stage docs/requirements/auth.md $'# Auth\n\n### req-aut-005 No colon'
+  leave_feature
+  git merge -q --no-ff --no-commit feature >/dev/null 2>&1 || fail "the merge should be clean"
+  git checkout -q HEAD -- docs/requirements/auth.md
+  write_and_stage src/new.ts added
+  THEIRS="$(git rev-parse feature)"
+  run_hook Bash 'git commit -m Merge -m "Requirements: restored — req-aut-005"'
+  assert_deny "Drift check can't look up req-aut-005, which the restored trailer names: its area file in the merged commit ${THEIRS:0:7} can't be parsed (docs/requirements/auth.md:3: cannot parse requirement heading: ### req-aut-005 No colon). Abort the merge (git merge --abort), fix that file on the branch being merged, commit the fix, then merge again."
   case_end
 fi
 

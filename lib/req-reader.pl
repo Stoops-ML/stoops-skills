@@ -1,7 +1,9 @@
 # The requirements reader: what the requirements files say, parsed here and
 # nowhere else. It reads text it is given and opens no file, so a caller reads
-# from the working tree or from git's objects as it needs. Loaded into its
-# caller's perl with require: lib/req-check.sh and lib/trace-check.sh.
+# from the working tree or from git's objects as it needs. lib/req-check.sh and
+# lib/trace-check.sh load it into their perl with require. hooks/drift-check.sh
+# puts this text ahead of each program it gives perl -e, so it must end with the
+# "# end of program" line, which also shows the hook the file isn't cut short.
 #
 # ReqReader::areas($readme_text): the rows of the README's Area table, in table
 # order, each { code, file, patterns }. file is the repo path of the area file.

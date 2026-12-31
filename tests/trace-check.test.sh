@@ -697,5 +697,14 @@ expect_tree "name: the commit that installs the workflow is exempt" 0 '' "$(snap
 expect_tree "name: but not beside a base that can't be read" 1 \
 "$(nameless 001 'brand new' tests/b.test.sh)" "$(snapshot)" "$base" 0000000000000000000000000000000000000000
 
+# --- Invocation ---
+
+# Only Windows names the script with backslashes; elsewhere this is the path as
+# usual.
+CHECK="$ROOT/lib/trace-check.sh"
+! command -v cygpath >/dev/null 2>&1 || CHECK="$(cygpath -w "$CHECK")"
+new_repo backslashes
+expect "invocation: a script path with backslashes finds its lib files" 0 ''
+
 [ "$failed" = 0 ] && echo "all passed"
 exit "$failed"

@@ -499,19 +499,23 @@ elif git -C "$repo_root" rev-parse -q --verify 'HEAD^{commit}' >/dev/null; then
   table_base=HEAD
 fi
 
-# For each row of the README's Area table (on stdin) that gives source paths,
-# prints, NUL-terminated, the Area code, its area file and its patterns, one per
-# line.
-AREA_TABLE='
+# The programs below run after lib/req-reader.pl, which ends on a line of its
+# own, and each starts by reading stdin into $text.
+READ_STDIN='
 binmode STDIN;
 binmode STDOUT;
 my $text = do { local $/; <STDIN> // "" };
+'
+# For each row of the README's Area table (on stdin) that gives source paths,
+# prints, NUL-terminated, the Area code, its area file and its patterns, one per
+# line.
+PRINT_AREA_PATHS='
 for (grep { @{ $_->{patterns} } } ReqReader::areas($text)) {
   print join("\0", $_->{code}, $_->{file}, join("\n", @{ $_->{patterns} })), "\0";
 }
 '
 
-# Writes the Area table's records (AREA_TABLE) of the README at tree $1, or of
+# Writes the Area table's records (PRINT_AREA_PATHS) of the README at tree $1, or of
 # the staged one when $1 is empty, to the file $2: nothing when there is no
 # README there. Any other failure to read it fails the hook.
 read_table() {
@@ -524,7 +528,7 @@ read_table() {
   : > "$2"
   [ -n "$listed" ] || return 0
   git -C "$repo_root" cat-file blob "$1:$readme" > "$scratch/readme"
-  perl -e "$REQ_READER$AREA_TABLE" < "$scratch/readme" > "$2"
+  perl -e "$REQ_READER$READ_STDIN$PRINT_AREA_PATHS" < "$scratch/readme" > "$2"
 }
 
 # The sources HEAD doesn't have: the ones the commit adds and, finishing a
@@ -590,10 +594,7 @@ fi
 
 # The area file that the README on stdin gives for the code in the first
 # argument; nothing when its Area table has no row for it. A later row wins.
-AREA_FILE='
-binmode STDIN;
-binmode STDOUT;
-my $text = do { local $/; <STDIN> // "" };
+PRINT_AREA_FILE='
 my %file = map { $_->{code} => $_->{file} } ReqReader::areas($text);
 print $file{ $ARGV[0] } // "";
 '
@@ -601,10 +602,7 @@ print $file{ $ARGV[0] } // "";
 # file on stdin: exits 0 when it does, 10 when it doesn't, and 11, printing
 # "<line>: <reason>", when the file can't be parsed. (10 and 11 can't be
 # mistaken for a perl that died, which exits with another code.)
-ACTIVE_REQUIREMENT='
-binmode STDIN;
-binmode STDOUT;
-my $text = do { local $/; <STDIN> // "" };
+FIND_ACTIVE_REQUIREMENT='
 my ($requirements, $error) = ReqReader::requirements($text);
 if (defined $error) { print $error; exit 11 }
 exit((grep { $_->{id} eq $ARGV[0] && !$_->{retired} } @$requirements) ? 0 : 10);
@@ -613,20 +611,45 @@ exit((grep { $_->{id} eq $ARGV[0] && !$_->{retired} } @$requirements) ? 0 : 10);
 # Whether ID $1 heads an active requirement at $2, a commit, or empty for the
 # staged files, in the area file that the same tree's Area table gives for its
 # code. A README or area file that isn't there doesn't hold it, and neither does
-# an area file that can't be parsed: the first such error is left in parse_error.
+# a table row naming anything but an area file, nor an area file that can't be
+# parsed: the first such error is left in parse_error, and $2 in parse_tree.
 has_requirement() {
   local code="${1#req-}" file error status=0
   git -C "$repo_root" cat-file blob "$2:$readme" > "$scratch/readme" 2>/dev/null || return 1
-  file="$(perl -e "$REQ_READER$AREA_FILE" -- "${code%-*}" < "$scratch/readme")" || exit 1
-  [ -n "$file" ] || return 1
+  file="$(perl -e "$REQ_READER$READ_STDIN$PRINT_AREA_FILE" -- "${code%-*}" < "$scratch/readme")" || exit 1
+  is_area_file "$file" || return 1   # also when there is no row
   git -C "$repo_root" cat-file blob "$2:$file" > "$scratch/area" 2>/dev/null || return 1
-  error="$(perl -e "$REQ_READER$ACTIVE_REQUIREMENT" -- "$1" < "$scratch/area")" || status=$?
+  error="$(perl -e "$REQ_READER$READ_STDIN$FIND_ACTIVE_REQUIREMENT" -- "$1" < "$scratch/area")" || status=$?
   case "$status" in
     0) return 0 ;;
     10) return 1 ;;
-    11) [ -n "$parse_error" ] || parse_error="$file:$error"; return 1 ;;
+    11) [ -n "$parse_error" ] || { parse_error="$file:$error" parse_tree="$2"; }; return 1 ;;
     *) exit 1 ;;
   esac
+}
+
+# Denies a restored trailer naming ID $1, whose lookup met parse_error in
+# parse_tree. The line number is that tree's, and how to fix it depends on it:
+# a merge takes a fix to the staged files, but no commit ahead of its own.
+deny_unparsed() {
+  local where advice
+  case "$parse_tree" in
+    "")
+      where="in the staged files"
+      advice="Fix that file, stage it with git add, then make this commit."
+      ;;
+    HEAD)
+      where="at HEAD"
+      advice="Fix that file, commit the fix, then make this commit."
+      [ "${#merge_parents[@]}" -eq 0 ] ||
+        advice="Abort the merge (git merge --abort), fix that file, commit the fix, then merge again."
+      ;;
+    *)
+      where="in the merged commit ${parse_tree:0:7}"
+      advice="Abort the merge (git merge --abort), fix that file on the branch being merged, commit the fix, then merge again."
+      ;;
+  esac
+  deny "Drift check can't look up $1, which the restored trailer names: its area file $where can't be parsed ($parse_error). $advice"
 }
 
 # Drop exempt files: ones that can't change behaviour.
@@ -787,8 +810,7 @@ case "$trailer_status" in
         if has_requirement "$id" "$base"; then found=1 parse_error=""; break; fi
       done
       if [ "${#merge_parents[@]}" -gt 0 ] && ! has_requirement "$id" ""; then found=0; fi
-      [ "$found" -eq 1 ] || [ -z "$parse_error" ] ||
-        deny "Drift check can't look up $id, which the restored trailer names: its area file can't be parsed ($parse_error). Fix that file, commit the fix, then make this commit."
+      [ "$found" -eq 1 ] || [ -z "$parse_error" ] || deny_unparsed "$id"
       [ "$found" -eq 1 ] ||
         deny "The restored trailer names $id, which is not an active requirement in docs/requirements/. Name the requirement the fix restores."
       code="${id#req-}"

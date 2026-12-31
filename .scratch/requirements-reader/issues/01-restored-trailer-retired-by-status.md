@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] A drift check case has a `restored` trailer naming a requirement with a plain heading and `Status: retired`, and asserts the full deny message; it fails before the fix
