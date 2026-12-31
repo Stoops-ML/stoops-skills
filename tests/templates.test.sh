@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: templates/ skills/*/SKILL.md skills/conform/ lib/req-check.sh lib/trace-check.sh lib/paths.sh tests/fixtures/ references/ README.md .claude-plugin/
+# Covers: templates/ skills/*/SKILL.md skills/conform/ lib/req-check.sh lib/req-reader.pl lib/trace-check.sh lib/paths.sh tests/fixtures/ references/ README.md .claude-plugin/
 # Checks the installed-convention templates and the /conform skill's links to them.
 # These are the files conform copies into a user's repo, so a slip here ships to
 # every install. Runs under bash with grep and coreutils only.

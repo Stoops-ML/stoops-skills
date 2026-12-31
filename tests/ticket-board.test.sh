@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: skills/ticket-board/ lib/tickets.sh lib/trace-check.sh lib/paths.sh lib/req-check.sh lib/test-patterns.gitignore README.md
+# Covers: skills/ticket-board/ lib/tickets.sh lib/trace-check.sh lib/paths.sh lib/req-check.sh lib/req-reader.pl lib/test-patterns.gitignore README.md
 # Tests skills/ticket-board/board.sh at its command line: builds small scratch
 # repos, one per fact, runs the board from the repo root and checks the lines it
 # prints. Whitespace is squeezed before matching, so column padding doesn't

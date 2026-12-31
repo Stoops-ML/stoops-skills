@@ -4,7 +4,7 @@
 # of its Area table that gives source paths: the Area code, its area file and
 # its patterns, one per line. The paths are the column headed "Paths",
 # comma-separated gitignore patterns, anchored at the repo root here and with
-# any backticks around them dropped. Rows are read as lib/trace-check.sh reads
+# any backticks around them dropped. Rows are read as lib/req-reader.pl reads
 # them.
 binmode STDIN;
 binmode STDOUT;
