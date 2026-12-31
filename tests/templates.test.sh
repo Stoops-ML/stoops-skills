@@ -70,6 +70,24 @@ if [ -n "$tpl_v" ]; then
     frozen_v="$(lines "$ROOT/$frozen" | grep -o -m1 'stoops-skills:format v[0-9]*' | grep -o 'v[0-9]*$')"
     [ "$frozen_v" = "$prev" ] && ok "$frozen carries $prev" || fail "$frozen carries format '$frozen_v', want $prev"
   fi
+  # Only the README has a marker, so each copy is also compared with its template as it
+  # was before the bump: at HEAD while the bump is uncommitted, else before its commit.
+  if git -C "$ROOT" show HEAD:templates/requirements-readme.md 2>/dev/null | grep -q -F "stoops-skills:format $prev -->"; then
+    base=HEAD
+  else
+    bump="$(git -C "$ROOT" log -1 --format=%H -S"stoops-skills:format $tpl_v -->" -- templates/requirements-readme.md)"
+    base="$(git -C "$ROOT" rev-parse -q --verify "$bump^" 2>/dev/null)"
+  fi
+  if [ -z "$base" ]; then
+    fail "git history doesn't reach the $tpl_v bump, so the frozen $prev copies can't be checked (a shallow clone needs its full history)"
+  else
+    for f in requirements-readme claude-md-section coding-standards-requirements; do
+      frozen="tests/fixtures/$f.$prev.md"
+      [ -f "$ROOT/$frozen" ] || continue   # reported above
+      was="$(git -C "$ROOT" show "$base:templates/$f.md" | tr -d '\r')"
+      [ -n "$was" ] && [ "$was" = "$(lines "$ROOT/$frozen")" ] && ok "$frozen is the $prev text of templates/$f.md" || fail "$frozen differs from templates/$f.md as it was at $prev"
+    done
+  fi
 else
   fail "no format version in the README template, so no previous version to check"
 fi
