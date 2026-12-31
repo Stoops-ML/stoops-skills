@@ -23,7 +23,13 @@ changed() { [ -n "$("${find_changed[@]}")" ]; }
 # with everything it started. (The variable is for the tests.)
 give_up="${BOARD_REFRESH_GIVE_UP:-60}"
 
+# What rewrite returns when the tickets changed again while it ran.
+rewrite_again=3
+
 # rewrite: runs the board script, unless another run is. Fails when it didn't rewrite the page.
+# Once the board script has rewritten the page and the claim is let go, it looks again itself, as
+# changed does but with no process start, and returns 3 when something changed meanwhile, so that
+# the caller rewrites again without starting a find (rewrite_again).
 # The claim is a lock on a file that is always beside the page, so it leaves nothing behind.
 # The system drops it when the process holding it ends, however it ends: a dead run's claim
 # is free at once, and a live run's is never taken, however slow.
@@ -39,9 +45,26 @@ give_up="${BOARD_REFRESH_GIVE_UP:-60}"
 # with nothing left to rewrite there is none either, since no later check would clear it.
 rewrite() {
   perl -MFcntl=:flock -MPOSIX=:sys_wait_h -e '
-    my ($claim_file, $version_file, $give_up, $find_words) = splice @ARGV, 0, 4;
+    use Time::HiRes ();
+    my ($claim_file, $version_file, $give_up, $again, $find_words) = splice @ARGV, 0, 5;
     my @find_changed = splice @ARGV, 0, $find_words;
     my @board = @ARGV;
+    # What find_changed finds, read here: under .scratch/ (links followed) to three levels, less
+    # .scratch/.status, a directory or *.md file whose last change came after the page was written.
+    sub changed_since_page {
+      my $since = (Time::HiRes::stat ".scratch/.status/index.html")[9] // return 0;
+      my @look = ([".scratch", 0]);
+      while (my $at = shift @look) {
+        my ($path, $depth) = @$at;
+        return 1 if (-d $path || $path =~ /\.md\z/) && (Time::HiRes::stat $path)[10] > $since;
+        next unless -d $path && $depth < 3 && opendir my $dir, $path;
+        for (readdir $dir) {
+          next if $_ eq "." || $_ eq "..";
+          push @look, ["$path/$_", $depth + 1] unless "$path/$_" eq ".scratch/.status";
+        }
+      }
+      0
+    }
     sub failed {
       if (open my $version, "+>>", $version_file) {
         seek $version, 0, 0;
@@ -75,6 +98,8 @@ rewrite() {
     my $code = $?;
     alarm 0;
     failed() if $code;
-  ' .scratch/.status/.gitignore .scratch/.status/version.js "$give_up" "${#find_changed[@]}" "${find_changed[@]}" \
+    close $claim;
+    exit(changed_since_page() ? $again : 0);
+  ' .scratch/.status/.gitignore .scratch/.status/version.js "$give_up" "$rewrite_again" "${#find_changed[@]}" "${find_changed[@]}" \
     bash --noprofile --norc "$board" --html --no-open </dev/null >/dev/null 2>&1
 }

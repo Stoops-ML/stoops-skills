@@ -81,12 +81,16 @@ A ticket whose status is neither resolved nor wontfix.
 _Avoid_: unresolved ticket, active ticket
 
 **Ticket board**:
-The view of every feature's tickets and their statuses, with closed tickets hidden until asked for.
+The view of every feature's tickets and their statuses, across the repo's root and every Component, with closed tickets hidden until asked for.
 _Avoid_: dashboard, backlog
 
 **Feature**:
-One effort whose tickets, Spec and map are kept together, and which the Ticket board groups by.
+One effort whose tickets, Spec and map are kept together in a directory of one `.scratch/`, the root's or a Component's, and which the Ticket board groups by. A root Feature is named by its bare name and a Component's as `<component>/<feature>`, so two Features of the same name in different places stay apart.
 _Avoid_: epic, project, effort
+
+**Component**:
+A subfolder of the repo with its own `.scratch/` or its own `docs/requirements/`, where part of a monorepo keeps its own work. The root is not a Component. Components may sit inside one another, and each file and ticket belongs to the nearest one above it, or to the root when it is in none. Components are found from the repo's files, never listed; ignored folders, installed dependencies, nested repos and worktrees hold none.
+_Avoid_: package, module, workspace, subproject
 
 **Completed feature**:
 A Feature that has tickets, none of them an Open ticket.

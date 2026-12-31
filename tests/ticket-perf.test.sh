@@ -6,7 +6,7 @@
 # fixed number of processes however many tickets there are.
 #   bash tests/ticket-perf.test.sh
 # Builds a scratch repo of 25 and then 50 tickets across two features, with a
-# further 5 and then 10 features that have only a Spec, each
+# further 5 and then 10 features that have only a Spec and as many Components, each
 # ticket blocked by the next two so the frontier is the last ticket, and runs each
 # script with PATH set to a shim directory whose commands log their name before
 # exec'ing the real one. The count of logged starts must stay within the same
@@ -56,9 +56,13 @@ build() {   # build <n>: a repo in $tmp/repo-<n> with n tickets, half under a sp
         "$i" "$i" "$blocked" "$status" > "$(printf '.scratch/%s/issues/%02d-t.md' "$feat" "$i")"
     done
   done
-  # More features as n grows, so that a start per feature fails too.
+  # More features as n grows, so that a start per feature fails too, and Components (subfolders
+  # with their own .scratch/ or docs/requirements/), so that a start per Component does.
   for ((i = 1; i <= $1 / 5; i++)); do
     mkdir -p ".scratch/planned-$i"; printf '# Spec\n' > ".scratch/planned-$i/spec.md"
+    mkdir -p "part-$i/.scratch/f/issues" "part-$i/docs/requirements" "part-$i/nested-$i/.scratch/g"
+    printf '# 01: Part %d\n\n**Status:** resolved\n' "$i" > "part-$i/.scratch/f/issues/01-t.md"
+    printf '# Requirements\n' > "part-$i/docs/requirements/README.md"; printf '# Spec\n' > "part-$i/nested-$i/.scratch/g/spec.md"
   done
   git add -A; git -c user.name=t -c user.email=t@e commit -q -m init
 }
