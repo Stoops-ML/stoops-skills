@@ -10,7 +10,7 @@ The conform trial setup takes `--from <version>` and builds a fully conformed re
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] With the frozen copies of the previous version missing, or carrying another version, the template checks fail and name what is wrong; the previous version is derived from the current one, not written out (manual: try it with a copy moved aside)
 - [x] `--from 12` builds the repo `--v12` builds today, with no `Paths` column; `--from 13` builds one with the column, as v13 had it (manual: compare the area table and the installed section)

@@ -265,6 +265,7 @@ if [ "${2:-}" = "--reviewed" ] || [ "${2:-}" = "--from" ]; then
   if [ "$2" = "--from" ]; then
     F="$ROOT/tests/fixtures"
     readme_t="$F/requirements-readme.v$from.md"; section_t="$F/claude-md-section.v$from.md"; review_t="$F/coding-standards-requirements.v$from.md"
+    retired=1
   else
     T="$ROOT/templates"
     readme_t="$T/requirements-readme.md"; section_t="$T/claude-md-section.md"; review_t="$T/coding-standards-requirements.md"
@@ -273,7 +274,7 @@ if [ "${2:-}" = "--reviewed" ] || [ "${2:-}" = "--from" ]; then
   paths=""; if tr -d '\r' < "$readme_t" | grep -q '^| Code .*| Paths |$'; then paths=1; fi
   row() { printf '| %s | %s | %s | %s |' "$1" "$2" "$3" "$4"; [ -z "$paths" ] || printf ' %s' "${5:+$5 }|"; }
   rows="$(row aut Authentication authentication.md Sign-in /src/auth/)\n$(row bil Billing billing.md Charges /src/billing/)\n$(row cfg Configuration configuration.md Settings /src/config/)"
-  [ "$2" = "--reviewed" ] || rows="$rows\n$(row exp 'Export (retired)' export.md 'Nightly export' '')"
+  [ -z "${retired:-}" ] || rows="$rows\n$(row exp 'Export (retired)' export.md 'Nightly export' '')"
   ver="$(grep -o -m1 'stoops-skills:format v[0-9]*' "$readme_t" | grep -o 'v[0-9]*$')"
   init="$(git rev-parse HEAD)"
   mkdir -p docs/requirements .scratch/conform/issues
