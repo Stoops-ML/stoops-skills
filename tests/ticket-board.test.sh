@@ -182,6 +182,55 @@ t_blocked() {   # blocked and free
   has "blocked: free once every blocker is resolved or wontfix" ' 03 Third \[ready-for-agent\] \[free\].*'
 }
 
+c_blocker_data() {   # c_blocker_data <name> <expected>: per ticket with blockers, its blockedBy, blockers and broken
+  bash "$BOARD" --html --no-open >/dev/null 2>&1
+  local got; got="$(raw_page_data | perl -MJSON::PP -0777 -ne '
+    my $d = JSON::PP->new->utf8->decode($_);
+    print join("", map { "$_->{feature} $_->{number}: [" . join("; ", @{ $_->{blockedBy} }) . "] [" . join("; ", @{ $_->{blockers} }) . "] [" . join("; ", @{ $_->{broken} // [] }) . "]\n" }
+      grep { @{ $_->{blockers} } } @{ $d->{tickets} })')"
+  if [ "$got" = "$2" ]; then pass "$1"; else fail "$1" "got:"$'\n'"$got"$'\n'"expected:"$'\n'"$2"; fi
+}
+t_blockers() {   # a blocker is a number in the same Feature or a ticket file's path from the repo root
+  new_repo blockers
+  local far=app/.scratch/v2-login/issues/07-t.md
+  ticket app/.scratch/v2-login 07 claimed "" "Far"
+  ticket .scratch/f 01 resolved "" "Done"; ticket .scratch/f 02 ready-for-agent "$far" "By path"
+  ticket .scratch/f 03 ready-for-agent '01, `app/.scratch/v2-login/issues/07-t.md` (see 01, 02 (and 03)).' "Mixed"
+  ticket .scratch/f 04 ready-for-agent '`.scratch/f/issues/01-t.md`' "Own path"
+  has "blockers: a path blocks, shown as Component, Feature and number, and no digit in it is read" ' 02 By path \[ready-for-agent\] \[blocked by app/v2-login 07\]'
+  has "blockers: a line mixes numbers and paths, in backticks, with parenthesised text ignored" ' 03 Mixed \[ready-for-agent\] \[blocked by app/v2-login 07\]'
+  has "blockers: a path to a resolved ticket of the same Feature doesn't block" ' 04 Own path \[ready-for-agent\] \[free\] \[frontier\]'
+  ticket .scratch/g 01 ready-for-agent ".scratch/f/issues/02-t.md" "Root to root"
+  has "blockers: a root Feature's blocker is shown by its bare name" ' 01 Root to root \[ready-for-agent\] \[blocked by f 02\]'
+  queue c_blocker_data "blockers: the page's data names a cross-Feature blocker and keeps its path" \
+    "f 02: [app/v2-login 07] [$far] []
+f 03: [app/v2-login 07] [01; $far] []
+f 04: [] [01] []
+g 01: [f 02] [.scratch/f/issues/02-t.md] []"
+  ticket app/.scratch/v2-login 07 wontfix "" "Far"
+  has "blockers: a ticket is free once its path blocker is closed, and can be the frontier" ' 02 By path \[ready-for-agent\] \[free\] \[frontier\]'
+  new_repo blockers-broken
+  ticket .scratch/e 01 resolved "" "Elsewhere"
+  ticket .scratch/f 01 ready-for-agent "09" "No number"
+  ticket .scratch/f 02 ready-for-agent '`.scratch/e/issues/02-t.md`' "No file"
+  ticket .scratch/f 03 ready-for-agent "../e/issues/01-t.md" "Dot dot"
+  ticket .scratch/f 04 ready-for-agent ".scratch/f/../e/issues/01-t.md" "Dot dot inside"
+  ticket .scratch/f 05 ready-for-agent "e ticket 01, which edits it" "Prose"
+  ticket .scratch/f 06 ready-for-agent "None - can start immediately" "Free"
+  has "blockers: a number with no ticket is broken and blocks" ' 01 No number \[ready-for-agent\] \[blocked by 09 \(broken\)\]'
+  has "blockers: a path with no ticket is broken and blocks" ' 02 No file \[ready-for-agent\] \[blocked by \.scratch/e/issues/02-t\.md \(broken\)\]'
+  has "blockers: a relative path is broken" ' 03 Dot dot \[ready-for-agent\] \[blocked by \.\./e/issues/01-t\.md \(broken\)\]'
+  has "blockers: a path holding ../ is broken even when it reaches a file" ' 04 Dot dot inside \[ready-for-agent\] \[blocked by \.scratch/f/\.\./e/issues/01-t\.md \(broken\)\]'
+  has "blockers: any other form is broken" ' 05 Prose \[ready-for-agent\] \[blocked by e ticket 01 \(broken\), which edits it \(broken\)\]'
+  has "blockers: a broken blocker keeps its ticket off the frontier" ' 06 Free \[ready-for-agent\] \[free\] \[frontier\]'
+  queue c_blocker_data "blockers: the page's data lists the broken ones" \
+    "f 01: [09 (broken)] [09] [09]
+f 02: [.scratch/e/issues/02-t.md (broken)] [.scratch/e/issues/02-t.md] [.scratch/e/issues/02-t.md]
+f 03: [../e/issues/01-t.md (broken)] [../e/issues/01-t.md] [../e/issues/01-t.md]
+f 04: [.scratch/f/../e/issues/01-t.md (broken)] [.scratch/f/../e/issues/01-t.md] [.scratch/f/../e/issues/01-t.md]
+f 05: [e ticket 01 (broken); which edits it (broken)] [e ticket 01; which edits it] [e ticket 01; which edits it]"
+}
+
 t_frontier() {
   new_repo frontier
   ticket .scratch/a 01 resolved; ticket .scratch/a 02 claimed; ticket .scratch/a 03 ready-for-agent "02"; ticket .scratch/a 04 ready-for-agent
@@ -501,7 +550,7 @@ t_html() {   # --html writes the data page
   local t1='{"feature":"a","path":".scratch/a/issues/01-crlf.md","number":"01","title":"Lines","status":"claimed","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":false,"noStatus":false,"criteria":null}'
   local t2='{"feature":"a","path":".scratch/a/issues/01-twin.md","number":"01","title":"Twin","status":"claimed","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":false,"noStatus":false,"criteria":null}'
   local t3='{"feature":"a","path":".scratch/a/issues/02-empty.md","number":"02","title":null,"status":"unknown","type":null,"open":true,"blockedBy":[],"blockers":[],"frontier":true,"noStatus":true,"criteria":null}'
-  local t4='{"feature":"a","path":".scratch/a/issues/03-waits.md","number":"03","title":"Waits","status":"claimed","type":null,"open":true,"blockedBy":["01"],"blockers":["01","09"],"frontier":false,"noStatus":false,"criteria":null}'
+  local t4='{"feature":"a","path":".scratch/a/issues/03-waits.md","number":"03","title":"Waits","status":"claimed","type":null,"open":true,"blockedBy":["01","09 (broken)"],"blockers":["01","09"],"frontier":false,"noStatus":false,"criteria":null,"broken":["09"]}'
   data "html: an empty ticket, a shared number and a blocker that doesn't exist" \
     "{\"root\":\"@ROOT@\",\"start\":null,\"features\":[{\"name\":\"a\",\"path\":\".scratch/a\",\"spec\":null,\"map\":null,\"note\":null,\"specClosed\":false,\"next\":\"/implement .scratch/a/issues/02-empty.md\"}],\"counts\":{\"open\":4,\"closed\":0},\"tickets\":[$t1,$t2,$t3,$t4]}" --html
 }
@@ -868,7 +917,7 @@ c_start_on() {   # c_start_on <name> <argument:expected start>...
   if [ "$all" = "$*" ]; then pass "$name"; else fail "$name" "got $all"; fi
 }
 
-for s in empty open order blocked frontier notes fields summary all feature kinds align read-only readme html version open-page next criteria components; do
+for s in empty open order blocked blockers frontier notes fields summary all feature kinds align read-only readme html version open-page next criteria components; do
   section "$s" && "t_$s"
 done
 if [ "$ran" = 0 ]; then echo "no case matches any of: ${FILTERS[*]-}"; exit 1; fi

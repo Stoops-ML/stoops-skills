@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Ticket parsing for the ticket board: a ticket's status, blockers and the
 # frontier. Source it; it defines functions and the arrays below, and runs
-# nothing. Paths are as given, from the current directory.
+# nothing. Paths are as given, from the current directory; a blocker written as a
+# path is read from the repo root, so a caller that asks about blockers is there.
 #
 # Each file is read once, with bash builtins only, and cached by path in:
 #   TK_STATUS[f] TK_TYPE[f]  first word of the file's `Status:` / `Type:` line
-#   TK_BLOCKERS[f]           numbers on its `Blocked by:` line, as written, space-separated
+#   TK_BLOCKERS[f]           the entries of its `Blocked by:` line, newline-separated
 #   TK_TITLE[f]              its first `# ` heading, without a number prefix (`02: `, `02 - `)
 #   TK_NUM[f]                its number as written (`08`) when it is a ticket, else empty
 # The functions return results in the tk_* variables they name, never on stdout, so
@@ -13,8 +14,8 @@
 # ending in `_` is internal to it.
 # Process starts (and, on Git Bash, subshells) are slow, so nothing here starts one.
 
-declare -gA TK_STATUS=() TK_TYPE=() TK_BLOCKERS=() TK_TITLE=() TK_NUM=() TK_OPEN_NUM=() TK_LOADED=()
-declare -ga tk_tickets=() tk_open_blockers=()
+declare -gA TK_STATUS=() TK_TYPE=() TK_BLOCKERS=() TK_TITLE=() TK_NUM=() TK_FILE_NUM=() TK_OPEN_NUM=() TK_LOADED=()
+declare -ga tk_tickets=() tk_blockers=() tk_blocker_states=()
 declare -g tk_frontier="" tk_blockers_=""
 
 # ticket_read <file>: parse a file into the TK_* arrays (once per path). A field is the first
@@ -59,19 +60,27 @@ ticket_read() {
   if [ -f "$f" ] && [[ $s == [0-9]* ]]; then TK_NUM[$f]="${s%%[!0-9]*}"; else TK_NUM[$f]=""; fi
 }
 
-# ticket_blockers_ <text after `Blocked by:`>: the digit runs in it, text in parentheses
-# ignored, space-separated in tk_blockers_.
+# ticket_blockers_ <text after `Blocked by:`>: its entries, newline-separated in tk_blockers_.
+# Text in parentheses is ignored; the rest is split at commas, and each part is an entry,
+# without the bold, backticks and closing full stop around it. A part that says `none`
+# (with no number or path) is not an entry.
 ticket_blockers_() {
-  local s="${1//$'\r'/}" rest="" d
+  local s="${1//$'\r'/}" e was
+  local paren='\([^()]*\)'
+  local -a parts=()
   tk_blockers_=""
-  # Drop each `(...)`: from a `(` to the first `)` after it.
-  while [[ $s == *'('*')'* ]]; do
-    d="${s#*\(}"; rest+="${s%%\(*}"; s="${d#*\)}"
-  done
-  s="$rest$s"
-  while [[ $s == *[0-9]* ]]; do
-    s="${s#"${s%%[0-9]*}"}"; d="${s%%[!0-9]*}"; s="${s#"$d"}"
-    tk_blockers_+="${tk_blockers_:+ }$d"
+  s="${s//$'\t'/ }"
+  while [[ $s =~ $paren ]]; do s="${s/"${BASH_REMATCH[0]}"/ }"; done   # innermost first
+  IFS=, read -r -a parts <<< "$s"
+  for e in "${parts[@]+"${parts[@]}"}"; do
+    was=""
+    while [ "$e" != "$was" ]; do
+      was="$e"
+      e="${e#"${e%%[![:space:]\*\`]*}"}"; e="${e%"${e##*[![:space:]\*\`.]}"}"
+    done
+    [ -n "$e" ] || continue
+    if [[ $e == [Nn][Oo][Nn][Ee] || $e == [Nn][Oo][Nn][Ee][![:alnum:]]* ]] && [[ $e != *[0-9/]* ]]; then continue; fi
+    tk_blockers_+="${tk_blockers_:+$'\n'}$e"
   done
 }
 
@@ -93,23 +102,42 @@ tickets_load() {
     n="${TK_NUM[$f]}"
     [ -n "$n" ] || continue
     tk_tickets+=("$f")
+    [ -n "${TK_FILE_NUM[$d/$((10#$n))]+set}" ] || TK_FILE_NUM[$d/$((10#$n))]="$f"
     ticket_is_open "$f" && TK_OPEN_NUM[$d/$((10#$n))]=1
   done
   TK_LOADED[$d]=1
 }
 
-# ticket_open_blockers <file>: the blocker numbers of a ticket that are still open, as written on
-# its `Blocked by:` line, in tk_open_blockers. A ticket is blocked when that is non-empty. A
-# blocker with no ticket in the ticket's directory doesn't block. Loads that directory first
+# ticket_blockers <file>: a ticket's blockers, in line order, in two arrays. An entry is a bare
+# number (a ticket in the same directory) or a ticket file's path from the repo root.
+#   tk_blockers[i]        for a ticket in the same directory, its number (as written, when the
+#                         entry is one); for any other, its path; the entry itself when broken
+#   tk_blocker_states[i]  open, closed (resolved or wontfix), or broken: it names no ticket
+# A ticket is blocked when any state is not closed. Loads the ticket's directory first
 # (resetting tk_tickets) unless tickets_load already has.
-ticket_open_blockers() {
-  local f="$1" d b
+ticket_blockers() {
+  local f="$1" d b n ref state
+  # <anything>/.scratch/<feature>/issues/<nn>….md, from the root: not absolute, no `.` or `..`.
+  local path='^([^/]+/)*\.scratch/[^/]+/issues/[0-9][^/]*\.md$' dots='(^|/)\.\.?/'
+  local -a entries=()
   d="${f%/*}"; [ "$d" != "$f" ] || d=.
   ticket_read "$f"
-  tk_open_blockers=()
+  tk_blockers=(); tk_blocker_states=()
+  [ -n "${TK_BLOCKERS[$f]}" ] || return 0
   [ -n "${TK_LOADED[$d]+set}" ] || tickets_load "$d"
-  for b in ${TK_BLOCKERS[$f]}; do
-    [ -n "${TK_OPEN_NUM[$d/$((10#$b))]+set}" ] && tk_open_blockers+=("$b")
+  mapfile -t entries <<< "${TK_BLOCKERS[$f]}"
+  for b in "${entries[@]}"; do
+    ref="$b"; state=broken
+    if [[ $b != *[!0-9]* ]]; then
+      n="$d/$((10#$b))"
+      if [ -n "${TK_FILE_NUM[$n]+set}" ]; then
+        if [ -n "${TK_OPEN_NUM[$n]+set}" ]; then state=open; else state=closed; fi
+      fi
+    elif [[ $b =~ $path && ! $b =~ $dots && $b != ?:* ]] && [ -f "$b" ]; then
+      if ticket_is_open "$b"; then state=open; else state=closed; fi
+      [ "${b%/*}" != "$d" ] || ref="${TK_NUM[$b]}"
+    fi
+    tk_blockers+=("$ref"); tk_blocker_states+=("$state")
   done
 }
 
@@ -118,12 +146,13 @@ ticket_open_blockers() {
 # (a /to-tickets ticket); not resolved, wontfix, claimed, needs-triage, needs-info or
 # ready-for-human; every blocker resolved. Leaves tk_tickets as tickets_load sets it.
 tickets_frontier() {
-  local f
+  local f s
   tk_frontier=""
   tickets_load "$1"
   for f in "${tk_tickets[@]+"${tk_tickets[@]}"}"; do
     case "${TK_STATUS[$f]}" in resolved|wontfix|claimed|needs-triage|needs-info|ready-for-human) continue ;; esac
-    ticket_open_blockers "$f"
-    [ "${#tk_open_blockers[@]}" = 0 ] && { tk_frontier="$f"; return 0; }
+    ticket_blockers "$f"
+    for s in "${tk_blocker_states[@]+"${tk_blocker_states[@]}"}"; do [ "$s" = closed ] || continue 2; done
+    tk_frontier="$f"; return 0
   done
 }

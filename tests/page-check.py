@@ -1649,6 +1649,37 @@ def group_flags(browser) -> None:
         check("flags: no script errors", not errors, errors)
 
 
+FAR = "app/.scratch/login/issues/07-t.md"
+GONE = "app/.scratch/a-feature-with-a-rather-long-folder-name/issues/01-gone.md"
+
+
+def blockers_repo(repo: Path) -> None:
+    write(repo / FAR, "# 07: Far\n\n**Status:** claimed\n")
+    ticket(repo, "login", 1, "Waits far away", "ready-for-agent", f"`{FAR}`")
+    ticket(repo, "login", 2, "Waits on nothing there", "ready-for-agent", GONE)
+
+
+def group_blockers(browser) -> None:
+    with written_url(blockers_repo) as url, opened(browser, url) as (page, errors, _):
+        got = page.locator("#results .row .blocked").all_inner_texts()
+        want = [f"blocked by {GONE} (broken)", "blocked by app/login 07"]
+        check("blockers: a row names another Feature's blocker, and marks a broken one", all(w in got for w in want), got)
+        page.goto(url + "#/ticket/login/01")
+        got = detail(page, "Blocked by")
+        check("blockers: a ticket's page names it by Component, Feature and number", got == ["app/login 07 Far"], got)
+        follow(page, page.locator("#ticket dd a", has_text="app/login 07"))
+        got = title(page), detail(page, "Blocks")
+        check("blockers: and links to it, which links back", got == ("Far", ["login 01 Waits far away"]), got)
+        page.goto(url + "#/ticket/login/02")
+        got = detail(page, "Blocked by"), page.locator("#ticket .flag").all_inner_texts()
+        check("blockers: a broken one is named and flagged",
+              got == ([f"{GONE} is not a ticket (no link)"], [f"waits on \u201c{GONE}\u201d, which is not a ticket"]), got)
+        page.set_viewport_size({"width": 400, "height": 800})
+        wide = page.evaluate("document.documentElement.scrollWidth")
+        check("blockers: its path doesn't make the page scroll sideways at 400 px", wide <= 400, wide)
+        check("blockers: no script errors", not errors, errors)
+
+
 def group_age(browser) -> None:
     with written_url(small_repo) as url, opened(browser, url) as (page, errors, _):
         page.context.grant_permissions(["clipboard-read", "clipboard-write"])
@@ -2196,6 +2227,7 @@ GROUPS = {
     "upnext": group_upnext,
     "progress": group_progress,
     "flags": group_flags,
+    "blockers": group_blockers,
     "age": group_age,
     "live": group_live,
     "clean": group_clean,

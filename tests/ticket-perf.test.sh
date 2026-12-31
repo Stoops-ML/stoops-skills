@@ -52,6 +52,8 @@ build() {   # build <n>: a repo in $tmp/repo-<n> with n tickets, half under a sp
       [ $((i % 5)) = 0 ] && status=resolved
       [ "$i" -lt "$half" ] && blocked="$(printf '%02d' $((i + 1)))"
       [ $((i + 1)) -lt "$half" ] && blocked="$blocked, $(printf '%02d' $((i + 2))) (and its tests)"
+      # The first of each waits on another Feature's by its path too, which costs no start either.
+      [ "$feat.$i" != chain.1 ] || blocked="$blocked, .scratch/map/issues/01-t.md"
       printf '# %02d: Ticket %d\n\n**Blocked by:** %s\n\n**Status:** %s\n\n**Type:** task\n' \
         "$i" "$i" "$blocked" "$status" > "$(printf '.scratch/%s/issues/%02d-t.md' "$feat" "$i")"
     done
