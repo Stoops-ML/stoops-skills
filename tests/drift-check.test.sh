@@ -408,7 +408,7 @@ deny_1() {
 }
 DENY_UNSEEABLE='Drift check can'\''t see what this commit will include. Stage files with git add in a separate command, then run git commit -m "…" with no paths and no -a.'
 DENY_NO_MESSAGE='Drift check needs the commit message up front. Pass it with -m or -F (or -C / --no-edit).'
-DENY_TRAILER='The Requirements trailer must be in the message'\''s final trailer block and give a reason of at least three words: "Requirements: unchanged — <reason>", or "Requirements: unchanged (xxx) — <reason>" for one Area.'
+DENY_TRAILER='The Requirements trailer must be in one of the message'\''s closing paragraphs (trailer lines only, with no prose after them) and give a reason of at least three words: "Requirements: unchanged — <reason>", or "Requirements: unchanged (xxx) — <reason>" for one Area.'
 
 # Message 1 as worded for a commit that finishes a merge.
 deny_merge() {
@@ -1218,7 +1218,7 @@ Co-Authored-By: Someone <someone@example.com>
     case_end
   fi
 
-  if case_start "$TOOL: message: the multi-line form with the trailer outside the final block is denied" adopted; then
+  if case_start "$TOOL: message: the multi-line form with the trailer above the attribution lines passes" adopted; then
     stage src/app.ts
     if [ "$TOOL" = Bash ]; then
       run_hook "$TOOL" 'git commit -m "$(cat <<'\''EOF'\''
@@ -1236,6 +1236,30 @@ Add app
 Requirements: unchanged — pure rename, no behaviour
 
 Co-Authored-By: Someone <someone@example.com>
+'@; git log -1"
+    fi
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: message: the multi-line form with prose after the trailer is denied" adopted; then
+    stage src/app.ts
+    if [ "$TOOL" = Bash ]; then
+      run_hook "$TOOL" 'git commit -m "$(cat <<'\''EOF'\''
+Add app
+
+Requirements: unchanged — pure rename, no behaviour
+
+Some closing prose.
+EOF
+)" && git log -1'
+    else
+      run_hook "$TOOL" "git commit -m @'
+Add app
+
+Requirements: unchanged — pure rename, no behaviour
+
+Some closing prose.
 '@; git log -1"
     fi
     assert_deny "$DENY_TRAILER"
@@ -1257,7 +1281,7 @@ Co-Authored-By: Someone <someone@example.com>
     case_end
   fi
 
-  if case_start "$TOOL: message: --trailer joins an existing final trailer block" adopted; then
+  if case_start "$TOOL: message: --trailer joins an existing trailer paragraph" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour" --trailer "Co-Authored-By: Someone <s@example.com>"'
     assert_allow
@@ -1362,7 +1386,7 @@ EOF
 
   # --- trailer ---
 
-  if case_start "$TOOL: trailer: other trailers after it in the final block still count" adopted; then
+  if case_start "$TOOL: trailer: other trailers after it in its paragraph still count" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Rename helper" -m "Requirements: unchanged — pure rename, no behaviour
 Co-Authored-By: Someone <someone@example.com>"'
@@ -1394,7 +1418,7 @@ Requirements: unchanged — pure rename, no behaviour"'
     case_end
   fi
 
-  if case_start "$TOOL: trailer: as the subject line alone it is not a trailer block, message 4" adopted; then
+  if case_start "$TOOL: trailer: as the subject line alone it is not a closing paragraph, message 4" adopted; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "Requirements: unchanged — pure rename, no behaviour"'
     assert_deny "$DENY_TRAILER"
@@ -1450,14 +1474,14 @@ Requirements: unchanged — pure rename, no behaviour"'
   if case_start "$TOOL: restored: a trailer with no ID is denied" restored; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — the lock requirement"'
-    assert_deny 'The restored trailer must be in the message'\''s final trailer block and name a Requirement ID: "Requirements: restored — req-xxx-nnn".'
+    assert_deny 'The restored trailer must be in one of the message'\''s closing paragraphs (trailer lines only, with no prose after them) and name a Requirement ID: "Requirements: restored — req-xxx-nnn".'
     case_end
   fi
 
-  if case_start "$TOOL: restored: a trailer outside the final block is denied" restored; then
+  if case_start "$TOOL: restored: a trailer with prose after it is denied" restored; then
     stage src/app.ts
     run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004" -m "Some closing prose."'
-    assert_deny 'The restored trailer must be in the message'\''s final trailer block and name a Requirement ID: "Requirements: restored — req-xxx-nnn".'
+    assert_deny 'The restored trailer must be in one of the message'\''s closing paragraphs (trailer lines only, with no prose after them) and name a Requirement ID: "Requirements: restored — req-xxx-nnn".'
     case_end
   fi
 
@@ -1495,6 +1519,40 @@ Requirements: restored — req-aut-004"'
     git commit -q -m 'Fix' -m 'Requirements: restored — req-aut-004'
     stage src/app.ts
     run_hook "$TOOL" 'git commit --amend --no-edit'
+    assert_allow
+    case_end
+  fi
+
+  if case_start "$TOOL: trailer: unchanged and restored count in any closing paragraph" restored; then
+    stage src/app.ts
+    for LINE in "$TRAILER" 'Requirements: unchanged (aut) — pure rename, no behaviour' 'Requirements: restored — req-aut-004'; do
+      run_hook "$TOOL" "git commit -m 'Fix' -m 'Body.' -m '$LINE' -m 'Co-Authored-By: A <a@example.com>' -m 'Claude-Session: https://example.com/s'"
+      assert_allow
+      run_hook "$TOOL" "git commit -m 'Fix' -m 'Refs: 12' -m '$LINE' -m 'Co-Authored-By: A <a@example.com>'"
+      assert_allow
+    done
+    case_end
+  fi
+
+  if case_start "$TOOL: trailer: a bad trailer in a closing paragraph above the last is denied" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" "git commit -m 'Fix' -m 'Requirements: unchanged — pure rename' -m 'Co-Authored-By: A <a@example.com>'"
+    assert_deny "$DENY_TRAILER"
+    case_end
+  fi
+
+  if case_start "$TOOL: trailer: the subject is never a closing paragraph" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" "git commit -m '$TRAILER' -m 'Co-Authored-By: A <a@example.com>'"
+    assert_deny "$DENY_TRAILER"
+    case_end
+  fi
+
+  if case_start "$TOOL: trailer: --trailer joins the last closing paragraph, and both count" adopted; then
+    stage src/app.ts
+    run_hook "$TOOL" "git commit -m 'Fix' -m '$TRAILER' -m 'Co-Authored-By: A <a@example.com>' --trailer 'Claude-Session: https://example.com/s'"
+    assert_allow
+    run_hook "$TOOL" "git commit -m 'Fix' -m 'Co-Authored-By: A <a@example.com>' --trailer '$TRAILER'"
     assert_allow
     case_end
   fi
@@ -2585,6 +2643,15 @@ if case_start "owner: several Areas are denied until each has answered" owned; t
   stage docs/requirements/billing.md
   run_hook Bash "$(with_trailers)"
   assert_allow
+  case_end
+fi
+
+if case_start "owner: trailers split over closing paragraphs count together" owned; then
+  stage src/auth/lock.ts src/billing/charge.ts
+  run_hook Bash "git commit -m 'Change' -m '$UNCHANGED_AUT' -m '$UNCHANGED_BIL' -m 'Co-Authored-By: A <a@example.com>'"
+  assert_allow
+  run_hook Bash "git commit -m 'Change' -m '$UNCHANGED_AUT' -m 'Some closing prose.' -m '$UNCHANGED_BIL'"
+  assert_deny "$(deny_areas 'aut auth.md src/auth/lock.ts')"
   case_end
 fi
 

@@ -19,10 +19,15 @@ The check reads the trailer from the message's *closing paragraphs*: the unbroke
 
 **Status:** ready-for-agent
 
-- [ ] `Requirements: unchanged`, with and without an Area, and `Requirements: restored` are each accepted in any closing paragraph, from Bash and from PowerShell
-- [ ] Trailers for several Areas count together when they are split over closing paragraphs
-- [ ] Still denied: a trailer with a prose paragraph after it, one in a paragraph that also holds prose, one that is only the subject, and an `unchanged` reason of under three words
-- [ ] `--trailer` values still join the last paragraph as git puts them there, and count
-- [ ] The existing case "the multi-line form with the trailer outside the final block is denied" is changed to expect the commit to pass, since it is this very form; a prose paragraph after the trailer has a case that is denied
-- [ ] The two deny messages, rule 5 and the comments describe what is now accepted wherever they say "final trailer block". If the installed rule's text changes, the format version is bumped
-- [ ] `tests/drift-check.test.sh` passes
+- [x] `Requirements: unchanged`, with and without an Area, and `Requirements: restored` are each accepted in any closing paragraph, from Bash and from PowerShell
+- [x] Trailers for several Areas count together when they are split over closing paragraphs
+- [x] Still denied: a trailer with a prose paragraph after it, one in a paragraph that also holds prose, one that is only the subject, and an `unchanged` reason of under three words
+- [x] `--trailer` values still join the last paragraph as git puts them there, and count
+- [x] The existing case "the multi-line form with the trailer outside the final block is denied" is changed to expect the commit to pass, since it is this very form; a prose paragraph after the trailer has a case that is denied
+- [x] The two deny messages, rule 5 and the comments describe what is now accepted wherever they say "final trailer block". If the installed rule's text changes, the format version is bumped
+- [x] `tests/drift-check.test.sh` passes
+
+## Notes
+
+- Rule 5 is unchanged: it never says "final trailer block", and "ends with the trailer" still holds for a trailer among the closing trailers. No installed text changed, so the format version stays v13.
+- Full run, `bash tests/all.sh`, on 2026-12-31: every suite passed, `drift-check.test.sh` 529 passed, 0 failed, 0 skipped (932 s, over the 300 s budget).

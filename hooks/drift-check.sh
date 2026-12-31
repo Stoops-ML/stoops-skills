@@ -3,7 +3,8 @@
 #
 # A `git commit` by Claude that stages a source file must also change a
 # Requirements area file (docs/requirements/*.md other than README.md), or its
-# message's final trailer block must hold "Requirements: unchanged — <reason>"
+# message's closing paragraphs (the unbroken run of trailer-only paragraphs
+# that ends it) must hold "Requirements: unchanged — <reason>"
 # (no observable change) or "Requirements: restored — req-xxx-nnn" (a fix that
 # brings the code back in line with that active, unchanged requirement).
 # Files that can't change behaviour (tests, lockfiles, docs, plumbing, and the
@@ -711,7 +712,7 @@ walk($script);
 PERL
 
 # Reads a commit message on stdin, adds the --trailer values given as arguments
-# the way git does, and looks in the final trailer block for
+# the way git does, and looks in the message's closing paragraphs for
 # "Requirements: unchanged — <reason>" (`-` or `--` in place of the em dash),
 # with a reason of at least three words. Exits 0 for one that names no Area.
 # Failing that it collects the ones that name an Area,
@@ -722,9 +723,12 @@ PERL
 # "Requirements: unchanged" line appears anywhere else or malformed, 3 for such
 # a "restored" line, and 1 if there's neither. (Exit 10 is just a code that
 # can't be mistaken for a crash: perl dies with 255, and 1-3 already mean "no
-# trailer", "bad unchanged" and "bad restored".) The final trailer block is the
-# last paragraph, when it isn't the subject paragraph and every line in it is
-# "Token: value" or a folded continuation of one.
+# trailer", "bad unchanged" and "bad restored".) A trailer paragraph is one,
+# other than the subject paragraph, whose every line is "Token: value" or a
+# folded continuation of one. The closing paragraphs are the unbroken run of
+# them at the end of the message, so a blank line between the Requirements
+# trailer and the attribution lines is fine. git adds --trailer values to the
+# last paragraph if it is a trailer paragraph, else in a new one.
 IFS= read -r -d '' TRAILER_CHECK <<'PERL' || [ -n "$TRAILER_CHECK" ]   # 1 at EOF; empty fails
 binmode STDIN;
 my $msg = do { local $/; <STDIN> };
@@ -739,14 +743,17 @@ my $is_block = sub {
   my @block = @_;
   @block && $block[0] =~ $trailer_line && !grep { $_ !~ $trailer_line && !/^[ \t]+\S/ } @block;
 };
-my $has_block = @paragraphs >= 2 && $is_block->(@{ $paragraphs[-1] });
 if (@ARGV) {
-  if ($has_block) { push @{ $paragraphs[-1] }, @ARGV }
+  if (@paragraphs >= 2 && $is_block->(@{ $paragraphs[-1] })) { push @{ $paragraphs[-1] }, @ARGV }
   else { push @paragraphs, [@ARGV] }
-  $has_block = @paragraphs >= 2 && $is_block->(@{ $paragraphs[-1] });
+}
+my @closing;
+for my $paragraph (reverse @paragraphs[1 .. $#paragraphs]) {
+  last unless $is_block->(@$paragraph);
+  unshift @closing, @$paragraph;
 }
 my @named;
-for ($has_block ? @{ $paragraphs[-1] } : ()) {
+for (@closing) {
   next unless /^Requirements:[ \t]*unchanged(?:[ \t]*\(([a-z]{3})\))?[ \t]+(?:\xE2\x80\x94|--?)[ \t]+(.*)$/;
   my ($code, $reason) = ($1, $2);
   my @words = split ' ', $reason;
@@ -755,7 +762,7 @@ for ($has_block ? @{ $paragraphs[-1] } : ()) {
   push @named, $code;
 }
 my @restored;
-for ($has_block ? @{ $paragraphs[-1] } : ()) {
+for (@closing) {
   push @restored, $1 if /^Requirements:[ \t]*restored[ \t]+(?:\xE2\x80\x94|--?)[ \t]+(req-[a-z]{3}-[0-9]{3})[ \t]*$/;
 }
 my @lines = map { @$_ } @paragraphs;
@@ -1472,8 +1479,8 @@ trailer_lines="$(printf '%s' "$message" | perl -e "$TRAILER_CHECK" -- "${trailer
 case "$trailer_status" in
   0) exit 0 ;;
   1) ;;
-  2) deny "The Requirements trailer must be in the message's final trailer block and give a reason of at least three words: \"Requirements: unchanged — <reason>\", or \"Requirements: unchanged (xxx) — <reason>\" for one Area." ;;
-  3) deny "The restored trailer must be in the message's final trailer block and name a Requirement ID: \"Requirements: restored — req-xxx-nnn\"." ;;
+  2) deny "The Requirements trailer must be in one of the message's closing paragraphs (trailer lines only, with no prose after them) and give a reason of at least three words: \"Requirements: unchanged — <reason>\", or \"Requirements: unchanged (xxx) — <reason>\" for one Area." ;;
+  3) deny "The restored trailer must be in one of the message's closing paragraphs (trailer lines only, with no prose after them) and name a Requirement ID: \"Requirements: restored — req-xxx-nnn\"." ;;
   10)
     trailed=1
     # Each ID must head an active (not retired) requirement in an area file at
