@@ -45,7 +45,7 @@ if [ -n "$splits" ]; then
   exit 2
 fi
 
-# bash -n can't see the Perl inside the drift hook's heredocs, so also run the
+# bash -n doesn't check the drift hook's Perl programs (lib/*.pl), so also run the
 # smoke cases: one per outcome. They take over a minute on Windows, so they run
 # only when the runner's selection for the uncommitted changes includes their
 # suite (its `# Covers:` header). That selection counts untracked files, which a

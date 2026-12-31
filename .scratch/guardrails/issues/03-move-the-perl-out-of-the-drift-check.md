@@ -10,7 +10,15 @@ Start after `fix/conventions-friction` has merged, since that branch changes the
 
 **Status:** ready-for-agent
 
-- [ ] Each program is in its own file, and the hook holds no embedded Perl program longer than a few lines
-- [ ] The full drift check suite passes with no expected message changed
-- [ ] A case shows that a missing program file denies the commit, for each file
-- [ ] The test suites' `# Covers:` lines include the new files, so a selective run picks them up
+- [x] Each program is in its own file, and the hook holds no embedded Perl program longer than a few lines
+- [x] The full drift check suite passes with no expected message changed
+- [x] A case shows that a missing program file denies the commit, for each file
+- [x] The test suites' `# Covers:` lines include the new files, so a selective run picks them up
+
+## Notes
+
+- The programs are `lib/parse-command.pl`, `lib/trailer-check.pl`, `lib/area-table.pl` and `lib/deny-json.pl`. A script compared each with the heredoc it replaced at 63732b2: identical after a two-line header.
+- The hook reads them into variables with the `read` builtin and still runs `perl -e`, so it starts the same processes. All four are read up front. One that is missing, unreadable or empty exits 2 with a new stderr message naming it: run as a file, a missing program would exit 2 from perl, which the trailer check's caller reads as "bad trailer", and an empty one would pass everything.
+- The two "test patterns" cases now copy the whole of `lib/` into their stand-in plugin. Their expected message is unchanged.
+- `tests/drift-check.test.sh`: 545 passed, 0 failed, on the finished code. The other nine suites passed in the `--since 63732b2` run; only the drift check suite changed after it.
+- Input the suite doesn't cover, tried by hand: the hook run by a relative path against another repo fails closed at `lib/paths.sh`, after its `cd`. That order predates this ticket, and `hooks.json` registers an absolute path.

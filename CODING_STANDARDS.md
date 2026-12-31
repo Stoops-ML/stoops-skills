@@ -4,7 +4,7 @@ Rules for reviewing changes in this repo. Each is a judgement call a reviewer ap
 
 ## Drift check hook
 
-Applies to `hooks/drift-check.sh` and `tests/drift-check.test.sh`.
+Applies to `hooks/drift-check.sh`, the Perl programs it runs (`lib/*.pl`) and `tests/drift-check.test.sh`.
 
 1. **Fails closed.** Nothing the commit itself controls (its staged files, its message, its paths) may loosen the check. Rule data such as `.drift-ignore` comes from `HEAD`; the one exception is the trace check on a commit that installs the workflow (no requirements README at `HEAD`), which reads the staged `.drift-ignore`. The other: a path `HEAD` doesn't have is claimed by the staged Area table, so new code and its table row land together. The stale-path denial also reads the staged table, to see whether the commit updated it. Any unexpected error exits non-zero, so `onFailure: "block"` stops the commit. Flag any path where an error, an empty result or a missing file reads as "allow". Parsing recognises known-safe forms and treats anything unrecognised as a deny: allowlists, not denylists. Flag a list of dangerous commands or options that lets everything else through.
 2. **Same result on every OS.** Path matching is case-sensitive, and no decision depends on the filesystem's case or line-ending behaviour. Flag a new git call that inherits `core.ignoreCase` or similar platform defaults where it matters.

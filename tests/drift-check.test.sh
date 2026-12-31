@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: hooks/drift-check.sh hooks/hooks.json lib/req-check.sh lib/trace-check.sh lib/paths.sh lib/test-patterns.gitignore
+# Covers: hooks/drift-check.sh hooks/hooks.json lib/req-check.sh lib/trace-check.sh lib/paths.sh lib/test-patterns.gitignore lib/parse-command.pl lib/trailer-check.pl lib/area-table.pl lib/deny-json.pl
 # Tests for the drift check hook (hooks/drift-check.sh).
 #
 # Each case works in its own throwaway git repo, pipes the PreToolUse JSON
@@ -1701,14 +1701,20 @@ if case_start "early exit: a failure to read the input blocks" adopted; then
   case_end
 fi
 
+# plugin_copy <dir>: the hook and lib/, as installed.
+plugin_copy() {
+  mkdir -p "$1/hooks"
+  cp "$HOOK" "$1/hooks/"
+  cp -r "$ROOT/lib" "$1/"
+}
+
 # The test-file patterns come from lib/test-patterns.gitignore. A copy of the
 # hook whose lib/ lacks a readable one must deny a source commit, not allow it.
 for BROKEN in missing unreadable; do
   if case_start "test patterns $BROKEN: a commit staging a test file is denied" adopted; then
     PLUGIN="$WORK/plugin-$BROKEN"
-    mkdir -p "$PLUGIN/hooks" "$PLUGIN/lib"
-    cp "$HOOK" "$PLUGIN/hooks/"
-    cp "$ROOT/lib/paths.sh" "$PLUGIN/lib/"
+    plugin_copy "$PLUGIN"
+    rm "$PLUGIN/lib/test-patterns.gitignore"
     # A directory in the file's place: it exists, but cat can't read it.
     [ "$BROKEN" = unreadable ] && mkdir "$PLUGIN/lib/test-patterns.gitignore"
     stage tests/a.py
@@ -1716,6 +1722,36 @@ for BROKEN in missing unreadable; do
     assert_deny "Drift check can't read its test-file patterns (lib/test-patterns.gitignore in the plugin). Reinstall the plugin."
     case_end
   fi
+done
+
+# The hook's Perl programs are files in lib/. A copy of the plugin that lacks a
+# readable one must block a commit the whole plugin allows.
+if case_start "program files: a copy of the plugin with all of them allows the commit" adopted; then
+  plugin_copy "$REPO.plugin"
+  stage tests/a.py
+  HOOK="$REPO.plugin/hooks/drift-check.sh" run_hook Bash 'git commit -m "Tidy"'
+  assert_allow
+  case_end
+fi
+
+for PROGRAM in parse-command.pl trailer-check.pl area-table.pl deny-json.pl; do
+  for BROKEN in missing unreadable empty; do
+    if case_start "program files: $PROGRAM $BROKEN blocks the commit" adopted; then
+      plugin_copy "$REPO.plugin"
+      rm "$REPO.plugin/lib/$PROGRAM"
+      # A directory in the file's place: it exists, but can't be read.
+      [ "$BROKEN" != unreadable ] || mkdir "$REPO.plugin/lib/$PROGRAM"
+      [ "$BROKEN" != empty ] || : > "$REPO.plugin/lib/$PROGRAM"
+      stage tests/a.py
+      HOOK="$REPO.plugin/hooks/drift-check.sh" run_hook Bash 'git commit -m "Tidy"' 2> "$REPO.err"
+      # Exit 2 is Claude Code's deny, with stderr as the reason.
+      [ "$HOOK_STATUS" -eq 2 ] || fail "expected exit 2, got $HOOK_STATUS ($DECISION)"
+      WANT="Drift check can't read its program file (lib/$PROGRAM in the plugin). Reinstall the plugin."
+      GOT="$(cat "$REPO.err")"
+      [ "$GOT" = "$WANT" ] || fail "expected stderr '$WANT', got '$GOT'"
+      case_end
+    fi
+  done
 done
 
 # shall: a requirement the commit adds, or whose Statement it changes, has at
