@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Prints the Ticket board for the terminal and changes no ticket file. Run from
-# the repo root.
+# Prints the Ticket board for the terminal and changes no ticket file. Works from
+# the repo root wherever it is run, and covers the whole repo.
 #   board.sh [--all] [--html] [--no-open] [feature]
-# Every directory under .scratch/ with tickets in issues/, a spec.md or a map.md
-# is a feature, listed in name order with its Open tickets in number order (or a
+# Every directory under a .scratch/ with tickets in issues/, a spec.md or a map.md
+# is a feature: the root's .scratch/, and each Component's (a subfolder with its own
+# .scratch/ or docs/requirements/, found as the comments below say). Root features are
+# listed first, by their bare names, then each Component's in Component order, named
+# <component>/<feature>; each in name order with its Open tickets in number order (or a
 # note when it has no tickets yet). --all adds the closed tickets, and a feature
-# name limits the board to that feature. A Spec with no tickets whose own Status
+# name limits the board: a Component (all its own features), a <component>/<feature>
+# (that one) or a bare name (every feature of that name). A Spec with no tickets whose own Status
 # is resolved or wontfix is noted `(spec resolved, no tickets)` or `(spec wontfix,
 # no tickets)` rather than `(spec, no tickets yet)`, in every view. Each line is
 # the number, the title, then the ticket status, the type (when the ticket has
@@ -13,7 +17,7 @@
 # brackets.
 # --html also writes every feature and ticket, open and closed, whatever --all and
 # the feature name say, as JSON into a self-contained page at
-# .scratch/.status/index.html (rewritten each run, ignored by git through its own
+# .scratch/.status/index.html at the repo root (rewritten each run, ignored by git through its own
 # .gitignore), with the path and text of each ticket, Spec and map, each ticket's
 # criteria (ticked and all checkbox lines outside fenced code), each Feature's Up
 # next command and the time it was written, prints its path
@@ -28,12 +32,12 @@
 # in lib/board-rewrite.sh), and a run leaves a page in place whose run began reading later
 # than it did. A run that can't put version.js beside a page in place sets that time back, so
 # that the hook tries again.
-# A feature name is also the feature the page starts on. --no-open writes the page without
+# A name that picks one feature is also the feature the page starts on. --no-open writes the page without
 # opening it, and does nothing without --html. The run neither waits for the opener nor
 # fails when it does, or when there is none.
 # Ticket rules (status, blockers, open, frontier) and the parsing of titles come
 # from lib/tickets.sh, which reads each ticket once. Process starts are slow on
-# Windows, so nothing here starts one (or a subshell) per feature or ticket.
+# Windows, so nothing here starts one (or a subshell) per Component, feature or ticket.
 
 set -u
 here="${BASH_SOURCE[0]%/*}"; [ "$here" != "${BASH_SOURCE[0]}" ] || here=.
@@ -53,7 +57,7 @@ for arg in "$@"; do
 done
 
 # With --html, each feature and ticket is collected raw as one field per line in $records
-# (feature: F, name, note, whether its Spec closed it without tickets, its frontier ticket;
+# (feature: F, name, directory, note, whether its Spec closed it without tickets, its frontier ticket;
 # ticket: T, feature, path, number, title, status, type, whether it has no status, open,
 # frontier, open blockers, all blockers as written, both space-separated; an empty field is null), and write_page turns them all into the page's
 # two JSON elements in one perl process: the board's data, and the text of each ticket, Spec
@@ -110,8 +114,7 @@ write_page() {   # write_page <root> <open> <closed> <start feature or empty> <p
     while (defined(my $kind = <STDIN>)) {
       chomp $kind;
       if ($kind eq "F") {
-        my ($name, $note, $spec_closed, $first) = map { field() } 1 .. 4;
-        my $dir = ".scratch/$name";
+        my ($name, $dir, $note, $spec_closed, $first) = map { field() } 1 .. 5;
         my %doc;
         for ("spec", "map") {
           my $path = "$dir/$_.md";
@@ -211,6 +214,12 @@ tickets_of() {
   for f in "${sorted[@]+"${sorted[@]}"}"; do tickets+="${tickets:+$'\n'}$f"; done
 }
 
+# The repo's root: the nearest directory up from here with a .git, which is a file in a worktree.
+# The board works from there, wherever it is run. Outside a repo it is where it is run.
+root="${PWD%/}"
+until [ -e "$root/.git" ] || [ -z "$root" ]; do root="${root%/*}"; done
+if [ -n "$root" ] || [ -e /.git ]; then cd -- "${root:-/}" || exit 1; in_repo=yes; else in_repo=no; fi
+
 # When reading began, to the microsecond where bash can tell (5.0 on), else the whole second.
 # The page's directory is made first, since making it changes .scratch/; a failure is
 # reported when the page is written.
@@ -219,28 +228,91 @@ if [ "$html" = yes ]; then
   began="${EPOCHREALTIME:-}"; [ -n "$began" ] || printf -v began '%(%s)T' -1
 fi
 
-# Each feature directory, with its tickets (newline-separated) at the same index.
-features=(); feature_tickets=()
-for feature in .scratch/*/; do
-  feature="${feature%/}"
-  tickets_of "$feature"
-  if [ -n "$tickets" ] || [ -f "$feature/spec.md" ] || [ -f "$feature/map.md" ]; then
-    features+=("$feature"); feature_tickets+=("$tickets")
-  fi
+# The Components: each subfolder with its own .scratch/ or docs/requirements/, found from what git
+# lists, so that ignored folders, nested repos and worktrees (git lists neither) are not searched.
+# Installed dependencies are left out by name too, since not every repo ignores them. One git
+# process, however many Components there are. A Component's Features are the directories of its
+# .scratch/ that hold a Spec, a map or a file in issues/; they are checked below as the root's are.
+components=()
+declare -A component_features=()   # Component -> its Feature directories' names, newline-separated
+if [ "$in_repo" = yes ]; then
+  while IFS= read -r -d '' p; do
+    case "/$p" in */node_modules/*|*/bower_components/*|*/.venv/*|*/venv/*) continue ;; esac
+    # The nearest marker from the top: a .scratch/ (then a Feature) or a docs/requirements/.
+    s="${p%%/.scratch/*}"; d="${p%%/docs/requirements/*}"
+    [[ $p == .scratch/* ]] && s=""
+    [[ $p == docs/requirements/* ]] && d=""
+    if [ "$s" != "$p" ] && { [ "$d" = "$p" ] || [ "${#s}" -le "${#d}" ]; }; then
+      [ -n "$s" ] || continue   # the root's .scratch/, read below as it always was
+      f="${p#"$s/.scratch/"}"; f="${f%%/*}"
+      [ -n "${component_features[$s]+set}" ] || components+=("$s")
+      case $'\n'"${component_features[$s]-}"$'\n' in *$'\n'"$f"$'\n'*) ;; *) component_features[$s]+="${component_features[$s]:+$'\n'}$f" ;; esac
+    elif [ "$d" != "$p" ] && [ -n "$d" ]; then
+      [ -n "${component_features[$d]+set}" ] || { components+=("$d"); component_features[$d]=""; }
+    fi
+  done < <(git ls-files -z --cached --others --exclude-standard --full-name -- \
+    ':(top,glob)**/.scratch/*/spec.md' ':(top,glob)**/.scratch/*/map.md' ':(top,glob)**/.scratch/*/issues/*.md' \
+    ':(top,glob)**/docs/requirements/**' 2>/dev/null)
+  wait "$!" || echo "board.sh: git could not list the repo's files, so only the root's .scratch/ is shown." >&2
+fi
+# In name order (bytewise), so that a nested Component follows the one it is in.
+for ((i = 1; i < ${#components[@]}; i++)); do
+  c="${components[i]}"; j=$i
+  while [ "$j" -gt 0 ] && [[ ${components[j - 1]} > $c ]]; do components[j]="${components[j - 1]}"; j=$((j - 1)); done
+  components[j]="$c"
 done
-# The index of the named feature, the one the terminal board is limited to.
-found=""
-if [ "$named" = yes ]; then
-  for i in "${!features[@]}"; do [ "${features[$i]}" = ".scratch/$name" ] && found="$i"; done
-  if [ -z "$found" ]; then
-    list=""; for feature in "${features[@]+"${features[@]}"}"; do list="$list${list:+, }${feature##*/}"; done
-    echo "No feature named '$name' under .scratch/. Known features: ${list:-none}." >&2
-    exit 1
+
+# Each Feature, root first and then by Component, with its directory, its Component (empty at
+# the root) and its tickets (newline-separated) at the same index. A Feature is named by its bare
+# name at the root and as <component>/<feature> in a Component.
+features=(); feature_dirs=(); feature_components=(); feature_tickets=()
+add_feature() {   # add_feature <dir> <component or empty>
+  tickets_of "$1"
+  if [ -n "$tickets" ] || [ -f "$1/spec.md" ] || [ -f "$1/map.md" ]; then
+    features+=("${2:+$2/}${1##*/}"); feature_dirs+=("$1"); feature_components+=("$2"); feature_tickets+=("$tickets")
   fi
+}
+for feature in .scratch/*/; do add_feature "${feature%/}" ""; done
+for c in "${components[@]+"${components[@]}"}"; do
+  names=()
+  while IFS= read -r f; do [ -n "$f" ] && names+=("$f"); done <<< "${component_features[$c]}"
+  for ((i = 1; i < ${#names[@]}; i++)); do
+    f="${names[i]}"; j=$i
+    while [ "$j" -gt 0 ] && [[ ${names[j - 1]} > $f ]]; do names[j]="${names[j - 1]}"; j=$((j - 1)); done
+    names[j]="$f"
+  done
+  for f in "${names[@]+"${names[@]}"}"; do add_feature "$c/.scratch/$f" "$c"; done
+done
+
+# The Features the terminal board is limited to, when one is named: a Component (all its
+# Features), a <component>/<feature> (that one) or a bare name (every Feature of that name).
+declare -A chosen=()
+known=no start="" shown=".scratch/"
+if [ "$named" = yes ] && [ -n "$name" ]; then
+  for i in "${!features[@]}"; do
+    if [ "${features[$i]}" = "$name" ] || [ "${feature_dirs[$i]##*/}" = "$name" ] || [ "${feature_components[$i]}" = "$name" ]; then
+      chosen[$i]=1; known=yes; start="${features[$i]}"; shown="${feature_dirs[$i]}/"
+    fi
+  done
+  [ "${#chosen[@]}" -le 1 ] || { start=""; shown=".scratch/$name/"; }
+  for c in "${components[@]+"${components[@]}"}"; do
+    [ "$c" = "$name" ] && { known=yes; start=""; shown="$c/.scratch/"; }
+  done
+fi
+if [ "$named" = yes ] && [ "$known" = no ]; then
+  list=""; for i in "${!features[@]}"; do [ -n "${feature_components[$i]}" ] || list="$list${list:+, }${features[$i]}"; done
+  for i in "${!features[@]}"; do [ -z "${feature_components[$i]}" ] || list="$list${list:+, }${features[$i]}"; done
+  msg="No feature named '$name' under .scratch/. Known features: ${list:-none}."
+  if [ "${#components[@]}" != 0 ]; then
+    list=""; for c in "${components[@]}"; do list="$list${list:+, }$c"; done
+    msg="$msg Known components: $list."
+  fi
+  echo "$msg" >&2
+  exit 1
 fi
 
 # The terminal board counts the features it lists; the page counts them all.
-is_listed() { [ -z "$found" ] || [ "$1" = "$found" ]; }   # is_listed <feature index>
+is_listed() { [ "$named" = no ] || [ -n "${chosen[$1]+set}" ]; }   # is_listed <feature index>
 open=0; closed=0; page_open=0; page_closed=0
 for i in "${!features[@]}"; do
   while IFS= read -r f; do
@@ -251,10 +323,10 @@ for i in "${!features[@]}"; do
   done <<< "${feature_tickets[$i]}"
 done
 if [ "$((open + closed))" != 0 ]; then echo "Tickets: $open open, $closed closed"
-else echo "No tickets under .scratch/${name:+$name/}."; fi
+else echo "No tickets under $shown."; fi
 
 for i in "${!features[@]}"; do
-  feature="${features[$i]}"; fname="${feature##*/}"
+  feature="${feature_dirs[$i]}"; fname="${features[$i]}"
   # A feature the terminal board leaves out is still in the page.
   if is_listed "$i"; then listed=yes; else listed=no; fi
   [ "$listed" = yes ] || [ "$html" = yes ] || continue
@@ -270,7 +342,7 @@ for i in "${!features[@]}"; do
   fi
   frontier=""
   if [ -z "$note" ]; then tickets_frontier "$feature/issues"; frontier="$tk_frontier"; fi
-  [ "$html" = yes ] && record F "$fname" "$note" "$spec_closed" "$frontier"
+  [ "$html" = yes ] && record F "$fname" "$feature" "$note" "$spec_closed" "$frontier"
   [ -n "$note" ] && continue
   nums=(); titles=(); lens=(); attrs=(); width=0
   while IFS= read -r f; do
@@ -319,7 +391,7 @@ page=.scratch/.status/index.html; version_file=.scratch/.status/version.js
 printf '*\n' > .scratch/.status/.gitignore || exit 1
 # The repo root as the system writes it, but with forward slashes (the page turns them).
 root="$(pwd -W 2>/dev/null || pwd)"
-printf '%s' "$records" | write_page "$root" "$page_open" "$page_closed" "$name" "$here/page.html" "$page" "$version_file" "$began" || exit 1
+printf '%s' "$records" | write_page "$root" "$page_open" "$page_closed" "$start" "$here/page.html" "$page" "$version_file" "$began" || exit 1
 page_abs="${root%/}/$page"
 echo
 echo "Page: $page_abs"

@@ -41,6 +41,8 @@ cd "$root/" || exit
 # before that, so this sees it. At most 5 rewrites, so that changes that keep coming can't
 # keep one run going for ever; the next event carries on. After a failure the next event
 # tries again too.
+# A rewrite says when something changed while it ran (3), so only the first look starts a find.
+changed || exit
 for ((n = 0; n < 5; n++)); do
-  changed && rewrite || break
+  rewrite; [ "$?" = 3 ] || break
 done
