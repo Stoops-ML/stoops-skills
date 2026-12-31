@@ -5,11 +5,11 @@ A Claude Code plugin that sits on top of mattpocock-skills and adds a spec-drive
 ## Language
 
 **Requirements**:
-The living description of what one area of the system does now, kept in step with the code.
+The living description of what one area of the system does now, kept in step with the code. The root keeps the Requirements for what no single Component owns, and each Component keeps its own.
 _Avoid_: living spec, spec (for this meaning)
 
 **Area**:
-A part of the system whose behaviour one Requirements file describes, named by a three-letter area code. Each requirement belongs to exactly one area. An area owns source paths, and no source path has two owners.
+A part of the system whose behaviour one Requirements file describes, named by a three-letter area code that no other area in the repo has. Each requirement belongs to exactly one area. An area owns source paths, and no source path has two owners. A Component's area owns only paths inside that Component.
 _Avoid_: module, component (for this meaning), section
 
 **Conform**:
