@@ -8,7 +8,7 @@ The full suite also took 932 s that day, against 527 s recorded six days earlier
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The ticket's notes give the time of each part of the guard, measured on its own
 - [x] A commit that changes the drift check, and one that changes only docs, are each checked in under 120 s
@@ -34,4 +34,6 @@ The full suite also took 932 s that day, against 527 s recorded six days earlier
 
 **Hook past its limit** (Claude Code 2.1.358, headless `claude -p` in a scratch repo, a `PreToolUse` hook with `"onFailure": "block"`): sleeping 2 s with a 30 s timeout, the commit was made; sleeping 60 s with a 5 s timeout, the tool returned "timed out; blocking because onFailure is "block"" and no commit was made.
 
-**The 932 s full run, machine or code:** both, mostly code. The suite as it was when 423 s was recorded (`9fcd598`, 421 cases) took 483 s on its own on this machine, so the machine is about 14% slower. The rest is growth: more cases (532 now) and a hook that does more per call. A full run of the finished work passed in 898 s; `drift-check.test.sh` passed 532 of 532.
+**The 932 s full run, machine or code:** both, mostly code. At `9fcd598`, where 527 s (full run, side by side) and 423 s (drift check suite alone, 421 cases) were recorded, today's machine takes 626 s and 483 s, so it is 14 to 19% slower. A full run of the finished work passed in 898 s, so about 100 s of the increase is the machine and 270 s the code: more drift check cases (532 now, all passing) and a hook that does more per call, among others.
+
+**What the guard no longer catches:** the `smoke:` cases now run only for changes that select them. If `HEAD` already fails one (a commit made outside Claude, a merge, a rebase), a later commit of docs or of other suites' files passes, where it was blocked before. The full suite still catches it, and ticket 02 would run that on every push.

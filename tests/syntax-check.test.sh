@@ -48,8 +48,8 @@ if [ $? = 0 ]; then echo "ok   - a command that isn't a commit passes"; else ech
 # logs that it ran and fails while a file `broken-smoke` exists.
 guarded() {   # guarded <name>: such a repo, committed
   new_repo "$1"; mkdir -p tests hooks docs; cp "$ROOT/tests/all.sh" tests/all.sh
-  printf '%s\n' broken-template broken-smoke smoke-ran > .gitignore
-  printf '%s\n' '#!/usr/bin/env bash' '# Covers: templates/' \
+  printf '%s\n' broken-template broken-smoke smoke-ran templates-ran > .gitignore
+  printf '%s\n' '#!/usr/bin/env bash' '# Covers: templates/' 'touch templates-ran' \
     '[ ! -f broken-template ] || { echo "FAIL - template"; exit 1; }' > tests/templates.test.sh
   printf '%s\n' '#!/usr/bin/env bash' '# Covers: hooks/d.sh' 'echo "$*" >> smoke-ran' \
     '[ ! -f broken-smoke ] || { echo "FAIL - smoke: case"; exit 1; }' > tests/drift-check.test.sh
@@ -62,6 +62,8 @@ smoke_ran() {   # smoke_ran <name> <yes|no>
 }
 guarded docsonly; echo y >> docs/a.md; touch broken-smoke
 expect "a docs-only change passes without the smoke cases" 0;   smoke_ran "a docs-only change runs no smoke case" no
+if [ -f "$r/templates-ran" ]; then echo "ok   - a docs-only change still runs the template checks"
+else echo "FAIL - a docs-only change ran no template check"; failed=1; fi
 guarded covered; echo '# edit' >> hooks/d.sh; touch broken-smoke
 expect "a failing smoke case blocks a change the drift suite covers" 2 "FAIL - smoke: case"
 guarded passing; echo '# edit' >> hooks/d.sh; git add -A
