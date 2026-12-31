@@ -31,8 +31,17 @@
 set -eu
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --from <version> | --empty] [--adrs] [--legacy] [--standards] [--no-progress]}"
+# A repo is built in one mode, read from the second argument; a mode given anywhere
+# else would be ignored, so it stops the setup.
+place=0
+for arg in "$@"; do
+  place=$((place + 1))
+  case "$arg" in
+    --no-setup | --installed | --reviewed | --from | --empty)
+      [ "$place" -eq 2 ] || { echo "$arg: give one mode, right after the directory" >&2; exit 1; } ;;
+  esac
+done
 case " $* " in *" --from "*)
-  [ "${2:-}" = "--from" ] || { echo "--from goes right after the directory" >&2; exit 1; }
   case " $* " in *" --legacy "*) echo "--from does not combine with --legacy" >&2; exit 1 ;; esac
   from="${3:?--from needs a format version, such as 13}"
   for f in requirements-readme claude-md-section coding-standards-requirements; do
