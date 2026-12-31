@@ -1508,6 +1508,29 @@ Requirements: unchanged — pure rename, no behaviour"'
     case_end
   fi
 
+  if case_start "$TOOL: restored: a requirement with a plain heading and Status: retired is denied" restored; then
+    printf '# Auth\n\n## Requirements\n\n### req-aut-004: Lock\n\nThe system shall lock.\n\n- Status: retired\n' > docs/requirements/auth.md
+    git add docs/requirements/auth.md
+    git commit -q -m 'Retire by status'
+    stage src/app.ts
+    run_hook "$TOOL" 'git commit -m "fix(app): obey lock" -m "Requirements: restored — req-aut-004"'
+    assert_deny 'The restored trailer names req-aut-004, which is not an active requirement in docs/requirements/. Name the requirement the fix restores.'
+    case_end
+  fi
+
+  # A requirement with no Status line stays active, whatever a later one says.
+  if case_start "$TOOL: restored: a proposed, approved or implemented requirement passes" restored; then
+    printf '# Auth\r\n\r\n## Requirements\r\n\r\n### req-aut-005: A\r\n\r\n- Status: proposed\r\n\r\n### req-aut-006: B\r\n\r\n- Status: approved\r\n\r\n### req-aut-007: C\r\n\r\n- Status: implemented\r\n\r\n### req-aut-008: D\r\n\r\n### req-aut-009: E\r\n\r\n- Status: retired\r\n' > docs/requirements/auth.md
+    git add docs/requirements/auth.md
+    git commit -q -m 'Statuses'
+    stage src/app.ts
+    for ID in 005 006 007 008; do
+      run_hook "$TOOL" "git commit -m \"fix(app): obey\" -m \"Requirements: restored — req-aut-$ID\""
+      assert_allow
+    done
+    case_end
+  fi
+
   if case_start "$TOOL: restored: an ID that appears only as an example in README.md is denied" restored; then
     stage src/app.ts
     printf '### req-aut-003: Example\n' >> docs/requirements/README.md
@@ -2630,6 +2653,20 @@ if case_start "merge: restored can't name a requirement the merge result retires
   write_and_stage src/theirs.ts theirs
   leave_feature
   write_and_stage docs/requirements/auth.md $'# Auth\n\n### ~~req-aut-004~~: Lock (retired)'
+  commit_side 'Retire on main'
+  git checkout -q feature
+  start_merge "$MAIN"
+  write_and_stage src/new.ts added
+  run_hook Bash "$RESTORED"
+  assert_deny "$DENY_NOT_ACTIVE"
+  case_end
+fi
+
+if case_start "merge: restored can't name a requirement the merge result retires by status" restored; then
+  branch_feature
+  write_and_stage src/theirs.ts theirs
+  leave_feature
+  write_and_stage docs/requirements/auth.md $'# Auth\n\n### req-aut-004: Lock\n\n- Status: retired'
   commit_side 'Retire on main'
   git checkout -q feature
   start_merge "$MAIN"

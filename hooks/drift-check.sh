@@ -577,10 +577,30 @@ if has_area_paths; then
 fi
 
 # Whether ID $1 heads an active requirement in an area file at $2: a commit, or
-# --cached for the staged files.
+# --cached for the staged files. Active: its heading isn't struck through and
+# its first "- Status:" line, before the next heading, doesn't say retired.
 has_requirement() {
-  git -C "$repo_root" grep -q -w -E -e "^### $1" "$2" -- \
-    ':(glob)docs/requirements/*.md' ':!docs/requirements/README.md' 2>/dev/null
+  local file line awaiting=""   # the file of a heading of $1 whose status isn't read yet
+  local wanted="^### $1([^[:alnum:]_]|\$)" heading='^(#{1,6}[[:space:]]|[[:space:]]*#+[[:space:]]*(~~[[:space:]]*)?[Rr][Ee][Qq]-)'
+  local retired='^- Status:[[:space:]]*retired[[:space:]]*$'
+  # Each line is "<file>\0<line>": the headings and Status lines, in file order.
+  while IFS= read -r -d '' file && IFS= read -r line; do
+    [ -z "$awaiting" ] || [ "$file" = "$awaiting" ] || return 0
+    if [[ "$line" =~ $wanted ]]; then
+      [ -z "$awaiting" ] || return 0
+      awaiting="$file"
+    elif [ -z "$awaiting" ]; then
+      continue
+    elif [[ "$line" =~ $heading ]]; then
+      return 0
+    elif [[ "$line" == '- Status:'* ]]; then
+      [[ "$line" =~ $retired ]] || return 0
+      awaiting=""
+    fi
+  done < <(git -C "$repo_root" grep --no-color --no-line-number --no-column -a -z -E \
+    -e '^[[:space:]]*#' -e '^- Status:' "$2" -- \
+    ':(glob)docs/requirements/*.md' ':!docs/requirements/README.md' 2>/dev/null)
+  [ -n "$awaiting" ]
 }
 
 # Drop exempt files: ones that can't change behaviour.
