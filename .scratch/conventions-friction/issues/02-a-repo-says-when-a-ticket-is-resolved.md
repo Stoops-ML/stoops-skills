@@ -8,7 +8,7 @@ Only the moment of resolving gives way. The review stays mandatory, runs once af
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Rule 7 says that a repo's own instruction on when a ticket is resolved wins over the follow-up commit, which is what happens when there is none
 - [x] With such an instruction, rule 7 still has Claude review after committing and fix the findings in a follow-up commit
@@ -22,6 +22,7 @@ After the release, a `/conform` re-run in TAVAI brings the rule in, and TAVAI ca
 
 ## Notes
 
-- Rule 7 went from 1480 to 1470 characters. The format is v14, and the v13 text is frozen in `tests/fixtures/`.
+- After review, the original default sentences were kept and only the override added: the first wording made `/implement-spec` tickets wait for the integration review.
+- Rule 7 went from 1480 to 1473 characters. The format is v14, and the v13 text is frozen in `tests/fixtures/`.
 - Criteria 2 and 3 were checked by reading the wording; no `/conform` upgrade or review trial was run.
 - Full suite on 2026-12-31: all 10 suites passed (`drift-check.test.sh`: 529 passed, 0 failed), in 954 s, over the 300 s budget.
