@@ -4,15 +4,15 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 Each criterion is manual and needs the developer.
 
-- [ ] A page opened from disk asks a loopback listener for its state every 2 seconds and sends it a command, in the developer's default browser on Windows. Recorded: whether it works, and any block or permission prompt, on first load and after a reload.
+- [x] A page opened from disk asks a loopback listener for its state every 2 seconds and sends it a command, in the developer's default browser on Windows. Recorded: whether it works, and any block or permission prompt, on first load and after a reload.
 - [x] With that tab in the background for more than five minutes, the longest gap between requests is recorded.
-- [ ] A listener started as a Claude Code background command is gone after the session ends, and one started in a terminal is gone after the terminal closes. If either survives, what is needed to stop it is recorded.
-- [ ] The trial's code isn't part of the plugin.
-- [ ] If the page can't reach the listener, the developer is asked before any other approach is chosen, and tickets 06 to 08 are revised.
+- [x] A listener started as a Claude Code background command is gone after the session ends, and one started in a terminal is gone after the terminal closes. If either survives, what is needed to stop it is recorded.
+- [x] The trial's code isn't part of the plugin.
+- [x] If the page can't reach the listener, the developer is asked before any other approach is chosen, and tickets 06 to 08 are revised.
 
 ## Comments
 
@@ -38,3 +38,12 @@ Results so far (2026-12-28, run `run-20261228-162335-claude`, the developer's ow
 Since then (2026-12-28): Pause, Resume and a reload worked, and the terminal-close check passed (run `run-20261228-173831-terminal` was gone).
 
 Still to do: say whether any permission prompt or block appeared, and run the session-end check (step 4 above).
+
+Final results (2027-01-01):
+
+- The developer saw no permission prompt or block.
+- Session end, run `run-20270101-003125-claude`: the listener **survived** the session ending. `trial.sh status` showed it alive, and `trial.sh stop` ended it.
+- What is needed to stop it: the watcher has to notice for itself that what started it is gone. The process that had started `trial.sh` (Windows pid 20200) had exited, while `trial.sh`'s bash and its perl listener were still running. So watching the perl listener's own parent (the script's bash) isn't enough: ticket 06 has to watch what started the script.
+- The longest gap with the tab hidden in this run was 111.8 s, inside the 150 s limit but well above the 60.0 s of the first run.
+- The trial's code stays in `.scratch/`, outside the plugin.
+- The page reached the listener, so tickets 06 to 08 need no revision.
