@@ -96,6 +96,7 @@ case_start() {
   fi
   CURRENT="$name"
   CASE_FAILED=0
+  CASE_START=$SECONDS
   REPO="$WORK/repo-$SEEN"
   cp -r "$FIXTURES/$fixture" "$REPO"
   cd "$REPO" || exit 1
@@ -103,6 +104,7 @@ case_start() {
 
 case_end() {
   cd "$WORK" || exit 1
+  printf '%d %s\n' "$((SECONDS - CASE_START))" "$CURRENT" > "$WORK/case-$SEEN.took"
   if [ "$CASE_FAILED" -eq 0 ]; then
     PASSED=$((PASSED + 1))
     echo "ok   - $CURRENT"
@@ -210,8 +212,20 @@ print_file() {
   while IFS= read -r line; do printf '%s\n' "$line"; LAST_LINE="$line"; done < "$1"
 }
 
+# print_slowest: the five cases that took longest, in whole seconds. A case
+# much slower than the rest holds a worker while the others run out of work.
+print_slowest() {
+  local took name
+  echo
+  echo "Slowest cases:"
+  cat "$WORK"/case-*.took | sort -rn | head -n 5 | while read -r took name; do
+    printf '%5ds  %s\n' "$took" "$name"
+  done
+}
+
 # print_summary <passed> <failed> <skipped>: the closing lines and the status.
 print_summary() {
+  [ $(($1 + $2)) -eq 0 ] || print_slowest
   echo
   echo "$1 passed, $2 failed, $3 skipped"
   if [ $(($1 + $2)) -eq 0 ]; then
