@@ -30,6 +30,8 @@ A run prints each suite's time, so none is recorded here. On the Windows laptop 
 
 `.github/workflows/tests.yml` runs `bash tests/all.sh` on every push and pull request, on Linux (`ubuntu-latest`), and the run is red when any suite fails. It checks out the full history (`fetch-depth: 0`), which the template checks need. It is the only check of a commit Claude didn't make, and of the standard that results are the same on every OS, so fix a difference in behaviour rather than skip the case; a suite that can't run on Linux is reported to the user before anything is skipped. It doesn't run the browser check for the page or the trials.
 
+A runner has no git identity, so a suite that commits sets its own in the repos it builds. It has no `mattpocock-skills` either, so the README skill-name check in `templates.test.sh` skips itself there.
+
 ## Trials and the browser check
 
 Read `docs/agents/trials.md` before a change to the Ticket board's page or its data, to how the refresh hook is registered, to a skill, or to the installed templates: it says what to run by hand, and how.
