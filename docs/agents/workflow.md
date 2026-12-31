@@ -26,6 +26,12 @@ A run prints each suite's time, so none is recorded here. On the Windows laptop 
 - `tests/syntax-check.test.sh`: which scripts the pre-commit hook's syntax check covers (every `*.sh` git sees, tracked or untracked, not ignored), when it runs the template checks and the `smoke:` cases (with stand-in suites), and that every suite's `# Covers:` patterns match tracked files.
 - A pre-commit hook (`.claude/hooks/syntax-check.sh`), the commit guard, checks every commit Claude makes: the shell syntax check, a refusal of `for` loops over `$(ls …)` or `$(find …)` in `skills/` and `lib/` scripts, and the template checks. It also runs the `smoke:` cases, beside the template checks, when the uncommitted changes (untracked files that aren't ignored included) select `drift-check.test.sh` as `bash tests/all.sh --since HEAD` would; `--list` prints that selection. If the runner can't say, they run. So a commit of docs, or of files only other suites cover, skips them, while a changed file no `# Covers:` header matches runs them. It therefore doesn't catch a `smoke:` case that `HEAD` already fails; a full run does. On the Windows laptop on 2026-12-31 it took 27 s for a docs-only change and about 115 s with the `smoke:` cases, so give a `git commit` call a 600 s tool timeout. The margin under 2 minutes is small: a case added to `smoke:` costs every drift check commit its time. A hook that runs past its `timeout` in `.claude/settings.json` blocks the commit (tried with Claude Code 2.1.358).
 
+## CI
+
+`.github/workflows/tests.yml` runs `bash tests/all.sh` on every push and pull request, on Linux (`ubuntu-latest`), and the run is red when any suite fails. It checks out the full history (`fetch-depth: 0`), which the template checks need. It is the only check of a commit Claude didn't make, and of the standard that results are the same on every OS, so fix a difference in behaviour rather than skip the case; a suite that can't run on Linux is reported to the user before anything is skipped. It doesn't run the browser check for the page or the trials.
+
+A runner has no git identity, so a suite that commits sets its own in the repos it builds. It has no `mattpocock-skills` either, so the README skill-name check in `templates.test.sh` skips itself there.
+
 ## Trials and the browser check
 
 Read `docs/agents/trials.md` before a change to the Ticket board's page or its data, to how the refresh hook is registered, to a skill, or to the installed templates: it says what to run by hand, and how.

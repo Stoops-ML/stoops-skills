@@ -17,7 +17,9 @@ failed=0
 new_repo() {
   r="$tmp/$1"; mkdir -p "$r/docs/requirements"; cd "$r" || exit 1
   git init -q -b main; git config core.autocrlf false
-  cat > docs/requirements/README.md <<'EOF'
+  # Its own identity: a CI runner has none, and the cases commit.
+  git config user.name t; git config user.email t@e
+  cat >docs/requirements/README.md <<'EOF'
 # Requirements
 
 ## File format
