@@ -67,6 +67,13 @@ Name a skill in an acceptance criterion by its name ("the `conform` skill has…
 
 In Git Bash, read a file from another branch with `MSYS_NO_PATHCONV=1 git show <branch>:<path>`; without it `<branch>:<path>` is mangled as a Windows path.
 
-## Plugin version
+## Plugin version and releases
 
-Bump `version` in `.claude-plugin/plugin.json`: minor for a new skill or a finished feature, patch for fixes. Make it its own commit, touching only `plugin.json`: `chore(release): bump plugin version to X.Y.Z`.
+`version` in `.claude-plugin/plugin.json` changes only when the user asks for a release. Finished features and fixes collect under the last released number until then, so specs and tickets leave the version alone. The format version (the `vN` marker `/conform` reads) is separate: it still moves with changes to the installed text.
+
+To release:
+
+1. Take the number the user names. Otherwise pick it from everything since the last `stoops-skills--v*` tag: minor for a new skill or a finished feature, patch for fixes only.
+2. Bump it in its own commit, touching only `plugin.json`: `chore(release): bump plugin version to X.Y.Z`.
+3. Tag that commit `stoops-skills--vX.Y.Z`.
+4. Push the commit and tag only if the user asks.
