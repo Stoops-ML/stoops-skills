@@ -14,4 +14,4 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 ## Workflow
 
-Running the tests, trying `/conform` in a scratch repo, and the order of `/implement` and `/code-review`: see `docs/agents/workflow.md`. After `/implement` commits, review with `/mattpocock-skills:code-review <base>` (the plain `/code-review` reviews only the base commit) using its parallel Standards and Spec sub-agents, then set the ticket's `Status: resolved` in the follow-up commit.
+Running the tests and the order of `/implement` and `/code-review`: see `docs/agents/workflow.md`. Trying `/conform` in a scratch repo and the other checks run by hand: see `docs/agents/trials.md`. After `/implement` commits, review with `/mattpocock-skills:code-review <base>` (the plain `/code-review` reviews only the base commit) using its parallel Standards and Spec sub-agents, then set the ticket's `Status: resolved` in the follow-up commit.
