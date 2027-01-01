@@ -35,3 +35,4 @@ Applies to `skills/*/*.sh` and `lib/*.sh`. Code shared by more than one skill li
 Applies to `tests/*.test.sh`.
 
 1. **Negative checks prove their subject exists.** A case asserting that something is absent (no match, no change, a clean tree) first asserts that the file or output it inspects exists, or makes it happen in the same case. Flag a case that passes when the code under test does nothing.
+2. **Waits match assertions.** A case waits for the very thing it then asserts. Flag a wait on one output followed by an immediate check of another that is written later.
