@@ -182,7 +182,7 @@ Each Area whose source a commit changes has to answer for itself, so an edit to 
 
 The rest of the rules:
 
-- Source that no Area claims is answered by any area file or trailer, so scaffolding and ordinary new files aren't blocked. `/code-review` flags new source files that no Area claims.
+- Source that no Area claims is answered by any trailer, or by any area file of its Component (a root one when it is in none), so scaffolding and ordinary new files aren't blocked. `/code-review` flags new source files that no Area claims.
 - Exempt files stay exempt, whatever Area's paths match them.
 - A file that `HEAD` already has is judged by the table as committed in `HEAD`, so a commit can't remap files to get past the check. Only a path `HEAD` doesn't have is judged by the staged table, so a new path and its table row land together. An amend uses `HEAD`'s parent.
 - A table with no `Paths` column, or an Area with an empty cell, claims nothing: any area file answers for that source.
@@ -208,7 +208,7 @@ What it does check:
 - Files that can't change behaviour are exempt, so a commit of only these passes:
   - tests: `test/`, `tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `*_test.*`, `test_*.*`
   - lockfiles: `*.lock`, `package-lock.json`, `pnpm-lock.yaml`, `uv.lock`, `Cargo.lock`, `go.sum`
-  - docs: `*.md`, `docs/**`, `.scratch/**`
+  - docs: `*.md`, the root's `docs/**` and each Component's `docs/**` (a subfolder with its own `docs/requirements/README.md`), and `.scratch/` at any depth
   - repo plumbing: `.gitignore`, `.gitattributes`, `.editorconfig`, `.github/**`, `.claude/**`, `LICENSE*`
 
   Manifests such as `package.json` and `pyproject.toml` are still checked.

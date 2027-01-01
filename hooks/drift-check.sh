@@ -13,7 +13,8 @@
 # Area whose source is staged answers for itself: with a change to its area
 # file, a "restored" trailer naming one of its requirements, or an "unchanged"
 # trailer that names it, as in "Requirements: unchanged (xxx) — <reason>", or
-# names none. Source no Area claims takes any area file or trailer. Ownership
+# names none. Source no Area claims takes any trailer, or an area file of the
+# conformed Component it belongs to (the root's when it is in none). Ownership
 # of a path HEAD (an amend: HEAD's parent) has is read from the table there,
 # and of any other path from the staged table.
 # A subfolder with its own requirements README is a conformed Component
@@ -21,6 +22,9 @@
 # relative to it, and a source file is claimed only by the table of the nearest
 # such folder above it, or the root's. A Component table that can't be read or
 # parsed, and an Area code that two tables use, deny the commit.
+# .scratch/ at any depth and each conformed Component's docs/ are exempt, and a
+# Component's .drift-ignore, read from HEAD like the root's, exempts only files
+# that belong to it.
 # Such a commit is also denied, whatever its trailers say, when the staged table
 # still gives a path whose last file the commit removes, or when it renames a
 # file from an owned path to one no Area claims.
@@ -489,7 +493,8 @@ done
 # Runs after lib/req-reader.pl and lib/components.pl. Prints the trees' records,
 # each field NUL-terminated: "dir <tree> <folder>", "area <tree> <folder> <code>
 # <area file> <patterns, one per line>", "error <tree> <README> <reason>", and,
-# for an Area code two staged tables use, "duplicate <code> <READMEs>".
+# "ignore <tree> <folder> <patterns>" for each drift ignore file, and, for an
+# Area code two staged tables use, "duplicate <code> <READMEs>".
 PRINT_TABLES='
 binmode STDOUT;
 my ($root, $scratch, @trees) = @ARGV;
@@ -499,16 +504,21 @@ for my $k (0 .. $#read) {
   record("dir", $k, $_) for @{ $read[$k]{dirs} };
   record("area", $k, @$_{qw(dir code file)}, join("\n", @{ $_->{patterns} })) for @{ $read[$k]{areas} };
   record("error", $k, @$_) for @{ $read[$k]{errors} };
+  record("ignore", $k, $_->[0], $_->[1] =~ tr/\0//dr) for @{ $read[$k]{ignores} };
 }
 record("duplicate", $_->[0], join(" and ", @$_[1 .. $#$_])) for Components::duplicates(@{ $read[0]{areas} });
 '
 perl -e "$REQ_READER$COMPONENTS$PRINT_TABLES" -- "$repo_root" "$scratch/oids" "${trees[@]}" > "$scratch/tables"
 
-# The Areas' rows, and the Component folders of the staged tree, the base and
-# all of them. The root, "", is in none of the folder sets: an associative array
-# can't take an empty key. component_number numbers every folder, the root 0.
+# The Areas' rows, and the Component folders of the staged tree, the base, HEAD
+# and all of them. The root, "", is in none of the folder sets: an associative
+# array can't take an empty key. component_number numbers every folder, the root
+# 0. The drift ignore files are HEAD's, not the index's, so a commit can't exempt
+# its own files.
 area_tree=() area_dir=() area_code=() area_path=() area_patterns=()
-declare -A staged_dirs=() base_dirs=() component_number=([/]=0)
+declare -A staged_dirs=() base_dirs=() head_dirs=() component_number=([/]=0)
+root_ignore=""
+ignore_dir=() ignore_patterns=()
 table_errors=() base_errors=() duplicates=()
 while IFS= read -r -d '' record; do
   case "$record" in
@@ -519,6 +529,18 @@ while IFS= read -r -d '' record; do
       [ -n "${component_number["/$dir"]+set}" ] || component_number["/$dir"]="${#component_number[@]}"
       [ "$k" != 0 ] || staged_dirs["$dir"]=1
       [ "$k" != "$base_at" ] || base_dirs["$dir"]=1
+      [ "$k" != "$head_at" ] || head_dirs["$dir"]=1
+      ;;
+    ignore)
+      IFS= read -r -d '' k && IFS= read -r -d '' dir && IFS= read -r -d '' patterns
+      if [ "$k" != "$head_at" ]; then
+        :
+      elif [ -z "$dir" ]; then
+        root_ignore="$patterns"
+      else
+        ignore_dir+=("$dir")
+        ignore_patterns+=("$patterns")
+      fi
       ;;
     area)
       i="${#area_tree[@]}"
@@ -623,9 +645,10 @@ has_area_paths() {
   { [ "$use_base" -eq 1 ] && tree_has_paths "$base_at"; } || { [ "$use_staged" -eq 1 ] && tree_has_paths 0; }
 }
 
-# With no Area claiming anything, any area file answers for any source. A
-# broken Component table at the base can't say that nothing claims it.
-[ "${#base_errors[@]}" -gt 0 ] || has_area_paths || [ "${#answering[@]}" -eq 0 ] || exit 0
+# With no Component and no Area claiming anything, any area file answers for any
+# source. A broken Component table at the base can't say that nothing claims it.
+[ "${#base_errors[@]}" -gt 0 ] || [ "${#component_dirs[@]}" -gt 0 ] || has_area_paths ||
+  [ "${#answering[@]}" -eq 0 ] || exit 0
 
 # The sources the commit takes out of the index (removed), and each rename among
 # them (renamed_from, renamed_to), as git's own rename detection pairs them,
@@ -739,10 +762,9 @@ pnpm-lock.yaml
 uv.lock
 Cargo.lock
 go.sum
-# Docs
+# Docs (.scratch/ and the docs/ of a Component go by in_record_folder)
 *.md
 /docs/**
-/.scratch/**
 # Plumbing
 .gitignore
 .gitattributes
@@ -756,35 +778,6 @@ matching_sources() {
   printf '%s\0' "${sources[@]}" | matching_paths "$scratch" "$1"
 }
 
-declare -A exempt=()
-add_exempt() {
-  while IFS= read -r -d '' path; do
-    exempt["$path"]=1
-  done < <(matching_sources "$1")
-  wait $!
-}
-add_exempt "$DEFAULT_EXEMPT"
-
-# The repo's own patterns, matched separately so that a negation there can't
-# re-include a default: they add to the defaults, never replace them. Read from
-# HEAD, not the index, so a commit can't exempt its own files.
-if drift_ignore="$(git -C "$repo_root" show HEAD:docs/requirements/.drift-ignore 2>/dev/null)"; then
-  add_exempt "$drift_ignore"
-fi
-
-checked_sources=()
-for path in "${sources[@]}"; do
-  [ -n "${exempt["$path"]+set}" ] || checked_sources+=("$path")
-done
-
-# What each Area owns among the checked sources: owner_code, owner_file and
-# owner_sources, one entry for each Area and area file.
-owner_code=()
-owner_file=()
-owner_count=()
-owner_shown=()
-declare -A owner_at=()
-declare -A claimed=()   # path → an Area that claims it
 # The matcher for Component-relative patterns (lib/paths.sh), made on first use.
 matcher=""
 need_matcher() {
@@ -819,6 +812,51 @@ split_paths() {
   for fd in "${fds[@]}"; do exec {fd}>&-; done
 }
 
+declare -A exempt=()
+add_exempt() {
+  while IFS= read -r -d '' path; do
+    exempt["$path"]=1
+  done < <(matching_sources "$1")
+  wait $!
+}
+add_exempt "$DEFAULT_EXEMPT"
+
+# Each source goes by the tables that judge its ownership: the base's for a path
+# it has, else the staged one.
+for path in "${sources[@]}"; do
+  folders=base_dirs
+  [ -z "${new_path["$path"]+set}" ] || folders=staged_dirs
+  ! in_record_folder "$path" "$folders" || exempt["$path"]=1
+done
+
+# The repo's own patterns, matched separately so that a negation there can't
+# re-include a default: they add to the defaults, never replace them. A
+# Component's are relative to it, and see only the files that belong to it.
+[ -z "$root_ignore" ] || add_exempt "$root_ignore"
+if [ "${#ignore_dir[@]}" -gt 0 ]; then
+  job_dir=("${ignore_dir[@]}") job_patterns=("${ignore_patterns[@]}")
+  split_paths head_dirs "${sources[@]}"
+  matching_by_component "$matcher"
+  for job in "${!job_dir[@]}"; do
+    while IFS= read -r -d '' path; do
+      exempt["${job_dir[job]}$path"]=1
+    done < "$matcher/match-$job"
+  done
+fi
+
+checked_sources=()
+for path in "${sources[@]}"; do
+  [ -n "${exempt["$path"]+set}" ] || checked_sources+=("$path")
+done
+
+# What each Area owns among the checked sources: owner_code, owner_file and
+# owner_sources, one entry for each Area and area file.
+owner_code=()
+owner_file=()
+owner_count=()
+owner_shown=()
+declare -A owner_at=()
+declare -A claimed=()   # path → an Area that claims it
 # claim <tree> <folders> <path>...: files the paths under the Areas of the tree at
 # place <tree> in trees whose patterns match them. An Area claims only among the
 # files of its own folder.
@@ -957,7 +995,33 @@ unanswered=()
 for i in "${!owner_code[@]}"; do
   [ -n "${answered_by_file["${owner_file[i]}"]+set}" ] || unanswered+=("$i")
 done
-if [ "${#unanswered[@]}" -eq 0 ] && [ "${#answering[@]}" -gt 0 ]; then exit 0; fi
+
+# The source no Area claims whose own folder has no area file in the commit:
+# unmet_dir, unmet_count and unmet_shown, one entry for each such folder.
+declare -A answered_folder=() unmet_at=()
+for path in "${answering[@]+"${answering[@]}"}"; do
+  answered_folder["/${path%docs/requirements/*}"]=1
+done
+unmet_dir=() unmet_count=() unmet_shown=()
+for path in "${checked_sources[@]}"; do
+  [ -z "${claimed["$path"]+set}" ] || continue
+  folders=base_dirs
+  [ -z "${new_path["$path"]+set}" ] || folders=staged_dirs
+  component_of "$path" "$folders"
+  [ -z "${answered_folder["/$owner"]+set}" ] || continue
+  i="${unmet_at["/$owner"]-}"
+  if [ -z "$i" ]; then
+    i="${#unmet_dir[@]}"
+    unmet_at["/$owner"]="$i"
+    unmet_dir[i]="$owner" unmet_count[i]=0 unmet_shown[i]=""
+  fi
+  unmet_count[i]=$((unmet_count[i] + 1))
+  case "${unmet_count[i]}" in
+    1) unmet_shown[i]="$path" ;;
+    2) unmet_shown[i]+=", $path" ;;
+  esac
+done
+if [ "${#unanswered[@]}" -eq 0 ] && [ "${#unmet_dir[@]}" -eq 0 ]; then exit 0; fi
 
 # Whether a trailer answers for the source no Area claims, and for which Areas.
 trailed=0
@@ -1006,8 +1070,15 @@ done
   deny "Drift check: $subject changes source files of Areas that haven't answered: $list. Update the affected requirement in each of those files in this same commit, or, if the Area's observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged (xxx) — <reason>\", one for each Area (without \"(xxx)\" it covers every Area); if it fixes code to match an existing requirement, \"Requirements: restored — req-xxx-nnn\"."
 [ "$trailed" -eq 0 ] || exit 0
 
-source_summary="${checked_sources[0]}"
-if [ "${#checked_sources[@]}" -ge 2 ]; then source_summary+=", ${checked_sources[1]}"; fi
-if [ "${#checked_sources[@]}" -gt 2 ]; then source_summary+=", +$((${#checked_sources[@]} - 2)) more"; fi
+missing=""
+for i in "${!unmet_dir[@]}"; do
+  summary="${unmet_shown[i]}"
+  [ "${unmet_count[i]}" -le 2 ] || summary+=", +$((unmet_count[i] - 2)) more"
+  if [ -z "$missing" ]; then
+    missing="source files ($summary) but no Requirements area file in ${unmet_dir[i]}docs/requirements/"
+  else
+    missing+=", and source files ($summary) but none in ${unmet_dir[i]}docs/requirements/"
+  fi
+done
 
-deny "Drift check: $subject changes source files ($source_summary) but no Requirements area file in docs/requirements/. Update the affected requirement in this same commit, or, if observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged — <reason>\"; if it fixes code to match an existing requirement, \"Requirements: restored — req-xxx-nnn\"."
+deny "Drift check: $subject changes $missing. Update the affected requirement in this same commit, or, if observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged — <reason>\"; if it fixes code to match an existing requirement, \"Requirements: restored — req-xxx-nnn\"."
