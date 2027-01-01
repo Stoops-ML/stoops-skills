@@ -10,7 +10,8 @@
 # Always silent, and always exits 0: text from a prompt hook would go into Claude's
 # context, and a board that is behind must never disturb the work.
 # It runs often, and process starts are slow on Windows, so it starts none when there
-# is no page and one when nothing has changed.
+# is no page and one when nothing has changed. A second, git, is started only when a
+# folder that could hold a new Component has changed.
 #
 # What counts as changed and how the page is rewritten are in lib/board-rewrite.sh.
 # One rewrite at a time per repo: a run that finds one going stops, and the run that is
@@ -41,7 +42,7 @@ cd "$root/" || exit
 # before that, so this sees it. At most 5 rewrites, so that changes that keep coming can't
 # keep one run going for ever; the next event carries on. After a failure the next event
 # tries again too.
-# A rewrite says when something changed while it ran, so only the first look starts a find.
+# A rewrite says when something changed while it ran, so only the first look is a process of its own.
 changed || exit
 for ((n = 0; n < 5; n++)); do
   rewrite; [ "$?" = "$rewrite_again" ] || break

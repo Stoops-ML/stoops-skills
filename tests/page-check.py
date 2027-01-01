@@ -2023,6 +2023,7 @@ def fail_update(repo: Path) -> None:
     plugin = repo.parent / "plugin"
     write(plugin / "hooks/board-refresh.sh", (ROOT / "hooks/board-refresh.sh").read_text(encoding="utf-8"))
     write(plugin / "lib/board-rewrite.sh", (ROOT / "lib/board-rewrite.sh").read_text(encoding="utf-8"))
+    write(plugin / "lib/board-changes.pl", (ROOT / "lib/board-changes.pl").read_text(encoding="utf-8"))
     write(plugin / "skills/ticket-board/board.sh", "exit 1\n")
     ticket(repo, "login", 2, "Lock after five failures", "ready-for-agent", "01")
     event = json.dumps({"hook_event_name": "Stop", "cwd": str(repo)})
