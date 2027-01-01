@@ -6,7 +6,7 @@ What `/conform` does differently in a monorepo. Read from `SKILL.md`. Terms (Com
 
 - A subfolder with its own `.scratch/` or `docs/requirements/` is a **Component**, and the root is not one. It is **conformed** when it has a `docs/requirements/README.md`, which holds its Area table only. A file belongs to the nearest conformed Component above it, or to the root, so a Component nested in another takes its files out of the outer one.
 - No list of Components is recorded: the conformed ones are the folders `git ls-files -- ':(top,glob)**/docs/requirements/README.md'` lists, the root's README aside.
-- Everything written in a Component's table, area files and `.drift-ignore` is relative to the Component, and reaches nothing outside it: `/src/auth/` in `packages/api` is `packages/api/src/auth/`.
+- Everything written in a Component's table, area files and `.drift-ignore` is relative to the Component: `/src/auth/` in `packages/api` is `packages/api/src/auth/`. `Paths` and ignore patterns reach nothing outside it.
 - Area codes are unique across the repo. Area file names are unique within a folder.
 - Besides the paths the drift check's `DEFAULT_EXEMPT` counts (read from the repo root), a `.scratch/` at any depth and each conformed Component's `docs/` are exempt. A `docs/` folder anywhere else, such as one inside source, is source.
 - To list what a pattern of a Component matches, put the folder in front of it: `MSYS_NO_PATHCONV=1 git ls-files -c -i --exclude='/packages/api/src/auth/'`, and for a pattern with no `/` before its end (`*.gen.ts`), `--exclude='/packages/api/**/*.gen.ts'`. Leave out the files of a Component nested inside.

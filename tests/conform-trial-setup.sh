@@ -22,7 +22,9 @@
 # subfolder manifest outside the workspace (tools/cli), a folder found by its
 # .scratch/ alone (services/worker), and a dependency under an ignored
 # node_modules/ that is not a Component. api has a docs/ of its own and a docs/
-# folder inside its source.
+# folder inside its source. There --adrs also gives packages/api a docs/adr/ of
+# its own (a numbered ADR and a numberless one), and --legacy puts the legacy
+# doc in packages/api/docs/specs/, for drafting and retiring in a Component.
 # Add --adrs (after the first option, or alone) to include docs/adr/ for the ADR pass.
 # Add --legacy (likewise; not with --empty) to include a legacy requirements doc,
 # docs/specs/authentication.md, linked from docs/notes.md (and from an ADR with
@@ -158,7 +160,13 @@ case " $* " in *" --adrs "*)
   printf '# Use a queue\n\nJobs go through a queue.\n' > docs/adr/0003-queue-choice.md
   printf '# Use a cache\n\nReads go through a cache.\n' > docs/adr/0003-cache-choice.md
   printf '# Retry policy\n\nFailed jobs retry three times.\n' > docs/adr/retry-policy.md
-  printf '\nSee [the retry policy](adr/retry-policy.md).\n' >> docs/notes.md ;;
+  printf '\nSee [the retry policy](adr/retry-policy.md).\n' >> docs/notes.md
+  # packages/api numbers its ADRs on its own: its numberless one gets 0002.
+  if [ "${2:-}" = "--monorepo" ]; then
+    mkdir -p packages/api/docs/adr
+    printf '# Sessions\n\nSessions are server-side.\n' > packages/api/docs/adr/0001-sessions.md
+    printf '# Lockout\n\nAccounts lock to slow password guessing.\n' > packages/api/docs/adr/lockout.md
+  fi ;;
 esac
 
 # --legacy adds a legacy requirements doc with AUTH Legacy IDs. AUTH-12 and AUTH-13
@@ -167,8 +175,11 @@ esac
 # Without --adrs there is no docs/adr/, so the retire step's coverage pass must
 # create it for an ADR answer.
 case " $* " in *" --legacy "*)
-  mkdir -p docs/specs
-  cat > docs/specs/authentication.md <<'MD'
+  # In a monorepo the doc is packages/api's.
+  base=""; from_root=""
+  if [ "${2:-}" = "--monorepo" ]; then base=packages/api/; from_root=../packages/api/docs/; fi
+  mkdir -p "${base}docs/specs"
+  cat > "${base}docs/specs/authentication.md" <<'MD'
 # Authentication requirements
 
 ## AUTH-12: Lockout
@@ -184,9 +195,9 @@ Every sign-in attempt is recorded as `audit:<user>`.
 A locked-out user can reset their password from a link sent by email.
 MD
   if [ -f docs/adr/0001-use-postgres.md ]; then
-    printf '\nThe account rules (AUTH-12) are in [the authentication spec](../specs/authentication.md).\n' >> docs/adr/0001-use-postgres.md
+    printf '\nThe account rules (AUTH-12) are in [the authentication spec](%sspecs/authentication.md).\n' "${from_root:+../}${from_root:-../}" >> docs/adr/0001-use-postgres.md
   fi
-  printf '\nSign-in rules: [authentication spec](specs/authentication.md).\n' >> docs/notes.md ;;
+  printf '\nSign-in rules: [authentication spec](%sspecs/authentication.md).\n' "$from_root" >> docs/notes.md ;;
 esac
 
 # --standards: the user's own coding standards, with no requirements review rules.
