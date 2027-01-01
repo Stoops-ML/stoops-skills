@@ -25,4 +25,4 @@
 - Findings give paths from the repo root, also where an area file writes them relative to its Component.
 - A Requirement ID is a duplicate when the area files of two folders define it, retired copies included, the root counting as a folder. Within one folder nothing changed.
 - The root's drift ignore file still applies to every file; a Component's only to the files of that Component (the nearest conformed one).
-- For ticket 06: `Components::exempt_folder` (`lib/components.pl`, Perl) says what `.scratch/` and `docs/` exempt, and `ignored_paths` (`lib/paths.sh`) applies every drift ignore file. The drift check uses neither yet.
+- Shared with ticket 06: `Components::read` (`lib/components.pl`) gives the drift ignore files; `ignored_paths` (`lib/paths.sh`) applies them for the trace check. Which folders a Component's ignore file covers goes by the tree it is read from, as in the drift check. `Components::in_record_folder` is the Perl form of `lib/paths.sh`'s `in_record_folder`.

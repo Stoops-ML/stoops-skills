@@ -128,10 +128,8 @@ new_matcher "$scratch/match" || fail "can't make a scratch repo"
 # The drift ignore files in force: the working tree's, or, checking a tree,
 # HEAD's, unless HEAD has no requirements README: then the tree installs the
 # workflow, and there is nothing older to hold it to.
-checked=:worktree
-ignore_rev=""
+ignore_rev=:worktree
 if [ "${#trees[@]}" -gt 0 ]; then
-  checked="${trees[0]}"
   ignore_rev=HEAD
   if readme="$(git ls-tree --name-only --full-tree HEAD -- docs/requirements/README.md 2>/dev/null)"; then
     [ -n "$readme" ] || ignore_rev="${trees[0]}"
@@ -144,12 +142,13 @@ fi
 
 # The Components of each tree (of the working tree when there is none), as
 # "dirs", NUL-terminated pairs of a tree and a folder, and "ignores", for
-# ignored_paths (lib/paths.sh): the folders of the first tree, each with its
-# drift ignore file. A later tree that can't be listed is a base that can't be
-# read, and has none.
+# ignored_paths (lib/paths.sh): the folders conformed where the drift ignore
+# files are read from, each with its file. A later tree that can't be listed is
+# a base that can't be read, and has none.
 perl -e '
   use strict; use warnings;
-  my ($components, $root, $scratch, $ignore_rev, @trees) = @ARGV;
+  my ($reader, $components, $root, $scratch, $ignore_rev, @trees) = @ARGV;
+  require $reader;
   require $components;
   sub write_records {
     my ($name, @fields) = @_;
@@ -157,31 +156,18 @@ perl -e '
     print $fh map { "$_\0" } @fields;
     close($fh) or die "$scratch/$name: $!\n";
   }
-  my (@records, @checked);
+  my @records;
   for my $k (0 .. $#trees) {
-    my $readmes = eval { Components::readmes($root, $trees[$k]) };
-    die $@ if !$readmes && $k == 0;
-    my @dirs = sort grep { $_ ne "" } keys %{ $readmes // {} };
-    @checked = ("", @dirs) if $k == 0;
-    push @records, map { ($trees[$k], $_) } @dirs;
+    my $files = eval { Components::requirements_files($root, $trees[$k]) };
+    die $@ if !$files && $k == 0;
+    push @records, map { ($trees[$k], $_) } sort grep { $_ ne "" } keys %{ $files ? $files->[0] : {} };
   }
   write_records("dirs", @records);
 
-  my %spec = map { $_ => "${_}docs/requirements/.drift-ignore" } @checked;
-  my %text;
-  if ($ignore_rev eq "") {
-    for my $dir (@checked) {
-      next unless -f $spec{$dir};
-      open(my $fh, "<:raw", $spec{$dir}) or die "can not read $spec{$dir}: $!\n";
-      local $/;
-      $text{$dir} = <$fh> // "";
-    }
-  } else {
-    my $content = Components::contents($root, "$scratch/oids", map { "$ignore_rev:$spec{$_}" } @checked);
-    $text{$_} = $content->{"$ignore_rev:$spec{$_}"} for @checked;
-  }
-  write_records("ignores", map { ($_, ($text{$_} // "") =~ tr/\r\0//dr) } @checked);
-' -- "$lib/components.pl" "$root" "$scratch" "$ignore_rev" "${trees[@]:-:worktree}" ||
+  my ($read) = Components::read($root, "$scratch/oids", $ignore_rev);
+  my %text = map { @$_ } @{ $read->{ignores} };
+  write_records("ignores", map { ($_, ($text{$_} // "") =~ tr/\r\0//dr) } @{ $read->{dirs} });
+' -- "$lib/req-reader.pl" "$lib/components.pl" "$root" "$scratch" "$ignore_rev" "${trees[@]:-:worktree}" ||
   fail "can't read the Components"
 while IFS= read -r -d '' tree && IFS= read -r -d '' dir; do
   component_dirs["$dir"]=1
@@ -473,7 +459,7 @@ perl -e '
       (grep { $is_test_path{$_} && !$is_ignored{$_} } keys %tracked), @verification_paths;
     my %is_test = map { $_ => 1 } @tests;
     my @sources = sort grep { !$is_test{$_} && !$is_ignored{$_} && !/\.md\z/ &&
-      !Components::exempt_folder($_, @{ $view->{dirs} }) && $has->($_) } keys %tracked;
+      !Components::in_record_folder($_, @{ $view->{dirs} }) && $has->($_) } keys %tracked;
     @tests = grep { $view->{cites}->($_) } @tests;
     @sources = grep { $view->{cites}->($_) } @sources;
     $view->{load}->(grep { $tracked{$_} } @verification_paths, @tests, @sources);
