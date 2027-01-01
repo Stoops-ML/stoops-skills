@@ -2,6 +2,8 @@
 
 Step 7 of `/conform`, read from `SKILL.md` when `docs/requirements/README.md` already exists. Terms are in the plugin's `GLOSSARY.md`; installed text lives in `${CLAUDE_PLUGIN_ROOT}/templates/`. In a repo with Components, also read "Rules for every step" in `${CLAUDE_PLUGIN_ROOT}/skills/conform/components.md`: an Area's table row, area file and pending block are those of its own folder.
 
+When `.scratch/conform/move.md` exists, a move was cut short: follow "Resume" in `${CLAUDE_PLUGIN_ROOT}/skills/conform/move.md` before anything else.
+
 Stop first if the working tree has uncommitted changes to the instructions file, `CODING_STANDARDS.md`, `docs/requirements/README.md` or `.drift-ignore` (the root's or a Component's), so the re-run commit holds only this skill's changes. A `drafted` Area's own draft file and `progress.md` are expected to be uncommitted; the draft stays that way.
 
 ## Which case
@@ -12,6 +14,10 @@ Stop first if the working tree has uncommitted changes to the instructions file,
 **Lost progress file.** If a pending block has Areas but `progress.md` is missing, rebuild it first from every `.drift-ignore`, the root's and each Component's (`git ls-files -- ':(top,glob)**/docs/requirements/.drift-ignore'`): one `pending` line per Area in their blocks (code, name and `paths:` from its comment and path lines, and `component:` for an Area from a Component's file), `Format version:` from the README marker, no Legacy ID patterns, and `## Open items` saying "progress file rebuilt from .drift-ignore; Legacy ID patterns need re-asking". Ask the user for the order and for the Legacy ID patterns (step 4 of `SKILL.md`), then continue as partly conformed. Area files already in its folder's `docs/requirements/` for a listed Area mean it was drafted: mark it `drafted`.
 
 Compare format versions. The repo's is in the `<!-- stoops-skills:format vN -->` marker of `docs/requirements/README.md`; the plugin's is in the same marker of `${CLAUDE_PLUGIN_ROOT}/templates/requirements-readme.md`. A repo version that is missing or higher than the plugin's: say so and stop without changes.
+
+## New Components and the move
+
+Both cases offer this, once the conventions are at the plugin's version (after "Partly conformed" step 4, or the upgrade) and before the ADR pass: follow `${CLAUDE_PLUGIN_ROOT}/skills/conform/move.md`. It is its own commit. In a repo that names no subfolder for a Component, it says nothing.
 
 ## Partly conformed
 
@@ -30,7 +36,7 @@ Compare format versions. The repo's is in the `<!-- stoops-skills:format vN -->`
 ## Fully conformed
 
 - **Equal format version**: change nothing in the conventions, make no commit for them, and say the repo's conventions are already at the plugin's version (`vN`). There is no coverage sweep, no Area review and no `CLAUDE.md` rewrite. Then run the ADR pass (step 8); on conformed ADRs it finds nothing and changes nothing.
-- **Repo version behind**: upgrade (below), then run the ADR pass in its own commit. This is how a repo conformed at v3 gets the ADR pass. Never ask about Areas.
+- **Repo version behind**: upgrade (below), then run the ADR pass in its own commit. This is how a repo conformed at v3 gets the ADR pass. Never ask about Areas, but for the offer in "New Components and the move".
 
 In both, check step 9's "When to offer" in `SKILL.md` last.
 

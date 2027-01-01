@@ -21,6 +21,8 @@
 # area codes unique; every non-exempt source path in exactly one Area of the folder it
 # belongs to or ignored there; progress.md agreeing with every table and pending
 # block; and the drift check's answers in each Component.
+# --moved <component>… is the same without the install commit, for Components a re-run
+# added (conform-rerun-check.sh's move case runs it).
 # For the ADR pass (repo built with `conform-trial-setup.sh <dir> --adrs`, after /conform):
 #   bash tests/conform-trial-check.sh <trial-repo> --adrs <install-commit>
 #   bash tests/conform-trial-check.sh <trial-repo> --adrs-absent   (a repo with no docs/adr/)
@@ -39,7 +41,7 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="${1:?usage: conform-trial-check.sh <trial-repo> (--empty | --monorepo [<component>…] | --legacy | --adrs <install-commit> | --adrs-absent | <code> <area-file> <reviewed-source> <pending-source>)}"
 code="${2:?area code (or --empty)}"; file="${3:-}"; reviewed_src="${4:-}"; pending_src="${5:-}"
-case "$code" in --empty|--monorepo|--adrs|--adrs-absent|--legacy|--standards) ;; *) : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}" ;; esac
+case "$code" in --empty|--monorepo|--moved|--adrs|--adrs-absent|--legacy|--standards) ;; *) : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}" ;; esac
 failed=0
 fail() { echo "FAIL - $1"; failed=1; }
 ok() { echo "ok   - $1"; }
@@ -48,19 +50,23 @@ cd "$repo" || exit 1
 
 # --monorepo: the install across Components. "" is the root; each Component is its
 # folder with a trailing "/".
-if [ "$code" = "--monorepo" ]; then
+if [ "$code" = "--monorepo" ] || [ "$code" = "--moved" ]; then
   folders=("")
   for c in "${@:3}"; do folders+=("${c%/}/"); done
   [ -s docs/requirements/README.md ] || { fail "the root README is missing"; exit 1; }
-  installs="$(git log --format=%H --grep='^Install stoops-skills Requirements conventions$')"
-  [ "$(printf '%s' "$installs" | grep -c .)" = 1 ] && ok "exactly one install commit" || { fail "install commits: $installs"; exit 1; }
+  # --moved: the Components came later, so no one install commit holds them all.
+  if [ "$code" = "--monorepo" ]; then
+    installs="$(git log --format=%H --grep='^Install stoops-skills Requirements conventions$')"
+    [ "$(printf '%s' "$installs" | grep -c .)" = 1 ] && ok "exactly one install commit" || { fail "install commits: $installs"; exit 1; }
+    added="$(git diff-tree --no-commit-id --name-only -r --diff-filter=A "$installs")"
+  fi
   [ -z "$(git status --porcelain)" ] && ok "working tree is clean" || fail "working tree has uncommitted changes"
-  added="$(git diff-tree --no-commit-id --name-only -r --diff-filter=A "$installs")"
   want="$(printf '%sdocs/requirements/README.md\n' "${folders[@]}" | sort)"
   got="$(git ls-files -- ':(top,glob)**/docs/requirements/README.md' | sort)"
   [ "$got" = "$want" ] && ok "the conformed folders are the root and the named Components" || fail "requirements READMEs: $(echo $got), want: $(echo $want)"
   for d in "${folders[@]}"; do
     for f in README.md .drift-ignore; do
+      [ "$code" = "--monorepo" ] || { [ -f "${d}docs/requirements/$f" ] || fail "${d}docs/requirements/$f is missing"; continue; }
       printf '%s\n' "$added" | grep -q -x -F "${d}docs/requirements/$f" && ok "the install commit adds ${d}docs/requirements/$f" || fail "the install commit doesn't add ${d}docs/requirements/$f"
     done
     r="$(tr -d '\r' < "${d}docs/requirements/README.md")"

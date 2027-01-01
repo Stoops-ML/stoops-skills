@@ -116,7 +116,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/draft-area.md` and follow it for the 
 
 ## 7. Re-runs
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/rerun.md` and follow it. It covers a partly conformed repo (refresh the conventions, report progress, adjust pending Areas, continue with step 6) and a fully conformed one (upgrade the conventions only when the format version is behind). Both end with the ADR pass (step 8), then the retire offer (step 9).
+Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/rerun.md` and follow it. It covers adding Components and moving a root-only install into them, a partly conformed repo (refresh the conventions, report progress, adjust pending Areas, continue with step 6) and a fully conformed one (upgrade the conventions only when the format version is behind). Both end with the ADR pass (step 8), then the retire offer (step 9).
 
 ## 8. ADR pass
 
