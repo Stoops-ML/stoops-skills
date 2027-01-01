@@ -284,6 +284,17 @@ lines "$skill" | grep -q -E '^      - component: '&& ok "progress.md form names 
 lost="$(lines "$rerun" | grep -F '**Lost progress file.**')"
 echo "$lost" | grep -q -F 'every `.drift-ignore`' && ok "a lost progress file is rebuilt from every drift ignore file" || fail "rerun.md must rebuild progress.md from every \`.drift-ignore\`"
 
+# A re-run adds Components and moves a root-only install: its own file, which rerun.md points at.
+move="$ROOT/skills/conform/move.md"
+grep -q -F 'skills/conform/move.md' "$rerun" && [ -f "$move" ] && ok "rerun.md points at an existing move.md" || fail "rerun.md must point at skills/conform/move.md, which must exist"
+for w in 'not conformed' 'Write nothing' 'target' 'split' 'stays at the root' 'No Requirement ID changes' '`test:` path' '`Source:`' '`.drift-ignore`' 'trace-check.sh' '.scratch/conform/move.md' 'Move Requirements into Components' '## Resume' '## Decline'; do
+  grep -q -F -- "$w" "$move" && ok "move.md mentions '$w'" || fail "move.md must mention '$w'"
+done
+resume_at="$(lines "$rerun" | grep -n -m1 -F '.scratch/conform/move.md' | cut -d: -f1)"
+stop_at="$(lines "$rerun" | grep -n -m1 -F 'Stop first if the working tree' | cut -d: -f1)"
+[ -n "$resume_at" ] && [ -n "$stop_at" ] && [ "$resume_at" -lt "$stop_at" ] && ok "rerun.md resumes a move before it stops on uncommitted changes" || fail "rerun.md must check for .scratch/conform/move.md before it stops on uncommitted changes"
+echo "$source_attr" | grep -q -F 'moves an Area into a Component' && ok "README allows a move to rewrite a Source path" || fail "README Source must allow /conform to rewrite a path when it moves an Area into a Component"
+
 # The plain /code-review is Claude Code's built-in skill: given a bare commit it reviews that one
 # commit, not the changes since it. Recommendations must name Matt's skill in full, or give
 # the built-in a range (`/code-review <base>..HEAD`).

@@ -45,7 +45,7 @@ place=0
 for arg in "$@"; do
   place=$((place + 1))
   case "$arg" in
-    --no-setup | --installed | --reviewed | --from | --empty | --monorepo)
+    --no-setup | --installed | --reviewed | --from | --empty | --monorepo | --root-only)
       [ "$place" -eq 2 ] || { echo "$arg: give one mode, right after the directory" >&2; exit 1; } ;;
   esac
 done
@@ -64,7 +64,7 @@ git init -q -b main
 git config core.autocrlf false   # no CRLF warnings on a Windows checkout
 git config core.safecrlf false
 
-if [ "${2:-}" = "--monorepo" ]; then
+if [ "${2:-}" = "--monorepo" ] || [ "${2:-}" = "--root-only" ]; then
 mkdir -p docs scripts .scratch/release/issues node_modules/dep packages/api/src/auth packages/api/src/docs \
   packages/api/tests packages/api/docs packages/api/generated packages/api/plugins/sso packages/web/src \
   packages/web/dist tools/cli services/worker/.scratch/retry/issues
@@ -307,6 +307,66 @@ MD
     git add -A
     git -c user.name=trial -c user.email=trial@example.com commit -q -m "Add req-aut-006" ;;
   esac
+fi
+
+# --root-only: the monorepo, conformed at the plugin's current format with every
+# Area at the root, for the re-run that moves them into Components. Of the Areas,
+# aut, sso and crt each sit in one folder; msg spans web and api; job spans
+# services/worker and the root's scripts/; cli's only test is the root's tests/; viw
+# is pending and has no area file. Every path in the area files is from the root.
+if [ "${2:-}" = "--root-only" ]; then
+  T="$ROOT/templates"
+  init="$(git rev-parse HEAD)"
+  mkdir -p docs/requirements docs/stories tests packages/web/tests .scratch/conform
+  printf '# AUTH-12: lock after 3 failures\n# req-aut-001\ndef login(failures):\n    return failures < 3\n' > packages/api/src/auth/login.py
+  printf 'def test_req_aut_001_locks_after_3_failures():\n    from src.auth.login import login\n\n    assert not login(3)\n' > packages/api/tests/test_login.py
+  printf 'test("req-crt-001 totals the items", () => {});\n' > packages/web/tests/cart.test.js
+  printf 'def test_req_cli_001_prints_its_name():\n    pass\n' > tests/test_cli.py
+  printf 'export const banner = (name) => "Hello " + name;\n' > packages/web/src/banner.js
+  printf 'export const view = (x) => x;\n' > packages/web/src/view.js
+  printf '# Lockout\n\n- As a user, I want my account locked after 3 failures.\n' > docs/stories/lockout.md
+
+  { printf '\n'; tr -d '\r' < "$T/claude-md-section.md"; } >> CLAUDE.md
+  rows=""
+  while IFS='|' read -r code name file scope paths; do
+    rows="$rows| $code | $name | $file | $scope | $paths |"'\n'
+  done <<'ROWS'
+aut|Authentication|authentication.md|Sign-in|/packages/api/src/auth/
+sso|Single sign-on|single-sign-on.md|SSO redirect|/packages/api/plugins/sso/sso.js
+crt|Cart|cart.md|Cart totals|/packages/web/src/cart.js
+msg|Messages|messages.md|Greetings and help text|/packages/web/src/banner.js, /packages/api/src/docs/
+job|Jobs|jobs.md|Worker and release scripts|/services/worker/run.sh, /scripts/
+cli|Command line|command-line.md|The command line tool|/tools/cli/cli.py
+viw|Views|views.md|Rendering|/packages/web/src/view.js
+ROWS
+  tr -d '\r' < "$T/requirements-readme.md" | awk -v rows="${rows%'\n'}" '{ if ($0 == "{{AREA_ROWS}}") { gsub(/\\n/, "\n", rows); print rows } else print }' > docs/requirements/README.md
+  { printf '# Coding standards\n\n'; tr -d '\r' < "$T/coding-standards-requirements.md"; } > CODING_STANDARDS.md
+  printf '# Manifests\n/package.json\n/packages/api/package.json\n/packages/api/plugins/sso/package.json\n/packages/web/package.json\n/tools/cli/pyproject.toml\n# Generated client\n/packages/api/generated/\n# Published schema\n/packages/api/docs/schema.json\n# Build output\n/packages/web/dist/\n# Snapshots\n*.snap\n# conform: pending areas\n# viw: Views\n/packages/web/src/view.js\n' > docs/requirements/.drift-ignore
+
+  # area <file> <title> <code> <statement> <verification> <source>
+  area() {
+    printf '# %s (%s)\n\n%s.\n\n## Requirements\n\n### req-%s-001: %s\n\n%s\n\n- Status: implemented\n- Rationale: unknown (derived from code)\n- Verification: %s\n- Source: %s\n' "$2" "$3" "$2" "$3" "$2" "$4" "$5" "$6" > "docs/requirements/$1"
+  }
+  area authentication.md Authentication aut 'When a user fails sign-in 3 times, the system shall refuse the login.' 'test: packages/api/tests/test_login.py "test_req_aut_001_locks_after_3_failures"' 'docs/stories/lockout.md'
+  printf '\n### req-aut-002: Keep the limit in the code\n\nThe system shall hold the failure limit in the login function.\n\n- Status: implemented\n- Rationale: unknown (derived from code)\n- Verification: inspection: packages/api/src/auth/login.py compares with 3\n- Source: docs/notes.md @ %s; conform (derived from code)\n' "$init" >> docs/requirements/authentication.md
+  area single-sign-on.md 'Single sign-on' sso 'When a user is redirected, the system shall use the /sso/ path.' 'inspection: packages/api/plugins/sso/sso.js builds /sso/<user>' 'conform (derived from code)'
+  area cart.md Cart crt 'When the cart is totalled, the system shall add up its items.' 'test: packages/web/tests/cart.test.js "req-crt-001 totals the items"' 'conform (derived from code)'
+  area messages.md Messages msg 'When a banner is shown, the system shall greet the user by name.' 'inspection: packages/web/src/banner.js returns "Hello <name>"' 'conform (derived from code)'
+  area jobs.md Jobs job 'When the worker runs, the system shall print "working".' 'inspection: services/worker/run.sh echoes working' 'conform (derived from code)'
+  area command-line.md 'Command line' cli 'When the tool runs, the system shall print "cli".' 'test: tests/test_cli.py "test_req_cli_001_prints_its_name"' 'conform (derived from code)'
+
+  {
+    printf '# Conform progress\n\nFormat version: %s\n\n## Areas\n\n' "$(grep -o -m1 'stoops-skills:format v[0-9]*' docs/requirements/README.md | grep -o 'v[0-9]*$')"
+    n=0
+    for row in 'aut:Authentication:reviewed:/packages/api/src/auth/' 'sso:Single sign-on:reviewed:/packages/api/plugins/sso/sso.js' 'crt:Cart:reviewed:/packages/web/src/cart.js' 'msg:Messages:reviewed:/packages/web/src/banner.js, /packages/api/src/docs/' 'job:Jobs:reviewed:/services/worker/run.sh, /scripts/' 'cli:Command line:reviewed:/tools/cli/cli.py' 'viw:Views:pending:/packages/web/src/view.js'; do
+      IFS=: read -r code name state paths <<< "$row"
+      n=$((n + 1))
+      printf '%s. %s — %s — %s\n   - paths: %s\n' "$n" "$code" "$name" "$state" "$paths"
+    done
+    printf '\n## Legacy ID patterns\n\n- `AUTH-\\d+` (e.g. AUTH-12 in packages/api/src/auth/login.py)\n\n## Open items\n\n- none yet\n'
+  } > .scratch/conform/progress.md
+  git add -A
+  git -c user.name=trial -c user.email=trial@example.com commit -q -m "Install stoops-skills Requirements conventions"
 fi
 
 # --reviewed: every Area reviewed, at the plugin's current format, as the last
