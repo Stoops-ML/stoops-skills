@@ -21,6 +21,20 @@
 # area codes unique; every non-exempt source path in exactly one Area of the folder it
 # belongs to or ignored there; progress.md agreeing with every table and pending
 # block; and the drift check's answers in each Component.
+# For drafting an Area of a Component, right after its commit (`--monorepo` repo):
+#   bash tests/conform-trial-check.sh <trial-repo> --drafted <component> <code> <area-file>
+# It checks: the area file is the Component's, its paths are read from there, the
+# requirements check and trace check pass on it, progress.md and the Component's
+# ignore file record the review, the gap issue is in the Component's .scratch/,
+# and the drift check now asks for the Component's area file.
+# For the ADR pass on a `--monorepo --adrs` repo, run --adrs <install-commit> for
+# the root's ADRs and this for packages/api's own numbering:
+#   bash tests/conform-trial-check.sh <trial-repo> --component-adrs <component>
+# For the retire step on a `--monorepo --legacy` repo, answering one section
+# `requirement (<code>)` or `ADR (<component>)`:
+#   bash tests/conform-trial-check.sh <trial-repo> --retired <component> <doc>
+# It checks: what was kept is in the Component, the doc and progress.md are gone,
+# no unpinned link to the doc is left anywhere, and the trace check is clean.
 # For the ADR pass (repo built with `conform-trial-setup.sh <dir> --adrs`, after /conform):
 #   bash tests/conform-trial-check.sh <trial-repo> --adrs <install-commit>
 #   bash tests/conform-trial-check.sh <trial-repo> --adrs-absent   (a repo with no docs/adr/)
@@ -39,7 +53,7 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="${1:?usage: conform-trial-check.sh <trial-repo> (--empty | --monorepo [<component>…] | --legacy | --adrs <install-commit> | --adrs-absent | <code> <area-file> <reviewed-source> <pending-source>)}"
 code="${2:?area code (or --empty)}"; file="${3:-}"; reviewed_src="${4:-}"; pending_src="${5:-}"
-case "$code" in --empty|--monorepo|--adrs|--adrs-absent|--legacy|--standards) ;; *) : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}" ;; esac
+case "$code" in --empty|--monorepo|--drafted|--component-adrs|--retired|--adrs|--adrs-absent|--legacy|--standards) ;; *) : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}" ;; esac
 failed=0
 fail() { echo "FAIL - $1"; failed=1; }
 ok() { echo "ok   - $1"; }
@@ -138,6 +152,62 @@ if [ "$code" = "--monorepo" ]; then
   exit "$failed"
 fi
 
+# --drafted <component> <code> <area-file>: an Area of a Component, reviewed.
+if [ "$code" = "--drafted" ]; then
+  c="${3:?component}"; c="${c%/}"; acode="${4:?area code}"; area="$c/docs/requirements/${5:?area file}"
+  [ -f "$area" ] && ok "$area exists" || { fail "$area is missing"; exit 1; }
+  [ ! -e "docs/requirements/$5" ] && ok "no area file of that name at the root" || fail "docs/requirements/$5 exists"
+  text="$(tr -d '\r' < "$area")"
+  grep -q "^### req-$acode-[0-9]\{3\}: " "$area" && ok "it has req-$acode requirements" || fail "no req-$acode requirement"
+  printf '%s\n' "$text" | grep -E '^- (Verification|Source|Rationale):' | grep -q -F "$c/" && fail "a path in $area starts with $c/" || ok "its paths are written from the Component"
+  printf '%s\n' "$text" | grep -q '^- Verification: test: [^T]' && ok "a test covers a requirement" || fail "no Verification names a test"
+  bash "$ROOT/lib/req-check.sh" "$area" && ok "the requirements check passes" || fail "the requirements check fails"
+  traces="$(bash "$ROOT/lib/trace-check.sh")" && ok "the trace check is clean" || fail "trace check: $traces"
+  tr -d '\r' < "$c/docs/requirements/.drift-ignore" | grep -q -x "# $acode: .*" && fail "$acode is still in $c's pending block" || ok "$acode is out of $c's pending block"
+  tr -d '\r' < .scratch/conform/progress.md | grep -q -E "^[0-9]+\. $acode .* reviewed\$" && ok "progress.md marks $acode reviewed" || fail "progress.md does not mark $acode reviewed"
+  grep -l -r "req-$acode-" "$c/.scratch/conform/issues" >/dev/null 2>&1 && ok "its issues are in $c/.scratch/conform/issues/" || fail "no issue for $acode in $c/.scratch/conform/issues/"
+  grep -q -r "req-$acode-" .scratch/conform/issues 2>/dev/null && fail "an issue for $acode is at the root" || ok "no issue for it at the root"
+  git log -1 --name-only --format= | grep -q -x -F "$area" && ok "the last commit holds the area file" || fail "the last commit doesn't hold $area"
+  [ -z "$(git status --porcelain)" ] && ok "working tree is clean" || fail "working tree has uncommitted changes"
+  src="$c/$(sed -n "s/^| $acode |.*| *\([^|, ]*\)[^|]*|[[:space:]]*\$/\1/p" "$c/docs/requirements/README.md" | sed 's|^/||')"
+  [ -d "$src" ] && src="$(git ls-files "$src" | head -1)"
+  echo "# trial" >> "$src"; git add "$src"
+  bash "$ROOT/tests/hook-try.sh" "$PWD" 'git commit -m x' | grep -q '^deny' && ok "a source change alone in $src is denied" || fail "a source change in $src was not denied"
+  git reset -q; git checkout -q -- "$src"
+  exit "$failed"
+fi
+
+# --component-adrs <component>: the Component's ADRs, numbered on their own.
+if [ "$code" = "--component-adrs" ]; then
+  c="${3:?component}"; c="${c%/}"
+  got="$(git ls-files "$c/docs/adr" | sed 's|.*/||' | paste -sd' ' -)"
+  case "$got" in
+    "0001-sessions.md 0002-lockout.md"*) ok "$c numbers its ADRs on its own: $got" ;;
+    *) fail "$c/docs/adr holds '$got', want 0001-sessions.md 0002-lockout.md first" ;;
+  esac
+  [ "$(git log --format=%s | grep -c -x 'Conform ADRs: fix filenames and titles')" = 1 ] && ok "one ADR commit for the repo" || fail "not exactly one ADR commit"
+  exit "$failed"
+fi
+
+# --retired <component> <doc>: a Component's legacy doc, retired.
+if [ "$code" = "--retired" ]; then
+  c="${3:?component}"; c="${c%/}"; doc="${4:?legacy doc, from the repo root}"
+  [ ! -e "$doc" ] && ok "$doc is deleted" || fail "$doc still exists"
+  [ ! -e .scratch/conform/progress.md ] && ok "progress.md is gone" || fail "progress.md exists"
+  kept="$(git log --format=%H --grep='^Keep uncovered sections of legacy requirements docs$' | head -1)"
+  if [ -n "$kept" ]; then
+    out="$(git show --name-only --format= "$kept" | grep -v "^$c/docs/" || true)"
+    [ -z "$out" ] && ok "what was kept is in $c" || fail "kept outside $c: $(echo $out)"
+  else fail "no commit keeping uncovered sections"; fi
+  # By its folder and name: an area file may share the doc's name.
+  name="$(basename "$(dirname "$doc")")/${doc##*/}"
+  left="$(git grep -n -F "$name" -- . ':(exclude).scratch' | grep -v -E "$name @ [0-9a-f]{7,}" || true)"
+  [ -z "$left" ] && ok "no unpinned link to the doc is left" || fail "unpinned links: $left"
+  traces="$(bash "$ROOT/lib/trace-check.sh")" && ok "the trace check is clean" || fail "trace check: $traces"
+  [ -z "$(git status --porcelain)" ] && ok "working tree is clean" || fail "working tree has uncommitted changes"
+  exit "$failed"
+fi
+
 # --legacy: the install recorded the confirmed legacy requirements docs.
 if [ "$code" = "--legacy" ]; then
   [ -f .scratch/conform/progress.md ] || { fail "progress.md is missing"; exit 1; }
@@ -188,7 +258,7 @@ if [ "$code" = "--adrs" ]; then
   n="$(git log --format=%s "$base..HEAD" | grep -c -x 'Conform ADRs: fix filenames and titles')"
   [ "$n" = 1 ] && ok "exactly one ADR commit after the install commit" || fail "ADR commits: $n"
   adr_commit="$(git log --format=%H --grep='^Conform ADRs: fix filenames and titles$' "$base..HEAD" | head -1)"
-  [ -n "$adr_commit" ] && [ -z "$(git diff --name-only "$adr_commit^" "$adr_commit" | grep -v -E '^(docs/|\.scratch/conform/progress\.md$)')" ] && ok "the ADR commit touches only docs/ and progress.md" || fail "the ADR commit touches files outside docs/ and progress.md"
+  [ -n "$adr_commit" ] && [ -z "$(git diff --name-only "$adr_commit^" "$adr_commit" | grep -v -E '^((.*/)?docs/|\.scratch/conform/progress\.md$)')" ] && ok "the ADR commit touches only docs/ and progress.md" || fail "the ADR commit touches files outside docs/ and progress.md"
   [ -n "$adr_commit" ] && git diff --name-only "$adr_commit^" "$adr_commit" | grep -q -x '.scratch/conform/progress.md' && ok "the ADR commit holds progress.md" || fail "the ADR commit doesn't hold progress.md"
   for f in 0001-use-postgres 0002-logging 0003-queue-choice 0003-cache-choice 0004-retry-policy; do
     [ -f "docs/adr/$f.md" ] && ok "docs/adr/$f.md exists" || fail "docs/adr/$f.md is missing"

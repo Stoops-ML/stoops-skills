@@ -267,7 +267,20 @@ grep -q -F '${CLAUDE_PLUGIN_ROOT}/templates/component-requirements-readme.md' "$
 for w in 'workspace' 'manifest' '`.scratch/`' 'Write nothing' '.drift-ignore' 'Install stoops-skills Requirements conventions'; do
   grep -q -F -- "$w" "$comp" && ok "components.md mentions '$w'" || fail "components.md must mention '$w'"
 done
-lines "$skill" | grep -q -E '^      - component: ' && ok "progress.md form names an Area's Component" || fail "SKILL.md progress form needs a '- component:' line"
+# The steps after the install work in any Component, by components.md's rules.
+for f in "$draft" "$adr" "$retire"; do
+  grep -q -F 'skills/conform/components.md` "Rules for every step"' "$f" && ok "${f##*/} follows components.md's rules" || fail "${f##*/} must point at components.md \"Rules for every step\""
+done
+says() { grep -q -F -- "$2" "$1" && ok "${1##*/} says '$2'" || fail "${1##*/} must say '$2'"; }
+says "$draft" '<component>/docs/requirements/<file>.md'
+says "$draft" '<component>/.scratch/conform/issues/'
+says "$draft" "the Component's and the root's"
+says "$adr" '<component>/docs/adr/'
+says "$adr" 'numbered on its own'
+says "$retire" '<component>/docs/adr/'
+says "$retire" 'ADR (<component>)'
+says "$skill" 'open ticket (the plugin'"'"'s `GLOSSARY.md`) wherever it is filed'
+lines "$skill" | grep -q -E '^      - component: '&& ok "progress.md form names an Area's Component" || fail "SKILL.md progress form needs a '- component:' line"
 lost="$(lines "$rerun" | grep -F '**Lost progress file.**')"
 echo "$lost" | grep -q -F 'every `.drift-ignore`' && ok "a lost progress file is rebuilt from every drift ignore file" || fail "rerun.md must rebuild progress.md from every \`.drift-ignore\`"
 
