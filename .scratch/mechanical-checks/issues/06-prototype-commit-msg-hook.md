@@ -1,6 +1,6 @@
 # 06: Can a git `commit-msg` hook replace reading shell commands?
 
-Status: ready-for-agent
+Status: resolved
 Type: prototype
 
 **What to build:** A throwaway `commit-msg` hook, tried in scratch repos, and a verdict on whether it can replace the command parsing.
@@ -23,8 +23,8 @@ Amend does not work, so the condition for adopting isn't met. A `commit-msg` hoo
 
 On the Windows laptop, git 2.56.0.windows.4, Claude Code 2.1.358. Not tried on Linux.
 
-- `bash .scratch/mechanical-checks/prototype/probe.sh` prints what git hands the hook in each case.
-- `bash .scratch/mechanical-checks/prototype/try.sh` runs `prototype/commit-msg`, which feeds this checkout's `hooks/drift-check.sh` a made-up `git commit -F <message file>`, in conformed scratch repos. It reads the installed plugin for its last three cases.
+- `bash .scratch/mechanical-checks/prototype/probe.sh` prints what git hands the hook for commits, amends, merges, `cherry-pick`, `revert`, `rebase`, `--no-verify` and a worktree, and compares the arguments and whole environment of a commit and an amend.
+- `bash .scratch/mechanical-checks/prototype/try.sh` runs `prototype/commit-msg.sh`, which feeds this checkout's `hooks/drift-check.sh` a made-up `git commit -F <message file>`, in conformed scratch repos. Its last cases look up the installed plugin. A `WRONG` line is a case the hook gets wrong, not a broken script.
 - One `git commit` through each of Claude's Bash and PowerShell tools, by hand, in a scratch repo whose hook printed `CLAUDECODE` and failed. The real check wasn't run from a tool call: the installed plugin's `PreToolUse` check would answer first.
 
 ### Each case
@@ -32,13 +32,13 @@ On the Windows laptop, git 2.56.0.windows.4, Claude Code 2.1.358. Not tried on L
 | Case | Works? | What was seen |
 | --- | --- | --- |
 | Amend | **No** | The index is compared with `HEAD`, not `HEAD`'s parent. Adding source to a commit that already has its area file is refused. Rewording with `--amend -m` and dropping the trailer passes. |
-| Merge commits | Yes | `commit-msg` runs for an automatic `git merge` and for the commit that ends a conflicted one, with `MERGE_HEAD` present in both. The check passed the first and held the second to what the resolution wrote. |
+| Merge commits | Yes | `commit-msg` runs for an automatic `git merge` and for the commit that ends a conflicted one, with `MERGE_HEAD` present in both. The check passed the first and held the second to what the resolution wrote. The message file still ends in git's `# Conflicts:` lines, so the stub has to strip comment lines or a `--no-edit --trailer` commit is refused (found in review, fixed in the prototype). |
 | `-a` and paths | Yes | git points `GIT_INDEX_FILE` at a temporary index, so the staged diff is what will be committed. The parser has to refuse both forms. |
 | Bash and PowerShell tools | Yes | The hook ran from each, with `CLAUDECODE=1`. |
-| Repo with a hook or `core.hooksPath` | Only with git 2.54+ | A stub in `.git/hooks` is silently ignored when `core.hooksPath` is set, and writing into the hooks folder means editing or replacing what is there. A config-based hook (`hook.<name>.event = commit-msg`, `hook.<name>.command`) ran beside the `core.hooksPath` hook, and either one failing stopped the commit. 2.54 is the first release with these (its release notes); an older git is expected to ignore them, so the check would be skipped without a word (not tried). |
+| Repo with a hook or `core.hooksPath` | Only with git 2.54+ | A stub in `.git/hooks` is silently ignored when `core.hooksPath` is set, and writing into the hooks folder means editing or replacing what is there. A config-based hook (`hook.<name>.event = commit-msg`, `hook.<name>.command`) ran beside an existing hook, both under `core.hooksPath` and in `.git/hooks`, and either one failing stopped the commit. 2.54 is the first release with these (its release notes); an older git is expected to ignore them, so the check would be skipped without a word (not tried). |
 | Worktree | Yes | Hooks are shared with the main work tree. `GIT_DIR` is set there, and the check's answers were the same. |
 
-**Why amend can't be fixed in the hook.** The hook gets the message file, and no argument or variable says "amend". The one clue, `GIT_AUTHOR_DATE` equal to `HEAD`'s author date, is wrong both ways: `--amend --reset-author` doesn't match, and `git commit -C HEAD`, which isn't an amend, does. Reading git's command line from the parent process was not tried.
+**Why amend can't be fixed in the hook.** The hook gets one argument, the message file, and a commit and an amend two seconds apart had identical arguments and environments. The one clue, `GIT_AUTHOR_DATE` equal to `HEAD`'s author date, is wrong both ways: `--amend --reset-author` doesn't match, and `git commit -C HEAD`, which isn't an amend, does. Reading git's command line from the parent process was not tried.
 
 **Beyond the listed cases.**
 

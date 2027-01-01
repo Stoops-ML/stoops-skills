@@ -39,3 +39,21 @@ run git revert --no-edit HEAD
 echo n > n; git add n; run git commit --no-verify -m no-verify
 quiet git switch -c rb HEAD~2; echo r > r; git add r; quiet git commit -m r
 run git rebase main
+
+echo "== worktree"
+quiet git switch main; quiet git worktree add ../wt -b wt; cd ../wt || exit 1
+echo w > w; git add w; run git commit -m in-a-worktree
+
+# Everything the hook is given, normal commit against amend: the arguments and
+# the whole environment.
+echo "== arguments and environment: commit, then amend"
+cd ../r || exit 1
+cat > .git/hooks/commit-msg <<'EOF'
+#!/usr/bin/env bash
+{ echo "args=$#: ${*##*/}"; env | grep -vE '^(_|SHLVL|OLDPWD)=' | sort; } > "$(git rev-parse --git-dir)/seen"
+EOF
+echo g > g; git add g; quiet git commit -m g; cp .git/seen ../seen-commit
+sleep 2; echo g2 > g; git add g; quiet git commit --amend -m g2
+echo "  $(head -1 .git/seen) (amend), $(head -1 ../seen-commit) (commit)"
+echo "  lines that differ (< commit, > amend):"
+diff ../seen-commit .git/seen | grep '^[<>]' | sed 's/^/  /'

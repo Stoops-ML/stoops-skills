@@ -2,6 +2,7 @@
 # PROTOTYPE (mechanical-checks ticket 06): runs each case against the commit-msg
 # hook in scratch repos and prints what happened.
 #   bash .scratch/mechanical-checks/prototype/try.sh
+# A WRONG line is a case the hook gets wrong: the finding, not a broken script.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export STOOPS_ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -18,7 +19,27 @@ fresh() {
   echo '# Area' > docs/requirements/area.md
   echo one > app.sh
   git add -A && CLAUDECODE= git commit -qm init
-  cp "$HERE/commit-msg" .git/hooks/commit-msg; chmod +x .git/hooks/commit-msg
+  install_stub
+}
+install_stub() { cp "$HERE/commit-msg.sh" .git/hooks/commit-msg; chmod +x .git/hooks/commit-msg; }
+# A hook of the repo's own that says it ran, then exits with $2.
+own_hook() { printf '#!/bin/sh\necho ran >> "$(git rev-parse --git-dir)/own-ran"\nexit %s\n' "$2" > "$1"; chmod +x "$1"; }
+# Commits source with a trailer or without ($@), then says whether the repo's
+# own hook ran too.
+with_own() {
+  local status=0
+  rm -f .git/own-ran; change app.sh
+  git commit -qm x "$@" || status=$?
+  [ -f .git/own-ran ] && echo "        its own hook ran" || echo "        its own hook did NOT run"
+  return $status
+}
+# try, showing the with_own line.
+try_own() {
+  local want="$1" label="$2" got=pass out; shift 2
+  with_own "$@" > "$tmp/out" 2>&1 || got=block
+  local mark=ok; [ "$got" = "$want" ] || mark=WRONG
+  printf '%-5s %-5s (want %-5s) %s\n' "$mark" "$got" "$want" "$label"
+  grep 'its own hook' "$tmp/out"
 }
 # try <what should happen: pass|block> <label> <command>...
 try() {
@@ -68,24 +89,33 @@ git switch -q main; echo main > app.sh; CLAUDECODE= git commit -qam main
 git merge -q side >/dev/null 2>&1
 echo resolved > app.sh; git add app.sh
 try block "conflict resolved by hand, no trailer" git commit -q --no-edit
-try pass  "conflict resolved by hand, trailer" git commit -qm m -m "$bare"
+try pass  "conflict resolved by hand, --no-edit and --trailer" git commit -q --no-edit --trailer "$bare"
 
-echo "-- worktree (hooks are shared; GIT_DIR is set)"
+echo "-- worktree"
 fresh; git worktree add -q ../wt -b wt; cd ../wt || exit 1; change app.sh
 try block "source with no trailer" git commit -qm x
 try pass  "source with a trailer" git commit -qm x -m "$bare"
 
 echo "-- a repo that already has a commit-msg hook, or sets core.hooksPath"
+config_stub() {
+  git config hook.drift.event commit-msg
+  git config hook.drift.command "bash '$HERE/commit-msg.sh'"
+}
 fresh; rm .git/hooks/commit-msg
-mkdir ../r/.husky; printf '#!/bin/sh\nexit 0\n' > .husky/commit-msg; chmod +x .husky/commit-msg
+mkdir .husky; own_hook .husky/commit-msg 0
 git config core.hooksPath .husky
-cp "$HERE/commit-msg" .git/hooks/commit-msg; chmod +x .git/hooks/commit-msg
-change app.sh
-try block "stub in .git/hooks with core.hooksPath set" git commit -qm x
-git config hook.drift.event commit-msg
-git config hook.drift.command "bash '$HERE/commit-msg'"
-change app.sh
-try block "the same stub as a config-based hook (git 2.54+)" git commit -qm x
+install_stub
+try_own block "stub in .git/hooks with core.hooksPath set"
+config_stub
+try_own block "config-based stub beside core.hooksPath: no trailer"
+try_own pass  "  trailer, own hook passes" -m "$bare"
+own_hook .husky/commit-msg 1
+try_own block "  trailer, own hook fails" -m "$bare"
+fresh; own_hook .git/hooks/commit-msg 0; config_stub
+try_own block "config-based stub beside .git/hooks/commit-msg: no trailer"
+try_own pass  "  trailer, own hook passes" -m "$bare"
+own_hook .git/hooks/commit-msg 1
+try_own block "  trailer, own hook fails" -m "$bare"
 
 echo "-- ways past the hook"
 fresh; change app.sh
