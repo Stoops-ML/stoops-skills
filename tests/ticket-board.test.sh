@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: skills/ticket-board/ lib/tickets.sh lib/trace-check.sh lib/paths.sh lib/req-check.sh lib/req-reader.pl lib/test-patterns.gitignore README.md
+# Covers: skills/ticket-board/ lib/board-changes.pl lib/tickets.sh lib/trace-check.sh lib/paths.sh lib/req-check.sh lib/req-reader.pl lib/test-patterns.gitignore README.md
 # Tests skills/ticket-board/board.sh at its command line: builds small scratch
 # repos, one per fact, runs the board from the repo root and checks the lines it
 # prints. Whitespace is squeezed before matching, so column padding doesn't
@@ -571,7 +571,7 @@ c_versions_differ() {
   else fail "$1" "page and version file: '$first', then '$second'"; fi
 }
 page_files() { ls -A .scratch/.status | tr '\n' ' '; }   # what is in the page's directory
-PAGE_FILES=".gitignore index.html version.js "
+PAGE_FILES=".gitignore index.html version.js watch "
 # The disk fills up as the board finishes its nth file: that close fails. Or, with `rename`, no
 # file can be replaced. The repo's state holds a page.
 c_write_fails() {   # c_write_fails <name> <n|rename>
