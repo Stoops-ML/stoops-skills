@@ -259,6 +259,18 @@ lines "$draft" | sed -n '/^### Bookkeeping/,$p' | grep -E '^1\. ' | grep -q -F '
 lines "$draft" | sed -n '/^### Review/,/^### /p' | grep -q -F '**Unresolved citations**' && ok "draft-area.md's Review lists unresolved citations" || fail "draft-area.md Review must list **Unresolved citations**"
 grep -q -F '`<path> @ <sha>`' "$draft" && ok "draft-area.md pins a doc Source as <path> @ <sha>" || fail 'draft-area.md must write a doc Source as `<path> @ <sha>`'
 
+# A monorepo: what conform does with Components is in one file, which the first run's
+# steps point at; the install writes each Component's table from its own template.
+comp="$ROOT/skills/conform/components.md"
+grep -q -F 'skills/conform/components.md' "$skill" && [ -f "$comp" ] && ok "conform points at an existing components.md" || fail "conform must point at skills/conform/components.md, which must exist"
+grep -q -F '${CLAUDE_PLUGIN_ROOT}/templates/component-requirements-readme.md' "$comp" && [ -f "$T/component-requirements-readme.md" ] && ok "components.md installs the Component README template" || fail "components.md must name templates/component-requirements-readme.md"
+for w in 'workspace' 'manifest' '`.scratch/`' 'Write nothing' '.drift-ignore' 'Install stoops-skills Requirements conventions'; do
+  grep -q -F -- "$w" "$comp" && ok "components.md mentions '$w'" || fail "components.md must mention '$w'"
+done
+lines "$skill" | grep -q -E '^      - component: ' && ok "progress.md form names an Area's Component" || fail "SKILL.md progress form needs a '- component:' line"
+lost="$(lines "$rerun" | grep -F '**Lost progress file.**')"
+echo "$lost" | grep -q -F 'every `.drift-ignore`' && ok "a lost progress file is rebuilt from every drift ignore file" || fail "rerun.md must rebuild progress.md from every \`.drift-ignore\`"
+
 # The plain /code-review is Claude Code's built-in skill: given a bare commit it reviews that one
 # commit, not the changes since it. Recommendations must name Matt's skill in full, or give
 # the built-in a range (`/code-review <base>..HEAD`).

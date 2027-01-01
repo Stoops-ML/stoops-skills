@@ -17,6 +17,12 @@
 # (audit) and three that don't, for the drafting step.
 # Pass --empty for a repo with no source (docs and Matt's setup only), for the
 # no-source path.
+# Pass --monorepo for an unconformed monorepo: npm workspaces (packages/api and
+# packages/web), a Component nested in api (plugins/sso, found by its manifest), a
+# subfolder manifest outside the workspace (tools/cli), a folder found by its
+# .scratch/ alone (services/worker), and a dependency under an ignored
+# node_modules/ that is not a Component. api has a docs/ of its own and a docs/
+# folder inside its source.
 # Add --adrs (after the first option, or alone) to include docs/adr/ for the ADR pass.
 # Add --legacy (likewise; not with --empty) to include a legacy requirements doc,
 # docs/specs/authentication.md, linked from docs/notes.md (and from an ADR with
@@ -26,18 +32,18 @@
 # Add --standards (likewise) for a repo with its own CODING_STANDARDS.md, holding
 # no ## Requirements section, for the append offer on install and (with
 # --installed) on upgrade.
-#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --from <version> | --empty] [--adrs] [--legacy] [--standards] [--no-progress]
+#   bash tests/conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --from <version> | --empty | --monorepo] [--adrs] [--legacy] [--standards] [--no-progress]
 
 set -eu
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --from <version> | --empty] [--adrs] [--legacy] [--standards] [--no-progress]}"
+dir="${1:?usage: conform-trial-setup.sh <new-directory> [--no-setup | --installed | --reviewed | --from <version> | --empty | --monorepo] [--adrs] [--legacy] [--standards] [--no-progress]}"
 # A repo is built in one mode, read from the second argument; a mode given anywhere
 # else would be ignored, so it stops the setup.
 place=0
 for arg in "$@"; do
   place=$((place + 1))
   case "$arg" in
-    --no-setup | --installed | --reviewed | --from | --empty)
+    --no-setup | --installed | --reviewed | --from | --empty | --monorepo)
       [ "$place" -eq 2 ] || { echo "$arg: give one mode, right after the directory" >&2; exit 1; } ;;
   esac
 done
@@ -56,7 +62,32 @@ git init -q -b main
 git config core.autocrlf false   # no CRLF warnings on a Windows checkout
 git config core.safecrlf false
 
-if [ "${2:-}" != "--empty" ]; then
+if [ "${2:-}" = "--monorepo" ]; then
+mkdir -p docs scripts .scratch/release/issues node_modules/dep packages/api/src/auth packages/api/src/docs \
+  packages/api/tests packages/api/docs packages/api/generated packages/api/plugins/sso packages/web/src \
+  packages/web/dist tools/cli services/worker/.scratch/retry/issues
+printf 'node_modules/\n' > .gitignore
+printf '{ "private": true, "workspaces": ["packages/*"] }\n' > package.json
+printf '#!/bin/sh\necho release\n' > scripts/release.sh
+printf '{ "name": "dep" }\n' > node_modules/dep/package.json
+printf '# Notes\n\nThe API locks an account after 3 failed sign-ins.\n' > docs/notes.md
+printf '# Script the release\n\nStatus: ready-for-agent\n' > .scratch/release/issues/01-script-the-release.md
+printf '{ "name": "api" }\n' > packages/api/package.json
+printf '# AUTH-12: lock after 3 failures\ndef login(failures):\n    return failures < 3\n' > packages/api/src/auth/login.py
+printf 'HELP = "usage: api"\n' > packages/api/src/docs/help.py
+printf 'def test_locks_after_3_failures():\n    from src.auth.login import login\n\n    assert not login(3)\n' > packages/api/tests/test_login.py
+printf '{ "openapi": "3.0.0" }\n' > packages/api/docs/schema.json
+printf 'CLIENT = 1  # generated\n' > packages/api/generated/client.py
+printf '{ "name": "sso" }\n' > packages/api/plugins/sso/package.json
+printf 'export const redirect = (user) => "/sso/" + user;\n' > packages/api/plugins/sso/sso.js
+printf '{ "name": "web" }\n' > packages/web/package.json
+printf 'export const total = (items) => items.reduce((a, b) => a + b, 0);\n' > packages/web/src/cart.js
+printf 'built\n' > packages/web/dist/app.js
+printf '[project]\nname = "cli"\nversion = "0.1.0"\n' > tools/cli/pyproject.toml
+printf 'print("cli")\n' > tools/cli/cli.py
+printf '#!/bin/sh\necho working\n' > services/worker/run.sh
+printf '# Retry a failed job\n\nStatus: ready-for-agent\n' > services/worker/.scratch/retry/issues/01-retry-a-failed-job.md
+elif [ "${2:-}" != "--empty" ]; then
 mkdir -p src/auth src/billing src/config tests vendor/lib dist
 DOC_LIMIT=5   # what the docs and tests claim; the code deliberately differs
 cat > src/auth/login.py <<PY

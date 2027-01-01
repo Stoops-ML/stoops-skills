@@ -6,9 +6,9 @@ disable-model-invocation: true
 
 # Conform
 
-Bring this repo onto the spec-driven workflow: propose its Areas, `.drift-ignore` patterns and Legacy ID patterns, then install the conventions in one commit. That commit switches the drift check on. Terms (Area, Legacy ID, Requirements) are defined in the plugin's `GLOSSARY.md`; the installed text lives in `${CLAUDE_PLUGIN_ROOT}/templates/`.
+Bring this repo onto the spec-driven workflow: propose its Components when it is a monorepo, its Areas, `.drift-ignore` patterns and Legacy ID patterns, then install the conventions in one commit. That commit switches the drift check on. Terms (Area, Legacy ID, Requirements) are defined in the plugin's `GLOSSARY.md`; the installed text lives in `${CLAUDE_PLUGIN_ROOT}/templates/`.
 
-This covers the first run (the install commit, then drafting and reviewing Areas one at a time) and re-runs (step 7).
+This covers the first run (the install commit, then drafting and reviewing Areas one at a time) and re-runs (step 7). What differs in a monorepo is in `${CLAUDE_PLUGIN_ROOT}/skills/conform/components.md`.
 
 ## 1. Prerequisite
 
@@ -18,11 +18,13 @@ Every issue `/conform` files goes in the tracker `docs/agents/issue-tracker.md` 
 
 If `docs/requirements/README.md` already exists, the install has run: this is a re-run, so go to step 7 and skip steps 2 to 5.
 
-Otherwise, stop if the working tree has uncommitted changes to files the install would write (the instructions file, `CODING_STANDARDS.md`, anything under `docs/requirements/`), so the install commit holds only this skill's changes. Ask the user to commit or stash them.
+Otherwise, stop if the working tree has uncommitted changes to files the install would write (the instructions file, `CODING_STANDARDS.md`, anything under a `docs/requirements/`, the root's or a subfolder's), so the install commit holds only this skill's changes. Ask the user to commit or stash them.
 
 Then read `${CLAUDE_PLUGIN_ROOT}/skills/conform/no-source.md` and follow it: it tests whether the repo has source and, if not, replaces steps 2 to 4 and 6 and changes step 5.
 
 ## 2. Propose Areas
+
+**Components first.** Read `${CLAUDE_PLUGIN_ROOT}/skills/conform/components.md` and follow its "Find and propose". When the user has approved a list of Components, its "Rules for every step", "Proposing Areas" and "Install" apply on top of steps 2 to 5.
 
 Read the repo: tracked files (`git ls-files`), module layout, `GLOSSARY.md`, the instructions file, and how tests are grouped. Propose Areas, each with:
 
@@ -32,7 +34,7 @@ Read the repo: tracked files (`git ls-files`), module layout, `GLOSSARY.md`, the
 
 Rules:
 
-- Every non-exempt tracked source path is in exactly one Area, or in an explicit "ignored" list the user approves. Exempt paths are those the drift check never counts: the `DEFAULT_EXEMPT` patterns in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh` with the test-file patterns it loads from `${CLAUDE_PLUGIN_ROOT}/lib/test-patterns.gitignore` (read them there; together they cover tests, lockfiles, docs and plumbing). Manifests such as `package.json` and `pyproject.toml` are not exempt: give them an Area or ignore them.
+- Every non-exempt tracked source path is in exactly one Area, or in an explicit "ignored" list the user approves. Exempt paths are those the drift check never counts: anything under a `.scratch/` at any depth, and the `DEFAULT_EXEMPT` patterns in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh` with the test-file patterns it loads from `${CLAUDE_PLUGIN_ROOT}/lib/test-patterns.gitignore` (read them there; together they cover tests, lockfiles, docs and plumbing). Manifests such as `package.json` and `pyproject.toml` are not exempt: give them an Area or ignore them.
 - Prefer a few coherent Areas to many tiny ones. Use glossary terms for names where they fit.
 - Check coverage mechanically: for every tracked, non-exempt path, confirm exactly one Area pattern (or the ignored list) matches it. Show any path matched by none or by two, and fix the proposal.
 
@@ -80,6 +82,7 @@ Write these in order, then commit them together. Use Edit/Write for all files. C
       - paths: /src/auth/
    2. cfg — Configuration — pending
       - paths: /src/config/
+      - component: packages/api
 
    ## Legacy ID patterns
 
@@ -100,7 +103,7 @@ Write these in order, then commit them together. Use Edit/Write for all files. C
    - none yet
    ```
 
-   Write the `## Legacy requirements docs` section, with the paths confirmed in step 4, only when that list is non-empty. When tickets must land before the docs can go, the section also takes a `Blocked by: NN, NN` line under `State:`, naming tickets in `.scratch/conform/issues/` (step 9). Write the `## ADRs` section only when `docs/adr/` exists; the ADR pass (step 8) keeps it up to date. Suggest the order from how central each Area is (imported by others) and how well tested it is. Show it and let the user change it before writing. States are `pending`, `drafted`, `reviewed`. If `.scratch/` is ignored by git, say so and tell the user the progress file won't be committed.
+   Only an Area of a Component has a `component:` line. Write the `## Legacy requirements docs` section, with the paths confirmed in step 4, only when that list is non-empty. When tickets must land before the docs can go, the section also takes a `Blocked by: NN, NN` line under `State:`, naming tickets in `.scratch/conform/issues/` (step 9). Write the `## ADRs` section only when `docs/adr/` exists; the ADR pass (step 8) keeps it up to date. Suggest the order from how central each Area is (imported by others) and how well tested it is. Show it and let the user change it before writing. States are `pending`, `drafted`, `reviewed`. If `.scratch/` is ignored by git, say so and tell the user the progress file won't be committed.
 5. **`docs/requirements/README.md`**, last, from `${CLAUDE_PLUGIN_ROOT}/templates/requirements-readme.md`. Replace `{{AREA_ROWS}}` with one table row per approved Area: `| aut | Authentication | authentication.md | <scope> | /src/auth/ |`. The last cell holds the Area's approved paths from step 2, comma-separated. Area file names are lowercase kebab-case of the Area name and must be unique (rename on a clash). Scopes are one line, with `|` written as `\|`. Don't create the area files yet.
 
 Then commit: stage with `git add` in one command and run `git commit -m` in a separate one, with no paths and no `-a`, because the drift check denies commits it can't see. Every installed file is exempt, so no trailer is needed. Message: `Install stoops-skills Requirements conventions`, with a body naming the Areas.

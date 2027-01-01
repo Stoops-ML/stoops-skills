@@ -12,6 +12,15 @@
 # It checks: one install commit; header-only Area table, no placeholder; a
 # header-comment-only .drift-ignore with no pending-areas block; no progress.md;
 # a clean tree.
+# For the install on a monorepo (repo built with `conform-trial-setup.sh <dir> --monorepo`),
+# after /conform, naming every Component the user approved. Run it again after a lost
+# progress.md was rebuilt. With no Component named it checks a single-part repo.
+#   bash tests/conform-trial-check.sh <trial-repo> --monorepo [<component>…]
+# It checks: one install commit holding the root README, each named Component's
+# README and .drift-ignore, and no other Component; one progress file, at the root;
+# area codes unique; every non-exempt source path in exactly one Area of the folder it
+# belongs to or ignored there; progress.md agreeing with every table and pending
+# block; and the drift check's answers in each Component.
 # For the ADR pass (repo built with `conform-trial-setup.sh <dir> --adrs`, after /conform):
 #   bash tests/conform-trial-check.sh <trial-repo> --adrs <install-commit>
 #   bash tests/conform-trial-check.sh <trial-repo> --adrs-absent   (a repo with no docs/adr/)
@@ -28,14 +37,106 @@
 
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-repo="${1:?usage: conform-trial-check.sh <trial-repo> (--empty | --legacy | --adrs <install-commit> | --adrs-absent | <code> <area-file> <reviewed-source> <pending-source>)}"
+repo="${1:?usage: conform-trial-check.sh <trial-repo> (--empty | --monorepo [<component>…] | --legacy | --adrs <install-commit> | --adrs-absent | <code> <area-file> <reviewed-source> <pending-source>)}"
 code="${2:?area code (or --empty)}"; file="${3:-}"; reviewed_src="${4:-}"; pending_src="${5:-}"
-case "$code" in --empty|--adrs|--adrs-absent|--legacy|--standards) ;; *) : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}" ;; esac
+case "$code" in --empty|--monorepo|--adrs|--adrs-absent|--legacy|--standards) ;; *) : "${file:?area file}" "${reviewed_src:?reviewed source file}" "${pending_src:?pending source file}" ;; esac
 failed=0
 fail() { echo "FAIL - $1"; failed=1; }
 ok() { echo "ok   - $1"; }
 
 cd "$repo" || exit 1
+
+# --monorepo: the install across Components. "" is the root; each Component is its
+# folder with a trailing "/".
+if [ "$code" = "--monorepo" ]; then
+  folders=("")
+  for c in "${@:3}"; do folders+=("${c%/}/"); done
+  [ -s docs/requirements/README.md ] || { fail "the root README is missing"; exit 1; }
+  installs="$(git log --format=%H --grep='^Install stoops-skills Requirements conventions$')"
+  [ "$(printf '%s' "$installs" | grep -c .)" = 1 ] && ok "exactly one install commit" || { fail "install commits: $installs"; exit 1; }
+  [ -z "$(git status --porcelain)" ] && ok "working tree is clean" || fail "working tree has uncommitted changes"
+  added="$(git diff-tree --no-commit-id --name-only -r --diff-filter=A "$installs")"
+  want="$(printf '%sdocs/requirements/README.md\n' "${folders[@]}" | sort)"
+  got="$(git ls-files -- ':(top,glob)**/docs/requirements/README.md' | sort)"
+  [ "$got" = "$want" ] && ok "the conformed folders are the root and the named Components" || fail "requirements READMEs: $(echo $got), want: $(echo $want)"
+  for d in "${folders[@]}"; do
+    for f in README.md .drift-ignore; do
+      printf '%s\n' "$added" | grep -q -x -F "${d}docs/requirements/$f" && ok "the install commit adds ${d}docs/requirements/$f" || fail "the install commit doesn't add ${d}docs/requirements/$f"
+    done
+    r="$(tr -d '\r' < "${d}docs/requirements/README.md")"
+    printf '%s\n' "$r" | grep -q -F '{{' && fail "${d:-root }README has a placeholder"
+    printf '%s\n' "$r" | grep -q -x '| Code | Area | File | Scope | Paths |' || fail "${d:-root }README has no Area table"
+    [ -z "$d" ] || { printf '%s\n' "$r" | grep -q -E 'stoops-skills:format|^## (File format|Conventions)' && fail "$d README holds more than the Area table" || ok "$d README holds the Area table only"; }
+  done
+  found="$(git ls-files -- ':(top,glob)**/.scratch/conform/progress.md')"
+  [ "$found" = .scratch/conform/progress.md ] && ok "one progress file, at the root" || fail "progress files: $found"
+  progress="$(tr -d '\r' < .scratch/conform/progress.md 2>/dev/null)"
+
+  # The paths the drift check never counts, as the hook itself lists them.
+  test_patterns="$(tr -d '\r' < "$ROOT/lib/test-patterns.gitignore")"
+  eval "$(tr -d '\r' < "$ROOT/hooks/drift-check.sh" | sed -n "/^DEFAULT_EXEMPT=\"# Tests\$/,/^LICENSE\*'\$/p")"
+  m="$(mktemp -d)"; trap 'rm -rf "$m"' EXIT; git init -q "$m"
+  # matching <patterns> <paths>: the lines of <paths> the gitignore patterns match.
+  matching() {
+    [ -n "$2" ] || return 0
+    printf '%s\n' "$1" > "$m/.git/info/exclude"
+    printf '%s\n' "$2" | git -C "$m" -c core.excludesFile=/dev/null check-ignore --no-index --stdin || true
+  }
+
+  tracked="$(git ls-files)"
+  codes=""; areas=0
+  for d in "${folders[@]}"; do
+    # The folder's files, relative to it, less those of a Component inside it.
+    owned="$tracked"
+    for c in "${folders[@]}"; do
+      [ -n "$c" ] && [ "$c" != "$d" ] && [[ "$c" == "$d"* ]] && owned="$(printf '%s\n' "$owned" | awk -v p="$c" 'index($0, p) != 1')"
+    done
+    owned="$(printf '%s\n' "$owned" | awk -v p="$d" 'index($0, p) == 1 { print substr($0, length(p) + 1) }')"
+    source="$(printf '%s\n' "$owned" | grep -v -E '(^|/)\.scratch/' || true)"
+    [ -z "$d" ] || source="$(printf '%s\n' "$source" | grep -v '^docs/' || true)"
+    # The hook reads DEFAULT_EXEMPT from the repo root.
+    exempt="$(matching "$DEFAULT_EXEMPT" "$(printf '%s\n' "$source" | sed "s|^|$d|")")"
+    source="$(awk -v p="$d" 'NR == FNR { skip[$0] = 1; next } $0 != "" && !((p $0) in skip)' <(printf '%s\n' "$exempt") <(printf '%s\n' "$source"))"
+    ignore="$(tr -d '\r' < "${d}docs/requirements/.drift-ignore")"
+    claims="$(matching "$(printf '%s\n' "$ignore" | sed '/^# conform: pending areas$/,$d')" "$source")"
+    rows="$(tr -d '\r' < "${d}docs/requirements/README.md" | grep -E '^\| [a-z]{3} \|' || true)"
+    while IFS='|' read -r _ acode _ _ _ paths _; do
+      [ -n "$acode" ] || continue
+      acode="${acode// /}"; areas=$((areas + 1)); codes+="$acode"$'\n'
+      paths="$(printf '%s' "$paths" | tr -d ' `' | tr ',' '\n')"
+      claims+=$'\n'"$(matching "$paths" "$source")"
+      # progress.md: the Area's line, then its paths and, for a Component, its folder.
+      entry="$(printf '%s\n' "$progress" | awk -v c="$acode" '$0 ~ "^[0-9]+\\. " c " " { on = 1; print; next } /^[^ ]/ { on = 0 } on')"
+      [ -n "$entry" ] || { fail "progress.md has no line for $acode"; continue; }
+      [ "$(printf '%s\n' "$entry" | sed -n 's/^ *- paths: //p' | tr -d ' `' | tr ',' '\n')" = "$paths" ] || fail "$acode: progress.md paths differ from the table's"
+      [ "$(printf '%s\n' "$entry" | sed -n 's/^ *- component: //p' | tr -d '`')" = "${d%/}" ] || fail "$acode: progress.md Component is not '${d%/}'"
+      if printf '%s\n' "$entry" | head -1 | grep -q 'pending$'; then
+        block="$(printf '%s\n' "$ignore" | sed '1,/^# conform: pending areas$/d' | awk -v c="# $acode:" '/^#/ { on = index($0, c) == 1; next } on && NF')"
+        [ "$block" = "$paths" ] || fail "$acode: the pending block of ${d}docs/requirements/.drift-ignore differs from the table's paths"
+      fi
+    done <<< "$rows"
+    bad="$(while IFS= read -r path; do [ -n "$path" ] || continue; n="$(printf '%s\n' "$claims" | grep -c -x -F -- "$path")"; [ "$n" = 1 ] || echo "$path ($n)"; done <<< "$source")"
+    [ -z "$bad" ] && ok "${d:-root}: every source path is in one Area or ignored" || fail "${d:-root}: not in exactly one Area or ignored: $(echo $bad)"
+  done
+  [ "$areas" -gt 0 ] && [ -z "$(printf '%s' "$codes" | sort | uniq -d)" ] && ok "area codes are unique across the repo" || fail "area codes are missing or repeated: $(echo $codes)"
+  [ "$(printf '%s\n' "$progress" | grep -c -E '^[0-9]+\. [a-z]{3} ')" = "$areas" ] && ok "progress.md lists every Area once" || fail "progress.md and the tables differ in their number of Areas"
+
+  # The drift check: new source no Area claims is denied in each folder; a file in
+  # a Component's .scratch/ or docs/ is not source.
+  asks() {
+    mkdir -p "$(dirname "$1")"; echo "x = 1" > "$1"; git add -f "$1"
+    bash "$ROOT/tests/hook-try.sh" "$PWD" 'git commit -m x'
+    git reset -q; rm -f "$1"; rmdir -p "$(dirname "$1")" 2>/dev/null
+  }
+  for d in "${folders[@]}"; do
+    asks "${d}zz_unclaimed/new.py" | grep -q '^deny' && ok "${d:-root}: new unclaimed source is denied" || fail "${d:-root}: new unclaimed source was not denied"
+    [ -n "$d" ] || continue
+    for f in "${d}.scratch/zz/data.py" "${d}docs/zz/data.py"; do
+      [ "$(asks "$f")" = allow ] && ok "$f is not source" || fail "$f was not allowed"
+    done
+  done
+  exit "$failed"
+fi
 
 # --legacy: the install recorded the confirmed legacy requirements docs.
 if [ "$code" = "--legacy" ]; then

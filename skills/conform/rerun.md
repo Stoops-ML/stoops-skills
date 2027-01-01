@@ -1,15 +1,15 @@
 # Re-runs
 
-Step 7 of `/conform`, read from `SKILL.md` when `docs/requirements/README.md` already exists. Terms are in the plugin's `GLOSSARY.md`; installed text lives in `${CLAUDE_PLUGIN_ROOT}/templates/`.
+Step 7 of `/conform`, read from `SKILL.md` when `docs/requirements/README.md` already exists. Terms are in the plugin's `GLOSSARY.md`; installed text lives in `${CLAUDE_PLUGIN_ROOT}/templates/`. In a repo with Components, also read "Rules for every step" in `${CLAUDE_PLUGIN_ROOT}/skills/conform/components.md`: an Area's table row, area file and pending block are those of its own folder.
 
-Stop first if the working tree has uncommitted changes to the instructions file, `CODING_STANDARDS.md`, `docs/requirements/README.md` or `.drift-ignore`, so the re-run commit holds only this skill's changes. A `drafted` Area's own draft file and `progress.md` are expected to be uncommitted; the draft stays that way.
+Stop first if the working tree has uncommitted changes to the instructions file, `CODING_STANDARDS.md`, `docs/requirements/README.md` or `.drift-ignore` (the root's or a Component's), so the re-run commit holds only this skill's changes. A `drafted` Area's own draft file and `progress.md` are expected to be uncommitted; the draft stays that way.
 
 ## Which case
 
-- **Partly conformed**: either `.scratch/conform/progress.md` lists at least one Area that is not `reviewed` (`pending` or `drafted`), or `docs/requirements/.drift-ignore` still has a `# conform: pending areas` block with an Area comment (`# <code>: <name>`).
+- **Partly conformed**: either `.scratch/conform/progress.md` lists at least one Area that is not `reviewed` (`pending` or `drafted`), or a `docs/requirements/.drift-ignore`, the root's or a Component's, still has a `# conform: pending areas` block with an Area comment (`# <code>: <name>`).
 - **Fully conformed**: the README exists, and neither test above holds.
 
-**Lost progress file.** If the pending block has Areas but `progress.md` is missing, rebuild it first: one `pending` line per Area in the block (code, name and `paths:` from its comment and path lines), `Format version:` from the README marker, no Legacy ID patterns, and `## Open items` saying "progress file rebuilt from .drift-ignore; Legacy ID patterns need re-asking". Ask the user for the order and for the Legacy ID patterns (step 4 of `SKILL.md`), then continue as partly conformed. Area files already in `docs/requirements/` for a listed Area mean it was drafted: mark it `drafted`.
+**Lost progress file.** If a pending block has Areas but `progress.md` is missing, rebuild it first from every `.drift-ignore`, the root's and each Component's (`git ls-files -- ':(top,glob)**/docs/requirements/.drift-ignore'`): one `pending` line per Area in their blocks (code, name and `paths:` from its comment and path lines, and `component:` for an Area from a Component's file), `Format version:` from the README marker, no Legacy ID patterns, and `## Open items` saying "progress file rebuilt from .drift-ignore; Legacy ID patterns need re-asking". Ask the user for the order and for the Legacy ID patterns (step 4 of `SKILL.md`), then continue as partly conformed. Area files already in its folder's `docs/requirements/` for a listed Area mean it was drafted: mark it `drafted`.
 
 Compare format versions. The repo's is in the `<!-- stoops-skills:format vN -->` marker of `docs/requirements/README.md`; the plugin's is in the same marker of `${CLAUDE_PLUGIN_ROOT}/templates/requirements-readme.md`. A repo version that is missing or higher than the plugin's: say so and stop without changes.
 
