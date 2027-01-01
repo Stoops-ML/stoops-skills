@@ -809,6 +809,45 @@ expect_tree "component: dropping a Component's README is checked" 1 \
 tests/auth.test.sh: req-acc-001: undefined
 api/src/acc.py: req-acc-001: undefined' "$(snapshot)" "$base"
 
+mono_repo dotdot
+component api/nested nst
+file shared/check.sh '# req-acc-009'
+req api/docs/requirements/acc.md req-acc-002 approved 'test: ../shared/check.sh "req-acc-009"'
+req api/nested/docs/requirements/nst.md req-nst-001 approved 'test: ../../tests/auth.test.sh "req-aut-001 signs in"; ../tests/../tests/acc.test.sh "req-acc-001 opens"'
+req authentication.md req-aut-002 approved 'test: api/../tests/auth.test.sh "req-aut-001 signs in"'
+git add -A
+expect "dotdot: a test: path reaches out of its folder, and the file it names is a test file" 1 \
+'shared/check.sh: req-acc-009: undefined'
+file shared/check.sh 'req-acc-001'
+req api/docs/requirements/acc.md req-acc-003 approved 'test: ../shared/check.sh "no such"; ../../outside.sh "x"; ../../dotdot/tests/auth.test.sh "x"'
+git add -A
+expect "dotdot: a finding names the resolved path, and a path that leaves the repo resolves to nothing" 1 \
+'api/docs/requirements/acc.md: req-acc-002: no test "req-acc-009" in shared/check.sh
+api/docs/requirements/acc.md: req-acc-003: no test "no such" in shared/check.sh
+api/docs/requirements/acc.md: req-acc-003: api/../../outside.sh is not a tracked file
+api/docs/requirements/acc.md: req-acc-003: api/../../dotdot/tests/auth.test.sh is not a tracked file'
+
+mono_repo dotdottree
+component web web
+# Neither file is a test by its name: only the Verification makes them matter.
+file web/checks/open.sh 'open'
+file shared/x.sh 'shared'
+req api/docs/requirements/acc.md req-acc-002 approved 'test: ../web/checks/open.sh "open"'
+req api/docs/requirements/acc.md req-acc-003 approved 'test: ../shared/x.sh "shared"'
+git add -A; commit; base="$(snapshot)"
+expect_tree "dotdot: on a tree, the paths resolve" 0 '' "$base" "$base"
+git rm -q web/checks/open.sh
+expect_tree "dotdot: removing a file named in another Component is checked" 1 \
+'api/docs/requirements/acc.md: req-acc-002: web/checks/open.sh is not a tracked file' "$(snapshot)" "$base"
+git reset -q --hard
+git rm -q shared/x.sh
+expect_tree "dotdot: and one named in no Component" 1 \
+'api/docs/requirements/acc.md: req-acc-003: shared/x.sh is not a tracked file' "$(snapshot)" "$base"
+git reset -q --hard
+req api/docs/requirements/acc.md req-acc-004 approved 'test: ../web/checks/open.sh "open"'
+git add -A
+expect_tree "dotdot: a test already in a file a base names needs no new ID" 0 '' "$(snapshot)" "$base"
+
 mono_repo badtable
 printf '# Requirements\n\nno table\n' > api/docs/requirements/README.md
 git add -A

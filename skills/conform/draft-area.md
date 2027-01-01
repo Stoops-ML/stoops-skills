@@ -6,7 +6,7 @@ Step 6 of `/conform`, read from `SKILL.md`. Terms (Area, Legacy ID, Pass criteri
 
 - The area file is `<component>/docs/requirements/<file>.md`, its row is in the Component's README, and its ignore file is `<component>/docs/requirements/.drift-ignore`. The format and conventions are still the root `docs/requirements/README.md`'s.
 - Its paths are relative to the Component; leave out the files of a Component nested inside.
-- In the area file, write every path relative to the Component: `test:` paths, `Source:` paths (the `@ <sha>` form too) and ADR links, with `../` for a doc outside it. A `test:` path can't leave the Component, as the trace check reports it as not a tracked file: when only a test outside it covers a behaviour, write `test: TBD` and list that test for review.
+- In the area file, write every path relative to the Component: `test:` paths, `Source:` paths (the `@ <sha>` form too) and ADR links, with `../` for a file outside it.
 - Its bug and verification-gaps issues go in `<component>/.scratch/conform/issues/`, numbered after the highest one there. `progress.md` stays at the root, and names them by their paths from the repo root.
 
 Stop first if the working tree has uncommitted changes to the Area's source files or to area files and `.drift-ignore` of other Areas, so the Area commit holds only this skill's changes. The Area's own draft file and `progress.md` are expected to be uncommitted when resuming a `drafted` Area: read the draft and carry on with review.

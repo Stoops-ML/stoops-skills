@@ -3647,6 +3647,24 @@ if case_start "component: trace: a commit breaking a Component's Verification is
   case_end
 fi
 
+if case_start "component: trace: a Verification path that leaves its Component is checked" mono; then
+  # Not a test by its name: only the Verification makes the file matter.
+  mkdir -p shared
+  printf 'echo "req-web-001 shows"\n' > shared/show.sh
+  printf -- '\nThe system shall show.\n\n- Status: implemented\n- Verification: test: ../shared/show.sh "req-web-001 shows"\n' >> app/docs/requirements/web.md
+  git add shared app
+  git commit -q -m 'Trace web'
+  git mv shared/show.sh shared/shows.sh
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "$(deny_trace 'app/docs/requirements/web.md: req-web-001: shared/show.sh is not a tracked file')"
+  sed -i.bak 's|shared/show\.sh|shared/shows.sh|' app/docs/requirements/web.md
+  rm app/docs/requirements/web.md.bak
+  git add app
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_allow
+  case_end
+fi
+
 if case_start "component: the commit path starts no more processes for each Component" mono; then
   # Every program the hook starts, logged by a shim ahead of it on the PATH.
   shim="$REPO.shim"
@@ -3738,6 +3756,30 @@ if case_start "component: unclaimed: the message names each folder that hasn't a
   stage app/tool.ts tools/x.sh
   run_hook Bash "$(with_trailers)"
   assert_deny "$(deny_unclaimed app/tool.ts app/ tools/x.sh '')"
+  case_end
+fi
+
+if case_start "component: unclaimed: a trailer naming an Area answers only in that Area's folder" mono; then
+  # req-aut-004 and aut are the root's; web is app's.
+  write_and_stage docs/requirements/auth.md "$(printf '# Auth\n\n## Requirements\n\n### req-aut-004: Lock\n\nThe system shall lock.\n\n- Status: approved\n')"
+  write_and_stage app/docs/requirements/web.md "$(printf '# web\n\n## Requirements\n\n### req-web-001: Show\n\nThe system shall show.\n\n- Status: approved\n')"
+  git commit -q -m 'Give the requirements statements'
+  stage app/tool.ts
+  for LINE in "$UNCHANGED_AUT" 'Requirements: restored — req-aut-004' 'Requirements: unchanged (zzz) — pure rename, no behaviour'; do
+    run_hook Bash "$(with_trailers "$LINE")"
+    assert_deny "$(deny_unclaimed app/tool.ts app/)"
+  done
+  for LINE in 'Requirements: unchanged (web) — pure rename, no behaviour' 'Requirements: restored — req-web-001' "$TRAILER"; do
+    run_hook Bash "$(with_trailers "$LINE")"
+    assert_allow
+  done
+  # The root's unclaimed source goes the same way.
+  git reset -q app/tool.ts
+  stage tools/x.sh
+  run_hook Bash "$(with_trailers 'Requirements: unchanged (web) — pure rename, no behaviour')"
+  assert_deny "$(deny_unclaimed tools/x.sh '')"
+  run_hook Bash "$(with_trailers "$UNCHANGED_AUT")"
+  assert_allow
   case_end
 fi
 

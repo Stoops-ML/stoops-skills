@@ -62,25 +62,25 @@ sub scratch_gone {   # scratch_gone <.scratch dir> <since>
 sub read_list {
   open my $in, "<:raw", $list or return;
   local $/ = "\0";
-  my ($time, %d, %s, %x, %g);
+  my ($time, %dirs, %scratches, %excluded, %patterns);
   while (my $record = <$in>) {
     chomp $record;
     my ($kind, $rest) = split / /, $record, 2;
     if ($kind eq "t") { $time = $rest }
-    elsif ($kind eq "d") { $d{$rest} = 1 }
-    elsif ($kind eq "s") { my ($found, $dir) = split / /, $rest, 2; $s{$dir} = $found }
-    elsif ($kind eq "x") { $x{$rest} = 1 }
-    elsif ($kind eq "g") { $g{$rest} = 1 }
+    elsif ($kind eq "d") { $dirs{$rest} = 1 }
+    elsif ($kind eq "s") { my ($found, $dir) = split / /, $rest, 2; $scratches{$dir} = $found }
+    elsif ($kind eq "x") { $excluded{$rest} = 1 }
+    elsif ($kind eq "g") { $patterns{$rest} = 1 }
   }
-  defined $time ? ($time, \%d, \%s, \%x, \%g) : ()
+  defined $time ? ($time, \%dirs, \%scratches, \%excluded, \%patterns) : ()
 }
 
 sub write_list {   # write_list <time> <dirs> <scratches> <excluded> <patterns>
-  my ($time, $d, $s, $x, $g) = @_;
+  my ($time, $dirs, $scratches, $excluded, $patterns) = @_;
   my $whole = "$list.$$";
   open my $out, ">:raw", $whole or return;
-  print $out map { "$_\0" } "t $time", (map { "d $_" } keys %$d), (map { "s $s->{$_} $_" } keys %$s),
-    (map { "x $_" } keys %$x), (map { "g $_" } keys %$g);
+  print $out map { "$_\0" } "t $time", (map { "d $_" } keys %$dirs), (map { "s $scratches->{$_} $_" } keys %$scratches),
+    (map { "x $_" } keys %$excluded), (map { "g $_" } keys %$patterns);
   close $out and rename $whole, $list or unlink $whole;
 }
 
@@ -97,13 +97,13 @@ sub git_files {
 # Brings the list up to date, making it when there is none, and returns whether a Component's
 # .scratch/ it didn't have holds something the page, written at $since, may not show.
 sub look_around {   # look_around <since> <now> <the list as read_list returns it, or nothing>
-  my ($since, $now, $time, $d, $s, $x, $g) = @_;
+  my ($since, $now, $time, $dirs, $scratches, $excluded, $patterns) = @_;
   my $listed = defined $time;
-  my %known = $listed ? %$s : ();
+  my %known = $listed ? %$scratches : ();
   # Without a list, or with ignore patterns changed or deleted, it is made from the root down.
-  my $remake = !$listed || grep { (changed_at($_) // 9**9**9) > $time - $slack } keys %$g;
-  ($d, $s, $x, $g) = ({}, {}, {}, {}) if $remake;
-  my @walk = $remake ? "." : grep { (changed_at($_) // 9**9**9) > $time - $slack } keys %$d;
+  my $remake = !$listed || grep { (changed_at($_) // 9**9**9) > $time - $slack } keys %$patterns;
+  ($dirs, $scratches, $excluded, $patterns) = ({}, {}, {}, {}) if $remake;
+  my @walk = $remake ? "." : grep { (changed_at($_) // 9**9**9) > $time - $slack } keys %$dirs;
   return 0 unless @walk;
 
   # git names what it ignores, a folder ignored as a whole with a `/`. When the whole repo is to
@@ -115,9 +115,9 @@ sub look_around {   # look_around <since> <now> <the list as read_list returns i
     my $files = git_files(qw(--cached --others --exclude-standard)) or return 0;
     @file{grep({ !m{/\z} } @$ignored), @$files} = ();
   }
-  $g->{$_} = 1 for grep { -f } ".gitignore", ".git/info/exclude";
+  $patterns->{$_} = 1 for grep { -f } ".gitignore", ".git/info/exclude";
   # What was not searched is looked at afresh once it has gone: its name may be used again.
-  delete @$x{grep { !-e } keys %$x};
+  delete @$excluded{grep { !-e } keys %$excluded};
   my @new;   # the .scratch/ directories that weren't listed
   my %seen;
   while (@walk) {
@@ -129,30 +129,30 @@ sub look_around {   # look_around <since> <now> <the list as read_list returns i
     if (opendir my $handle, $dir) { @names = readdir $handle }
     my $nested = $dir ne "." && grep { $_ eq ".git" } @names;
     if ($nested || !@names) {
-      for my $set ($d, $s, $g) { delete @$set{grep { index($_, $under) == 0 } keys %$set} }
-      delete $d->{$dir};
-      $x->{$dir} = 1 if $nested;
+      for my $set ($dirs, $scratches, $patterns) { delete @$set{grep { index($_, $under) == 0 } keys %$set} }
+      delete $dirs->{$dir};
+      $excluded->{$dir} = 1 if $nested;
       next;
     }
-    $d->{$dir} = 1;
+    $dirs->{$dir} = 1;
     for my $name (@names) {
       next if $skipped{$name} || ($dir eq "." && $name eq ".scratch");
       my $path = "$under$name";
-      if ($name eq ".gitignore") { $g->{$path} = 1; next }
+      if ($name eq ".gitignore") { $patterns->{$path} = 1; next }
       next if exists $file{$path} || $ignored{$path} || -l $path || !-d _;
       if ($name eq ".scratch") {
-        next if exists $s->{$path};
-        $s->{$path} = $known{$path} // ($listed ? $now : 0);
+        next if exists $scratches->{$path};
+        $scratches->{$path} = $known{$path} // ($listed ? $now : 0);
         push @new, $path unless exists $known{$path};
-      } elsif (!$d->{$path} && !$x->{$path}) {
+      } elsif (!$dirs->{$path} && !$excluded->{$path}) {
         push @walk, $path;
       }
     }
   }
   # Listed earlier and ignored since.
-  for my $set ($d, $s) { delete @$set{grep { $ignored{$_} } keys %$set} }
-  write_list($now, $d, $s, $x, $g);
-  grep { $s->{$_} > $since || scratch_changed($_, $since) } @new
+  for my $set ($dirs, $scratches) { delete @$set{grep { $ignored{$_} } keys %$set} }
+  write_list($now, $dirs, $scratches, $excluded, $patterns);
+  grep { $scratches->{$_} > $since || scratch_changed($_, $since) } @new
 }
 
 sub board_changed {
@@ -161,9 +161,9 @@ sub board_changed {
   my $now = Time::HiRes::time();
   my @list = read_list();
   if (@list) {
-    my $s = $list[2];
-    for my $scratch (keys %$s) {
-      return 1 if -d $scratch ? $s->{$scratch} > $since || scratch_changed($scratch, $since) : scratch_gone($scratch, $since);
+    my $scratches = $list[2];
+    for my $scratch (keys %$scratches) {
+      return 1 if -d $scratch ? $scratches->{$scratch} > $since || scratch_changed($scratch, $since) : scratch_gone($scratch, $since);
     }
   }
   look_around($since, $now, @list) ? 1 : 0

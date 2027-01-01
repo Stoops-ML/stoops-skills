@@ -106,6 +106,8 @@
   .st { display: inline-flex; align-items: center; gap: .45em; }
   .st i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
   .done { font-variant-numeric: tabular-nums; }
+  /* Wrapped, never cut off: a blocker in a Component is told apart by the end of its name. */
+  .row .blocked { white-space: normal; overflow-wrap: anywhere; }
   /* What looks wrong about a ticket, in words, under its row's title. */
   .flags { grid-column: 3 / -1; display: flex; flex-wrap: wrap; gap: 2px 16px; padding-bottom: 6px; font-size: 13px; overflow-wrap: anywhere; }
   .flag::before { content: "⚠ "; color: var(--s4); }

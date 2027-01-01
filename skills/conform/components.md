@@ -1,6 +1,6 @@
 # Components
 
-What `/conform` does differently in a monorepo. Read from `SKILL.md`. Terms (Component, Area, Requirements) are in the plugin's `GLOSSARY.md`.
+What `/conform` does differently in a monorepo. Read from `SKILL.md`, `adr-pass.md` and `retire.md`. Terms (Component, Area, Requirements) are in the plugin's `GLOSSARY.md`.
 
 ## Rules for every step
 
@@ -8,7 +8,7 @@ What `/conform` does differently in a monorepo. Read from `SKILL.md`. Terms (Com
 - No list of Components is recorded: the conformed ones are the folders `git ls-files -- ':(top,glob)**/docs/requirements/README.md'` lists, the root's README aside.
 - Everything written in a Component's table, area files and `.drift-ignore` is relative to the Component: `/src/auth/` in `packages/api` is `packages/api/src/auth/`. `Paths` and ignore patterns reach nothing outside it.
 - Area codes are unique across the repo. Area file names are unique within a folder.
-- Besides the paths the drift check's `DEFAULT_EXEMPT` counts (read from the repo root), a `.scratch/` at any depth and each conformed Component's `docs/` are exempt. A `docs/` folder anywhere else, such as one inside source, is source.
+- Besides the exempt paths of step 2 of `SKILL.md` (its patterns read from the repo root), each conformed Component's `docs/` is exempt. A `docs/` folder anywhere else, such as one inside source, is source.
 - To list what a pattern of a Component matches, put the folder in front of it: `MSYS_NO_PATHCONV=1 git ls-files -c -i --exclude='/packages/api/src/auth/'`, and for a pattern with no `/` before its end (`*.gen.ts`), `--exclude='/packages/api/**/*.gen.ts'`. Leave out the files of a Component nested inside.
 
 ## Find and propose
@@ -45,3 +45,13 @@ One commit, `Install stoops-skills Requirements conventions`, holds the root's i
 The root README and `.drift-ignore` hold the root's Areas only. When the root has none, remove its `{{AREA_ROWS}}` line and write no pending block; the file still exists. Write every Component's files before the root README, which switches the drift check on. If anything fails before the commit, delete these files too.
 
 In `progress.md`, the Areas of all folders are one numbered list in the agreed order. An Area of a Component has a `component:` line after its `paths:` line, holding the folder from the repo root; the paths stay relative to it.
+
+## ADR pass (step 8)
+
+The pass covers the root's `docs/adr/` and `<component>/docs/adr/` for every conformed Component, plus any subfolder that only has a `.scratch/` (`git ls-files --cached --others --exclude-standard -- ':(top,glob)*/**/.scratch/**'`). Each folder is numbered on its own: its highest number, its duplicates and its next free number are nobody else's, and no ADR moves from one folder to another. Skip the pass only when none of these folders has a `docs/adr/`. Everything in `adr-pass.md` is done per folder, then shown as one list of paths from the repo root and committed as one commit.
+
+## Retire (step 9)
+
+The step covers the whole repo, by "Rules for every step": listed docs may sit in any Component, "the area files" in `retire.md` are those of the root and of every Component, and `docs/requirements/` and `docs/adr/` are the root's and each Component's. Step 1 draws candidates by the same rule in every folder, and reads a Component's `Source:` paths from that Component. `progress.md`, the list and the follow-ups ticket stay at the root, which records every path from the repo root. Paths written in a Component's area files are relative to it.
+
+At "Answers", `ADR` is the root's and `ADR (<component>)` is a Component's: propose the Component whose code the decision is about, and the root when it is about two or more. An `ADR (<component>)` answer goes in `<component>/docs/adr/`, numbered in that folder as "ADR pass" says.

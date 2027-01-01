@@ -4,6 +4,9 @@
 # how paths are matched against gitignore-style patterns. Sourced, never run.
 # Runtime: bash, git and coreutils.
 
+# What component_of hands back.
+PATHS_owner=""
+
 # Whether the repo path $1 is a Requirements area file: docs/requirements/*.md,
 # not in a subdirectory, other than README.md.
 is_area_file() {
@@ -15,30 +18,30 @@ is_area_file() {
 }
 
 # Components. The repo root is the folder "", and a Component its path from the
-# root with a trailing "/" (lib/components.pl finds them). component_dirs holds
-# the Components' folders as keys, set by the caller.
-declare -A component_dirs=()
+# root with a trailing "/" (lib/components.pl finds them). conformed_dirs holds
+# the conformed Components' folders as keys, set by the caller.
+declare -A conformed_dirs=()
 
 # Whether $1 is a Requirements area file, the root's or a Component's.
 is_any_area_file() {
   local dir=""
   if [[ "$1" == */docs/requirements/* ]]; then
     dir="${1%docs/requirements/*}"
-    [ -n "${component_dirs["$dir"]+set}" ] || dir=""
+    [ -n "${conformed_dirs["$dir"]+set}" ] || dir=""
   fi
   is_area_file "${1#"$dir"}"
 }
 
-# Sets owner to the folder the path $1 belongs to: the nearest Component above
-# it among the keys of the associative array named $2, or "", the root.
+# Sets PATHS_owner to the folder the path $1 belongs to: the nearest Component
+# above it among the keys of the associative array named $2, or "", the root.
 component_of() {
   local -n dirs="$2"
-  owner="$1"
-  while [[ "$owner" == */* ]]; do
-    owner="${owner%/*}"
-    [ -z "${dirs["$owner/"]+set}" ] || { owner+=/; return 0; }
+  PATHS_owner="$1"
+  while [[ "$PATHS_owner" == */* ]]; do
+    PATHS_owner="${PATHS_owner%/*}"
+    [ -z "${dirs["$PATHS_owner/"]+set}" ] || { PATHS_owner+=/; return 0; }
   done
-  owner=""
+  PATHS_owner=""
 }
 
 # Whether the repo path $1 is in a folder of records, which holds no source: a
@@ -48,7 +51,33 @@ component_of() {
 in_record_folder() {
   [[ "/$1" != */.scratch/* ]] || return 0
   component_of "$1" "$2"
-  [ -n "$owner" ] && [[ "$1" == "$owner"docs/* ]]
+  [ -n "$PATHS_owner" ] && [[ "$1" == "$PATHS_owner"docs/* ]]
+}
+
+# split_paths <matcher> <folders> <path>...: writes each path, relative to the
+# folder it belongs to among the keys of the associative array named <folders>,
+# to <matcher>/paths-<number>, that folder's list for matching_by_component. The
+# caller sets component_number, keyed "/<folder>", the root's "/" being 0; the
+# lists of all its folders are written afresh.
+split_paths() {
+  local matcher="$1" folders="$2" path n fd fds=()
+  local -n folder_set="$2"
+  shift 2
+  for n in "${component_number[@]}"; do : > "$matcher/paths-$n" || return 1; done
+  # With no Component, every path is the root's: the whole list in one write.
+  if [ "${#folder_set[@]}" -eq 0 ]; then
+    [ $# -eq 0 ] || printf '%s\0' "$@" > "$matcher/paths-0" || return 1
+    return 0
+  fi
+  for n in "${component_number[@]}"; do
+    exec {fd}> "$matcher/paths-$n" || return 1
+    fds[n]=$fd
+  done
+  for path in "$@"; do
+    component_of "$path" "$folders"
+    printf '%s\0' "${path#"$PATHS_owner"}" >&"${fds[${component_number["/$PATHS_owner"]}]}"
+  done
+  for fd in "${fds[@]}"; do exec {fd}>&-; done
 }
 
 # Matches patterns relative to a Component against paths relative to it, for
@@ -103,12 +132,12 @@ matching_by_component() {
 # matcher repo "match" (new_matcher). The root's patterns apply to every path; a
 # Component's are relative to it and apply to the paths that belong to it.
 ignored_paths() (
-  local matcher="$1/match" root_patterns="" dir patterns path owner i
-  local -A component_dirs=() component_number=() fds=()
+  local matcher="$1/match" root_patterns="" dir patterns path i
+  local -A conformed_dirs=() component_number=([/]=0)
   local job_dir=() job_patterns=() paths=()
   { IFS= read -r -d '' dir && IFS= read -r -d '' root_patterns
     while IFS= read -r -d '' dir && IFS= read -r -d '' patterns; do
-      component_dirs["$dir"]=1
+      conformed_dirs["$dir"]=1
       component_number["/$dir"]="${#component_number[@]}"
       [ -n "$patterns" ] || continue
       job_dir+=("$dir")
@@ -119,20 +148,8 @@ ignored_paths() (
   [ "${#paths[@]}" -gt 0 ] || exit 0
   printf '%s\0' "${paths[@]}" | matching_paths "$matcher" "$root_patterns" || exit 2
   [ "${#job_dir[@]}" -gt 0 ] || exit 0
-  local folders=()
-  for dir in "${job_dir[@]}"; do
-    folders+=("$matcher/${component_number["/$dir"]}")
-  done
-  mkdir -p "${folders[@]}" || exit 2   # one start for them all
-  for dir in "${job_dir[@]}"; do
-    exec {i}> "$matcher/paths-${component_number["/$dir"]}" || exit 2
-    fds["/$dir"]=$i
-  done
-  for path in "${paths[@]}"; do
-    component_of "$path" component_dirs
-    [ -z "${fds["/$owner"]-}" ] || printf '%s\0' "${path#"$owner"}" >&"${fds["/$owner"]}"
-  done
-  for i in "${fds[@]}"; do exec {i}>&-; done
+  mkdir -p "${component_number[@]/#/$matcher/}" || exit 2   # one start for them all
+  split_paths "$matcher" conformed_dirs "${paths[@]}" || exit 2
   matching_by_component "$matcher" || exit 2
   for i in "${!job_dir[@]}"; do
     while IFS= read -r -d '' path; do

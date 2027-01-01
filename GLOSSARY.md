@@ -92,6 +92,14 @@ _Avoid_: epic, project, effort
 A subfolder of the repo with its own `.scratch/` or its own `docs/requirements/`, where part of a monorepo keeps its own work. The root is not a Component. Components may sit inside one another, and each file and ticket belongs to the nearest one above it, or to the root when it is in none. Components are found from the repo's files, never listed; ignored folders, installed dependencies, nested repos and worktrees hold none.
 _Avoid_: package, module, workspace, subproject
 
+**Conformed Component**:
+A Component with a `docs/requirements/README.md`, which holds its Area table. A file's Requirements ownership and the `docs/` exemption go by the nearest conformed Component above it, or by the root.
+_Avoid_: installed component, adopted component
+
+**Root-only install**:
+An install in which no Component is conformed, so every Area is the root's. `/conform` can move its Areas into Components.
+_Avoid_: flat install, single-repo install
+
 **Completed feature**:
 A Feature that has tickets, none of them an Open ticket.
 _Avoid_: closed feature, finished feature, done feature

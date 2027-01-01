@@ -42,9 +42,9 @@ the Component. When reviewing a range:
    names a path that does not exist. A `Source:` line may hold several values,
    each added after `; `; judge each one. A path is read from the area file's
    Component (the root for a root area file). A `<path> @ <sha>` value passes
-   when `git show <sha>:<path>` reads it, even if the file is since deleted
-   (from a Component's folder, `git show <sha>:./<path>`), and is flagged when
-   it can't. Skip values of the form `conform (…)` and `fix: …`, which are not
+   when `git show <sha>:./<path>`, run from that Component's folder, reads it,
+   even if the file is since deleted (if the folder has moved since `<sha>`, use
+   its path at that commit), and is flagged when it can't. Skip values of the form `conform (…)` and `fix: …`, which are not
    paths, and area files the range does not touch.
 7. When an Area table (the root's or a Component's) gives any Area `Paths`,
    flag a source file added in the range that no Area's Paths claim. Tests,

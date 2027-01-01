@@ -30,3 +30,4 @@
 - A finding already in an area file would read as new once the file moves, so `move.md` has it fixed first or the Area left where it is.
 - The installed README's `Source` rule gained one sentence: a move may rewrite a path (format v15, not yet released).
 - `bash tests/all.sh --since 5d83694`: the 4 selected suites pass (162 s, over the 120 s budget, with other work running). `drift-check.test.sh` was not selected. Run again on the work merged with `feat/monorepo-support` at cc45091: the same 4 pass, and the move trial passes its 38 checks.
+- **After the branch review**, replacing the `test:` path note above: a test outside an Area's target no longer keeps the Area at the root; `move.md` writes its path with `../`. The move trial was not re-run, and moving such an Area (`cli` in the trial repo) has not been tried.

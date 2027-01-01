@@ -122,7 +122,7 @@ A Spec opens with user stories: who wants a behaviour, and why. When `/to-spec` 
 
 A stories file is written once and never maintained. It has no IDs and no status, and it is not a requirement: the Requirements stay the only record of what the system does, and a story never overrides one. A requirement written from a Spec names the stories file as its `Source:`, as in the example above. A bug fix with no Spec names its ticket instead, or writes `fix: <one-line description>` when it has none. A second source is appended to the same line after `; `.
 
-A repo that doesn't keep `.scratch/` loses nothing: the trace goes through the stories file, so every `Source:` that names a doc stays readable: it names a file that is kept, or a legacy requirements doc pinned as `<path> @ <sha>`, which `git show <sha>:<path>` reads after `/conform` deletes the doc. Only the stories file's `Spec:` line may dangle. Existing `Source:` entries are left as written; the convention applies to Specs written from now on.
+A repo that doesn't keep `.scratch/` loses nothing: the trace goes through the stories file, so every `Source:` that names a doc stays readable: it names a file that is kept, or a legacy requirements doc pinned as `<path> @ <sha>`, which `git show <sha>:./<path>` reads, from the area file's Component folder, after `/conform` deletes the doc (if the folder has moved since `<sha>`, use its path at that commit). Only the stories file's `Spec:` line may dangle. Existing `Source:` entries are left as written; the convention applies to Specs written from now on.
 
 ### Status lifecycle
 
@@ -182,7 +182,7 @@ Each Area whose source a commit changes has to answer for itself, so an edit to 
 
 The rest of the rules:
 
-- Source that no Area claims is answered by any trailer, or by any area file of its Component (a root one when it is in none), so scaffolding and ordinary new files aren't blocked. `/code-review` flags new source files that no Area claims.
+- Source that no Area claims is answered by any area file of its Component (a root one when it is in none), or by a trailer (one that names an Area or a requirement counts only when that Area is in the same folder), so scaffolding and ordinary new files aren't blocked. `/code-review` flags new source files that no Area claims.
 - Exempt files stay exempt, whatever Area's paths match them.
 - A file that `HEAD` already has is judged by the table as committed in `HEAD`, so a commit can't remap files to get past the check. Only a path `HEAD` doesn't have is judged by the staged table, so a new path and its table row land together. An amend uses `HEAD`'s parent.
 - A table with no `Paths` column, or an Area with an empty cell, claims nothing: any area file answers for that source.

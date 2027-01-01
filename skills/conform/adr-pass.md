@@ -4,7 +4,7 @@ Step 8 of `/conform`, read from `SKILL.md` (and from `rerun.md` and `no-source.m
 
 **Scope.** Only `docs/adr/`. Other directories (such as `docs/decisions/`) are not searched and nothing moves between directories. If `docs/adr/` does not exist, skip the pass quietly and never create it. It runs on repos with no source too.
 
-**In a monorepo** the pass covers the root's `docs/adr/` and every Component's `<component>/docs/adr/`, Components being those of `${CLAUDE_PLUGIN_ROOT}/skills/conform/components.md` "Rules for every step", plus any subfolder that only has a `.scratch/` (`git ls-files --cached --others --exclude-standard -- ':(top,glob)*/**/.scratch/**'`). Each folder is numbered on its own: its highest number, its duplicates and its next free number are nobody else's, and no ADR moves from one folder to another. Skip the pass only when none of these folders has a `docs/adr/`. Everything below is done per folder, then shown as one list of paths from the repo root and committed as one commit.
+**In a monorepo**, read `${CLAUDE_PLUGIN_ROOT}/skills/conform/components.md` "ADR pass" first: it says which folders the pass covers and how each is numbered.
 
 **Never edit** an ADR's decision, reasoning or options. Change only the filename and a missing `# Title` line. Add no Status line.
 

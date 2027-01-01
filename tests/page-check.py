@@ -1664,6 +1664,15 @@ def group_blockers(browser) -> None:
         got = page.locator("#results .row .blocked").all_inner_texts()
         want = [f"blocked by {GONE} (broken)", "blocked by app/login 07"]
         check("blockers: a row names another Feature's blocker, and marks a broken one", all(w in got for w in want), got)
+        # The list shows every blocker whole: nothing is cut off, so no hover is needed.
+        cut = "() => [...document.querySelectorAll('#results .row .blocked')].filter(e => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight).map(e => e.innerText)"
+        got = page.evaluate(cut)
+        check("blockers: a row shows its blocker whole", not got, got)
+        wide = page.viewport_size
+        page.set_viewport_size({"width": 400, "height": 800})
+        got = page.evaluate(cut)
+        check("blockers: also in a narrow window", not got, got)
+        page.set_viewport_size(wide)
         page.goto(url + "#/ticket/login/01")
         got = detail(page, "Blocked by")
         check("blockers: a ticket's page names it by Component, Feature and number", got == ["app/login 07 Far"], got)

@@ -22,3 +22,4 @@
 - The wait for open tickets filed in a Component (the `Blocked by:` line) is text only: no script checks it, and it was not tried.
 - A `test:` path can't reach a test outside its Component: `lib/trace-check.sh` joins it to the Component's folder and doesn't resolve `../`. `draft-area.md` says to write `test: TBD` and list that test for review.
 - `bash tests/all.sh --since 5d83694`: the 3 selected suites pass (34 s).
+- **After the branch review**, replacing the `test:` path note above: `draft-area.md` now writes a test outside the Component with `../`. What the ADR pass and the retire step do in a monorepo moved from `adr-pass.md` and `retire.md` to sections of `components.md`, and the `.scratch/` and `docs/` exemption is stated once. Checked by `bash tests/templates.test.sh`; no trial was re-run.
