@@ -571,7 +571,7 @@ c_versions_differ() {
   else fail "$1" "page and version file: '$first', then '$second'"; fi
 }
 page_files() { ls -A .scratch/.status | tr '\n' ' '; }   # what is in the page's directory
-PAGE_FILES=".gitignore index.html version.js "
+PAGE_FILES=".gitignore index.html version.js watch "
 # The disk fills up as the board finishes its nth file: that close fails. Or, with `rename`, no
 # file can be replaced. The repo's state holds a page.
 c_write_fails() {   # c_write_fails <name> <n|rename>
