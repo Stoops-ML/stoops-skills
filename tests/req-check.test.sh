@@ -236,5 +236,13 @@ attributes "--attributes: a missing Verification is empty, one before Status or 
 attributes "--attributes on a heading it can't parse exits 2" 2 "" badhead1.md
 attributes "--attributes on a NUL byte exits 2" 2 "" nul.md
 
+# A Component's area file, named from the repo root or from inside the Component.
+mkdir -p api/docs/requirements
+cp issue.md api/docs/requirements/acc.md
+expect "a Component's area file is checked" 1 'api/docs/requirements/acc.md: req-aut-001: 2 "shall"s' api/docs/requirements/acc.md
+cd api/docs || exit 1
+expect "and gives the same finding from inside the Component" 1 'requirements/acc.md: req-aut-001: 2 "shall"s' requirements/acc.md
+cd "$tmp" || exit 1
+
 [ "$failed" = 0 ] && echo "all passed"
 exit "$failed"

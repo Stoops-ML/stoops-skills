@@ -3634,6 +3634,19 @@ if case_start "component: a merge resolution is held to the Component's Area" mo
   case_end
 fi
 
+if case_start "component: trace: a commit breaking a Component's Verification is denied, also from inside it" mono; then
+  mkdir -p app/tests
+  printf 'test "req-web-001 shows"\n' > app/tests/web.test.sh
+  printf -- '\nThe system shall show.\n\n- Status: implemented\n- Verification: test: tests/web.test.sh "req-web-001 shows"\n' >> app/docs/requirements/web.md
+  git add app
+  git commit -q -m 'Trace web'
+  git mv app/tests/web.test.sh app/tests/show.test.sh
+  cd app || exit 1
+  run_hook Bash 'git commit -m "Rename web test"'
+  assert_deny "$(deny_trace 'app/docs/requirements/web.md: req-web-001: app/tests/web.test.sh is not a tracked file')"
+  case_end
+fi
+
 if case_start "component: the commit path starts no more processes for each Component" mono; then
   # Every program the hook starts, logged by a shim ahead of it on the PATH.
   shim="$REPO.shim"
@@ -3650,7 +3663,8 @@ if case_start "component: the commit path starts no more processes for each Comp
     local dir path="$PATH"
     for dir in "$@"; do
       echo more > "$dir/src/more.ts"
-      git add "$dir/src/more.ts"
+      echo '/vendored/' > "$dir/docs/requirements/.drift-ignore"
+      git add "$dir/src/more.ts" "$dir/docs/requirements/.drift-ignore"
     done
     git commit -q -m 'More files'
     for dir in "$@"; do

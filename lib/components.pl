@@ -12,7 +12,8 @@
 # path starts with.
 #
 # Components::read($root, $scratch, @trees): for each tree (a tree-ish, or ""
-# for the index) of the repo at $root, a hash
+# for the index, or ":worktree" for the working tree) of the repo at $root, a
+# hash
 #   dirs    the Component folders, "" first
 #   areas   the rows of every README's Area table, as ReqReader::areas gives
 #           them, each with "dir", the folder of its README
@@ -41,17 +42,39 @@ package Components {
     return $out;
   }
 
-  # The READMEs and drift ignore files of a tree, each as folder => blob ID.
+  # Whether the repo path $path is a tracker or docs file by where it is: under a
+  # .scratch/ at any depth, or under the docs/ of one of the folders @dirs, the
+  # root ("") and the conformed Components. lib/paths.sh's in_record_folder is the
+  # drift check's form, which leaves the root's docs/ to its default exemptions.
+  sub in_record_folder {
+    my ($path, @dirs) = @_;
+    return 1 if "/$path" =~ m{/\.scratch/};
+    return scalar grep { index($path, "${_}docs/") == 0 } @dirs;
+  }
+
+  # The READMEs and drift ignore files of a tree, each as folder => blob ID. The
+  # tree ":worktree", which is no tree-ish, is the working tree, untracked files
+  # that aren't ignored included; there the ID is ":worktree:<path>".
   sub requirements_files {
     my ($root, $tree) = @_;
     my @git = ("git", "-C", $root);
-    my @list = $tree eq ""
-      ? (@git, "ls-files", "-s", "-z", "--", ":(top,glob)**/$README", ":(top,glob)**/$IGNORE")
+    my @names = (":(top,glob)**/$README", ":(top,glob)**/$IGNORE");
+    my $working = $tree eq ":worktree";
+    my @list = $working
+      ? (@git, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", @names)
+      : $tree eq ""
+      ? (@git, "ls-files", "-s", "-z", "--", @names)
       : (@git, "ls-tree", "-r", "-z", "--full-tree", $tree);
     my (%readme, %ignore);
     for (split /\0/, output(@list)) {
-      next unless m{\A[0-9]+ (?:blob )?([0-9a-f]+)(?: [0-9])?\t((?:.*/)?)(\Q$README\E|\Q$IGNORE\E)\z}s;
-      my ($oid, $dir, $name) = ($1, $2, $3);
+      my ($oid, $dir, $name);
+      if ($working) {
+        next unless m{\A((?:.*/)?)(\Q$README\E|\Q$IGNORE\E)\z}s && -f "$root/$_";
+        ($oid, $dir, $name) = (":worktree:$_", $1, $2);
+      } else {
+        next unless m{\A[0-9]+ (?:blob )?([0-9a-f]+)(?: [0-9])?\t((?:.*/)?)(\Q$README\E|\Q$IGNORE\E)\z}s;
+        ($oid, $dir, $name) = ($1, $2, $3);
+      }
       next if "/$dir" =~ m{/(?:node_modules|bower_components)/};
       ($name eq $README ? \%readme : \%ignore)->{$dir} = $oid;
     }
@@ -60,10 +83,18 @@ package Components {
     return [\%readme, \%ignore];
   }
 
-  # The contents of the blobs, by ID; an ID that can't be read has none.
+  # The contents of the blobs and working tree files, by ID; one that can't be
+  # read has none.
   sub contents {
-    my ($root, $scratch, @oids) = @_;
-    my %content;
+    my ($root, $scratch, @ids) = @_;
+    my (%content, @oids);
+    for my $id (@ids) {
+      if ($id !~ /\A:worktree:(.*)\z/s) { push @oids, $id }
+      elsif (open(my $fh, "<:raw", "$root/$1")) {
+        local $/;
+        $content{$id} = <$fh> // "";
+      }
+    }
     return \%content unless @oids;
     open(my $list, ">:raw", $scratch) or die "$scratch: $!\n";
     print $list map { "$_\n" } @oids;
