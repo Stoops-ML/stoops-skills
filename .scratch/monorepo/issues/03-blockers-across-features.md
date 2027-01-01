@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] A `Blocked by:` entry is a bare number (a ticket in the same Feature) or a ticket file's path from the repo root, with or without backticks, and one line may mix both

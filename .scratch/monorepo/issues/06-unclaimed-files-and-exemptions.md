@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] An unclaimed source file is satisfied only by an area file of its nearest conformed Component, or a root one when it is in none, and the deny message says which

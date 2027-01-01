@@ -2,9 +2,9 @@
 
 **What to build:** Monorepo support is tried as a whole and documented. See `.scratch/monorepo/spec.md`.
 
-**Blocked by:** 02, 04, 10, 11
+**Blocked by:** 02, 10, 11
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] On a scratch monorepo: install, draft an Area, commit code that the drift check denies and then allows, and see the board and page across Components; the trial notes say what was run (manual)
@@ -25,3 +25,4 @@
 - `bash tests/page-check.sh`, every group including `speed`, ended `all passed` (see tickets 02 and 03). The timings for ticket 04 are recorded there.
 - `bash tests/all.sh --since df3d467`, the base of the whole branch: 9 suites selected (only `runner` skipped), all pass, `drift-check.test.sh` with 609 passed, 0 failed. It took 1042 s on the idle machine, well over the 120 s budget for a selective run and the 300 s for a full one.
 - **After the branch review.** The list wraps a blocker instead of cutting it off, so a Component's blocker reads whole without hovering. Two new `blockers:` cases of `tests/page-check.py` failed first and pass now; `bash tests/page-check.sh`, every group, ended `all passed`.
+- 04 is off `Blocked by:`: it waits only on the user's call about its criterion 6, and this ticket needed only the code that landed.

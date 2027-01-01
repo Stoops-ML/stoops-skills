@@ -4,7 +4,7 @@
 
 **Blocked by:** 08
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] The `conform` skill proposes Components from workspace manifests, subfolder manifests and `.scratch/` folders, and the user edits the list before anything is written

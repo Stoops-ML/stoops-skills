@@ -4,7 +4,7 @@
 
 **Blocked by:** 03, 06, 07
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] The installed instructions say a Feature confined to one Component keeps its Spec, tickets and stories file there, and a cross-Component one at the root

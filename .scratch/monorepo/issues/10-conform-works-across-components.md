@@ -4,7 +4,7 @@
 
 **Blocked by:** 09
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] Drafting an Area writes its file in its Component with Component-relative paths, and reads the ADRs of that Component and the root
