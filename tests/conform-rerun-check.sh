@@ -133,6 +133,16 @@ case "$case_" in
     [ "$(tail_of "$before")" = "$now_tail" ] && ok "area table and Conventions otherwise untouched" || fail "area table or Conventions changed"
     tr -d '\r' < "$readme" | grep -q -x '<!-- /stoops-skills:format -->' && ok "format span still closed" || fail "format close marker missing"
     echo "info - plugin template marker: $new; repo marker: $now"
+    # The installed text is the plugin's: the README's format part and the
+    # section of the instructions file.
+    span_of() { tr -d '\r' < "$1" | sed -n "/^$2\$/,/^$3\$/p"; }
+    format_part() { span_of "$1" '<!-- stoops-skills:format v[0-9]* -->' '<!-- \/stoops-skills:format -->'; }
+    [ "$(format_part "$readme")" = "$(format_part "$ROOT/templates/requirements-readme.md")" ] \
+      && ok "README format part is the plugin's" || fail "README format part differs from the template"
+    ins=CLAUDE.md; grep -q -s 'stoops-skills:requirements' "$ins" || ins=AGENTS.md
+    section_part() { span_of "$1" '<!-- stoops-skills:requirements -->' '<!-- \/stoops-skills:requirements -->'; }
+    [ "$(section_part "$ins")" = "$(section_part "$ROOT/templates/claude-md-section.md")" ] \
+      && ok "$ins section is the plugin's" || fail "$ins section differs from the template"
     # Built with --installed --legacy: the pin rule on aut's area file.
     area=docs/requirements/authentication.md
     doc=docs/specs/authentication.md

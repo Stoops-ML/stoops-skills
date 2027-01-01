@@ -65,7 +65,7 @@ A statement of who wants a behaviour and why, written in a Spec before the work 
 _Avoid_: requirement, need
 
 **Stories file**:
-The file in `docs/stories/` holding a Spec's user stories, copied exactly as written and never edited afterwards. A requirement written from a Spec names it as its `Source:`.
+The file in `docs/stories/`, the root's or a Component's (whichever holds the Spec), holding a Spec's user stories, copied exactly as written and never edited afterwards. A requirement written from a Spec names it as its `Source:`.
 _Avoid_: story store, backlog
 
 **Ticket**:
