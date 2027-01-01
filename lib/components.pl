@@ -36,15 +36,35 @@ package Components {
     return $out;
   }
 
-  # The READMEs of a tree: folder => blob ID.
+  # Whether the repo path $path is a tracker or docs file by where it is: under a
+  # .scratch/ at any depth, or under the docs/ of one of the folders @dirs, the
+  # root ("") and the conformed Components.
+  sub exempt_folder {
+    my ($path, @dirs) = @_;
+    return 1 if "/$path" =~ m{/\.scratch/};
+    return scalar grep { index($path, "${_}docs/") == 0 } @dirs;
+  }
+
+  # The READMEs of a tree: folder => blob ID. The tree ":worktree", which is no
+  # tree-ish, is the working tree, untracked files that aren't ignored included;
+  # its READMEs have no blob ID (undef).
   sub readmes {
     my ($root, $tree) = @_;
     my @git = ("git", "-C", $root);
-    my @list = $tree eq ""
+    my $working = $tree eq ":worktree";
+    my @list = $working
+      ? (@git, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":(top,glob)**/$README")
+      : $tree eq ""
       ? (@git, "ls-files", "-s", "-z", "--", ":(top,glob)**/$README")
       : (@git, "ls-tree", "-r", "-z", "--full-tree", $tree);
     my %oid;
     for (split /\0/, output(@list)) {
+      if ($working) {
+        next unless m{\A((?:.*/)?)\Q$README\E\z}s && -f "$root/$_";
+        my $dir = $1;
+        $oid{$dir} = undef unless "/$dir" =~ m{/(?:node_modules|bower_components)/};
+        next;
+      }
       next unless m{\A[0-9]+ (?:blob )?([0-9a-f]+)(?: [0-9])?\t((?:.*/)?)\Q$README\E\z}s;
       my ($oid, $dir) = ($1, $2);
       next if "/$dir" =~ m{/(?:node_modules|bower_components)/};

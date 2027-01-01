@@ -86,6 +86,51 @@ matching_by_component() {
   done
 }
 
+# Prints, NUL-terminated, the paths given NUL-terminated on stdin that a drift
+# ignore file exempts; a path may be printed twice. $1 is a directory holding
+# "ignores", NUL-terminated pairs of a folder and the patterns of its drift
+# ignore file, the root's ("") and every conformed Component's, and an empty
+# matcher repo "match" (new_matcher). The root's patterns apply to every path; a
+# Component's are relative to it and apply to the paths that belong to it.
+ignored_paths() (
+  local matcher="$1/match" root_patterns="" dir patterns path owner i
+  local -A component_dirs=() component_number=() fds=()
+  local job_dir=() job_patterns=() paths=()
+  { IFS= read -r -d '' dir && IFS= read -r -d '' root_patterns
+    while IFS= read -r -d '' dir && IFS= read -r -d '' patterns; do
+      component_dirs["$dir"]=1
+      component_number["/$dir"]="${#component_number[@]}"
+      [ -n "$patterns" ] || continue
+      job_dir+=("$dir")
+      job_patterns+=("$patterns")
+    done
+  } < "$1/ignores"
+  mapfile -d '' -t paths
+  [ "${#paths[@]}" -gt 0 ] || exit 0
+  printf '%s\0' "${paths[@]}" | matching_paths "$matcher" "$root_patterns" || exit 2
+  [ "${#job_dir[@]}" -gt 0 ] || exit 0
+  local folders=()
+  for dir in "${job_dir[@]}"; do
+    folders+=("$matcher/${component_number["/$dir"]}")
+  done
+  mkdir -p "${folders[@]}" || exit 2   # one start for them all
+  for dir in "${job_dir[@]}"; do
+    exec {i}> "$matcher/paths-${component_number["/$dir"]}" || exit 2
+    fds["/$dir"]=$i
+  done
+  for path in "${paths[@]}"; do
+    component_of "$path" component_dirs
+    [ -z "${fds["/$owner"]-}" ] || printf '%s\0' "${path#"$owner"}" >&"${fds["/$owner"]}"
+  done
+  for i in "${fds[@]}"; do exec {i}>&-; done
+  matching_by_component "$matcher" || exit 2
+  for i in "${!job_dir[@]}"; do
+    while IFS= read -r -d '' path; do
+      printf '%s\0' "${job_dir[i]}$path"
+    done < "$matcher/match-$i"
+  done
+)
+
 # Prints the test-file patterns in lib/test-patterns.gitignore, CR dropped (a
 # CRLF checkout must match the same files). Fails when the file is missing,
 # unreadable or empty.
