@@ -1,4 +1,6 @@
-# bash scripts, and the Perl programs they run, must keep LF line endings, even on
-# Windows checkouts with core.autocrlf.
-*.sh text eol=lf
-*.pl text eol=lf
+# Text files are checked out with LF on every OS, even with core.autocrlf true, so
+# an edit or a patch meets one kind of line ending. bash also needs LF to run a
+# script. text=auto leaves a file that Git detects as binary unconverted; a PDF can
+# pass for text, so it is named.
+* text=auto eol=lf
+*.pdf binary
