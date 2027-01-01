@@ -4,14 +4,14 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Requirements first: no change, since this repo has no Requirements files
 - [x] Adding, editing, renaming or deleting a ticket, Spec or map under any Component's `.scratch/` rewrites the page
 - [x] A `.scratch/` created after the page was written is picked up
 - [x] A change in an ignored folder, a nested repo or a worktree rewrites nothing
 - [x] A session whose directory is inside a Component refreshes the root's page
-- [ ] With no page the hook still does nothing, and with nothing changed it stays within its current cost in a repo with many Components and many files; the trial notes give the times at two sizes
+- [x] With no page the hook still does nothing, and with nothing changed it stays within its current cost in a repo with many Components and many files; the trial notes give the times at two sizes
 - [x] `bash tests/all.sh --since <base>` passes
 
 ## Trial notes
@@ -45,3 +45,4 @@
 - The 6 starts of a rewrite set off by a new folder are left as they are (checked with a temporary perf case: 6 at 25 and 50 tickets, a ticket change 5). The two git starts are the board's file list and the look's ignore query, which ask different things; the three perl starts are the look, the claim and the page write. Saving one means running the rewrite inside the perl process that looks, which changes the path of a look that finds nothing (its idle cost is the user's call) or moves the rewrite program out of `lib/board-rewrite.sh`. Neither is a contained change.
 - **Your decision and check.** Are the idle-cost timings above acceptable as "within its current cost"? Read the table timed again for ticket 12 (old hook 0.08 s; new hook 0.13 s at 10 Components and 0.25 s at 50). If they are, tick criterion 6, set this ticket `Status: resolved`, and set `Status: resolved` on `.scratch/monorepo/spec.md`.
 - Also known: a rewrite set off by a new folder starts 6 processes against the perf suite's bound of 5. Found in review, not fixed: it needs either an idle-path change or moving the rewrite program out of `lib/board-rewrite.sh`.
+- **Decided.** The user accepted the idle-cost timings above on 2027-01-01, so criterion 6 is ticked.
