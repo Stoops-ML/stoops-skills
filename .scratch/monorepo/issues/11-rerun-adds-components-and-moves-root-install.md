@@ -29,4 +29,4 @@
 - A `test:` path can't reach out of its Component (the trace check reports `packages/web/../../tests/test_cli.py is not a tracked file`), so an Area with a test outside its target stays at the root unless the test is moved first.
 - A finding already in an area file would read as new once the file moves, so `move.md` has it fixed first or the Area left where it is.
 - The installed README's `Source` rule gained one sentence: a move may rewrite a path (format v15, not yet released).
-- `bash tests/all.sh --since 5d83694`: the 4 selected suites pass (162 s, over the 120 s budget, with other work running). `drift-check.test.sh` was not selected.
+- `bash tests/all.sh --since 5d83694`: the 4 selected suites pass (162 s, over the 120 s budget, with other work running). `drift-check.test.sh` was not selected. Run again on the work merged with `feat/monorepo-support` at cc45091: the same 4 pass, and the move trial passes its 38 checks.
