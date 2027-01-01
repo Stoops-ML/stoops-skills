@@ -31,5 +31,13 @@
 - Making the list, once per repo and again after an ignore file changes, took 1.1 s and 3.9 s at those sizes. The first `board --html` in a repo pays it.
 - If the time matters, the cheaper design to try is to look for new folders only on a prompt and at the end of a turn, not after each tool. A Component's first ticket made by a shell command would then reach the page at the end of the turn.
 - `bash tests/all.sh --since feat/monorepo-support`, on the tree with tickets 02 and 03 merged in: every selected suite passed but five `version:` cases of `ticket-board.test.sh`, which list the files beside the page and didn't expect `watch`; `drift-check.test.sh` gave 571 passed, 0 failed. After adding it to that list, `ticket-board.test.sh` passed whole (137 cases).
+- **Timed again for ticket 12**, same laptop with no other agents running, current code (b4cbcf7) against `df3d467`, medians of 7 runs, repos of the same shape as above rebuilt by a scratch script. No run rewrote the page.
+
+  | Repo | old `find` alone | new check alone | old hook | new hook |
+  | --- | --- | --- | --- | --- |
+  | 10 Components, 154 folders, 1,012 files | 0.07 s | 0.11 s | 0.08 s | 0.13 s |
+  | 50 Components, 1,254 folders, 10,052 files | 0.07 s | 0.24 s | 0.08 s | 0.25 s |
+
+  Starting bash alone took 0.04 to 0.05 s. Making the list took 0.29 s and 0.88 s. The new hook still costs more than the old one, about 1.6 times at the small size and 3 times at the large, so criterion 6 stays open: whether that is "within its current cost" is the user's call.
 - `bash tests/page-check.sh live` passed, before tickets 02 and 03 were merged in. It was run because that group copies the hook's files into a plugin of its own, which now needs `lib/board-changes.pl`. The page and its data are unchanged by this ticket.
 - The live-page trial in `docs/agents/trials.md` was not run: the hook's registration is unchanged.

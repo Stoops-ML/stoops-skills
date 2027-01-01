@@ -15,7 +15,7 @@
 - [x] Text in parentheses on the line is still ignored
 - [x] The rule lives in the shared ticket library only
 - [x] The ticket performance suite passes with its bounds no higher
-- [ ] `bash tests/page-check.sh` passes, with a case for a cross-Feature and a broken blocker (run by hand)
+- [x] `bash tests/page-check.sh` passes, with a case for a cross-Feature and a broken blocker (run by hand)
 - [x] This repo's own tickets show no broken blocker, or each one that does is fixed
 - [x] `bash tests/all.sh --since <base>` passes
 
@@ -27,3 +27,4 @@
 - Three of this repo's tickets showed broken blockers and were fixed: conventions-friction 03, implement-spec 02, saved-user-stories 01.
 - `bash tests/page-check.sh`, run while other agents were working on the laptop: the `speed` group fails five timings, and the base commit's board script and page fail the same five with almost the same medians. The first full run also failed two `upnext` cases from this work; after the fix `upnext`, `blockers`, `ticket` and `flags` pass, and every other group but `speed` passed in that full run. The box stays open until `bash tests/page-check.sh speed` passes on an idle machine.
 - `bash tests/all.sh --since df3d467`: all 6 selected suites pass (290 s, over the 120 s budget with other agents running).
+- Ticket 12, on b4cbcf7 with no other agents running: the full `bash tests/page-check.sh`, every group including `blockers` and `speed`, ended `all passed`. The box is ticked on this run.

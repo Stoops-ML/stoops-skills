@@ -257,6 +257,21 @@ Along the way:
 - **Old IDs become Legacy IDs.** Tokens such as `AUTH-12` that you confirm as requirement IDs are carried on the matching requirement as `Legacy ID`.
 - **Doc sources are pinned to a commit.** A requirement drawn from a doc names it as `Source: <path> @ <sha>`, the commit the doc was read at, so its origin stays readable after the doc is deleted. Upgrading a repo conformed at an older format pins its existing bare doc paths the same way.
 
+### Monorepos
+
+A **Component** is a subfolder of the repo with its own `.scratch/` or its own `docs/requirements/`. The root is not a Component. Components may nest, and a file or ticket belongs to the nearest one above it. No list of them is kept: they are found from the repo's files, and ignored folders, installed dependencies, nested repos and worktrees hold none. A repo with no Components works as described everywhere else in this README.
+
+A monorepo has **one install**: one format version, one drift check and one trace check, and Area codes and Requirement IDs are unique across the whole repo.
+
+- **Each Component keeps its own** Requirements, ADRs, tickets and stories files. The root keeps what no single Component owns: behaviour two or more carry out jointly, and the code outside every Component. A Feature confined to one Component keeps its Spec, tickets and stories there; one that touches more than one keeps them at the root.
+- **Only the root `docs/requirements/README.md` holds the format.** A Component's README holds its Area table, and it has its own `.drift-ignore`. Every path in a Component's table, area files and `.drift-ignore` is relative to the Component. Ownership goes by the nearest Component that has such a README; one that has only a `.scratch/` belongs to the folder above it.
+
+What `/conform` does with them:
+
+- **First run.** It proposes Components from workspace manifests, subfolder manifests and `.scratch/` folders, and you edit the list before anything is written. It then proposes Areas within each Component and at the root, and installs them all in one commit, with one progress file at the root.
+- **Later steps.** Drafting an Area writes its file in its Component and files its issues in that Component's `.scratch/conform/`. The ADR pass numbers each Component's ADRs on its own. Retiring legacy requirements docs covers every Component.
+- **Re-runs.** It offers each Component that isn't conformed yet, and offers to move each Area whose code is in one into it, keeping every Requirement ID. This is how a repo conformed at the root alone moves into Components. An Area that spans two is shown for you to split or leave at the root. You can decline, and the install stays as it is.
+
 ## The ticket board
 
 `/ticket-board` shows where the work stands: every feature's open tickets under `.scratch/`, grouped by feature and ordered by number. Each line gives the ticket's status, its type when it has one, whether it is free or blocked (and by which open tickets), and which ticket is the frontier, the one to work next. It only reads the ticket files; it changes none of them. To choose a skill rather than a ticket, ask `/ask-matt`. For example, `/ticket-board login-hardening` might print:
@@ -271,9 +286,10 @@ login-hardening
 ```
 
 - By default only open tickets are shown: anything not `resolved` or `wontfix`.
+- In a [monorepo](#monorepos) it covers every Component's `.scratch/` with nothing to configure, from whichever folder you run it in. A Component's feature is shown as `<component>/<feature>`, such as `apps/web/login`, and a root feature by its bare name; the list is grouped by Component, root first. A `.scratch/` in an ignored folder, an installed dependency, a nested repo or a worktree isn't read (the root's own always is).
 - A ticket waits on the tickets its `Blocked by:` line lists, separated by commas: a number for a ticket of the same feature, or a ticket file's path from the repo root, such as `apps/web/.scratch/login/issues/02-lock.md`, for one elsewhere. Text in parentheses is ignored. The board shows a blocker elsewhere as `apps/web/login 02`. An entry that names no ticket is marked `(broken)` and keeps its ticket blocked.
 - `--all` adds the resolved and wontfix tickets to the terminal board. It changes nothing in the page, which always has them.
-- A feature name, such as `/ticket-board ticket-board`, shows only that feature. An unknown name lists the features there are. With `--html` the page still holds every feature, and starts on the named feature's page.
+- A feature name, such as `/ticket-board ticket-board`, shows only that feature; in a monorepo, a bare name shows that feature in every Component that has one, `<component>/<feature>` shows one, and a Component's path, such as `/ticket-board apps/web`, shows all its features. An unknown name lists what there is. With `--html` the page still holds every feature, and starts on the named feature's page.
 - `--html` also writes the board as a self-contained HTML page at `.scratch/.status/index.html` (gitignored), prints its path and opens it in your browser. From then on the page [follows the tickets](#the-page-follows-the-tickets).
 - `--no-open`, with `--html`, writes the page without opening it.
 
