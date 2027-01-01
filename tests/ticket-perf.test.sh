@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: hooks/board-refresh.sh lib/board-rewrite.sh skills/ticket-board/board.sh lib/tickets.sh lib/trace-check.sh lib/paths.sh lib/req-check.sh lib/req-reader.pl lib/test-patterns.gitignore
+# Covers: hooks/board-refresh.sh lib/board-rewrite.sh lib/board-changes.pl skills/ticket-board/board.sh lib/tickets.sh lib/trace-check.sh lib/paths.sh lib/req-check.sh lib/req-reader.pl lib/test-patterns.gitignore
 # Process-count guard for the ticket board (skills/ticket-board/board.sh) and the hook
 # that rewrites its page (hooks/board-refresh.sh). A process start costs about 80 ms
 # on Windows, so the board reads tickets with bash builtins (lib/tickets.sh) and starts a
@@ -52,6 +52,8 @@ build() {   # build <n>: a repo in $tmp/repo-<n> with n tickets, half under a sp
       [ $((i % 5)) = 0 ] && status=resolved
       [ "$i" -lt "$half" ] && blocked="$(printf '%02d' $((i + 1)))"
       [ $((i + 1)) -lt "$half" ] && blocked="$blocked, $(printf '%02d' $((i + 2))) (and its tests)"
+      # The first of each waits on another Feature's by its path too, which costs no start either.
+      [ "$feat.$i" != chain.1 ] || blocked="$blocked, .scratch/map/issues/01-t.md"
       printf '# %02d: Ticket %d\n\n**Blocked by:** %s\n\n**Status:** %s\n\n**Type:** task\n' \
         "$i" "$i" "$blocked" "$status" > "$(printf '.scratch/%s/issues/%02d-t.md' "$feat" "$i")"
     done
@@ -102,7 +104,7 @@ hook_starts() {
   local -a lines=(); mapfile -t lines < "$log"; n="${#lines[@]}"
   [ "$before" = "$(page_version)" ] || did=rewritten
   if [ -n "$said" ]; then echo "FAIL - $name: the hook printed: $said"; failed=1
-  elif [ -n "$before" ] && [[ " ${lines[*]} " != *" find "* ]]; then
+  elif [ -n "$before" ] && [[ " ${lines[*]} " != *" perl "* ]]; then
     echo "FAIL - $name: the hook never looked for changes"; failed=1
   elif [ "$did" != "$want" ]; then echo "FAIL - $name: the page was $did (a command missing from CMDS?)"; failed=1
   elif [ "$n" -gt "$bound" ]; then
@@ -116,7 +118,7 @@ for n in 25 50; do
   "$BASH_BIN" "$BOARD" --html --no-open >/dev/null
   [ -n "$(page_version)" ] || { echo "FAIL - setup: the board script wrote no page"; exit 1; }
   hook_starts "hook with nothing changed, $n tickets" "$HOOK_UNCHANGED_BOUND" untouched
-  for f in .scratch/*/issues/*.md; do echo >> "$f"; done
+  for f in .scratch/*/issues/*.md part-*/.scratch/*/issues/*.md; do echo >> "$f"; done
   hook_starts "hook with every ticket changed, $n tickets" "$HOOK_REWRITE_BOUND" rewritten
   starts "board --all, $n tickets" "$BOARD_BOUND" "$BOARD" --all
   starts "board --html, $n tickets" "$HTML_BOUND" "$BOARD" --html

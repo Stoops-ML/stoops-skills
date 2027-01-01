@@ -1,17 +1,23 @@
 # Re-runs
 
-Step 7 of `/conform`, read from `SKILL.md` when `docs/requirements/README.md` already exists. Terms are in the plugin's `GLOSSARY.md`; installed text lives in `${CLAUDE_PLUGIN_ROOT}/templates/`.
+Step 7 of `/conform`, read from `SKILL.md` when `docs/requirements/README.md` already exists. Terms are in the plugin's `GLOSSARY.md`; installed text lives in `${CLAUDE_PLUGIN_ROOT}/templates/`. In a repo with Components, also read "Rules for every step" in `${CLAUDE_PLUGIN_ROOT}/skills/conform/components.md`: an Area's table row, area file and pending block are those of its own folder.
 
-Stop first if the working tree has uncommitted changes to the instructions file, `CODING_STANDARDS.md`, `docs/requirements/README.md` or `.drift-ignore`, so the re-run commit holds only this skill's changes. A `drafted` Area's own draft file and `progress.md` are expected to be uncommitted; the draft stays that way.
+When `.scratch/conform/move.md` exists, a move was cut short: follow "Resume" in `${CLAUDE_PLUGIN_ROOT}/skills/conform/move.md` before anything else.
+
+Stop first if the working tree has uncommitted changes to the instructions file, `CODING_STANDARDS.md`, `docs/requirements/README.md` or `.drift-ignore` (the root's or a Component's), so the re-run commit holds only this skill's changes. A `drafted` Area's own draft file and `progress.md` are expected to be uncommitted; the draft stays that way.
 
 ## Which case
 
-- **Partly conformed**: either `.scratch/conform/progress.md` lists at least one Area that is not `reviewed` (`pending` or `drafted`), or `docs/requirements/.drift-ignore` still has a `# conform: pending areas` block with an Area comment (`# <code>: <name>`).
+- **Partly conformed**: either `.scratch/conform/progress.md` lists at least one Area that is not `reviewed` (`pending` or `drafted`), or a `docs/requirements/.drift-ignore`, the root's or a Component's, still has a `# conform: pending areas` block with an Area comment (`# <code>: <name>`).
 - **Fully conformed**: the README exists, and neither test above holds.
 
-**Lost progress file.** If the pending block has Areas but `progress.md` is missing, rebuild it first: one `pending` line per Area in the block (code, name and `paths:` from its comment and path lines), `Format version:` from the README marker, no Legacy ID patterns, and `## Open items` saying "progress file rebuilt from .drift-ignore; Legacy ID patterns need re-asking". Ask the user for the order and for the Legacy ID patterns (step 4 of `SKILL.md`), then continue as partly conformed. Area files already in `docs/requirements/` for a listed Area mean it was drafted: mark it `drafted`.
+**Lost progress file.** If a pending block has Areas but `progress.md` is missing, rebuild it first from every `.drift-ignore`, the root's and each Component's (`git ls-files -- ':(top,glob)**/docs/requirements/.drift-ignore'`): one `pending` line per Area in their blocks (code, name and `paths:` from its comment and path lines, and `component:` for an Area from a Component's file), `Format version:` from the README marker, no Legacy ID patterns, and `## Open items` saying "progress file rebuilt from .drift-ignore; Legacy ID patterns need re-asking". Ask the user for the order and for the Legacy ID patterns (step 4 of `SKILL.md`), then continue as partly conformed. Area files already in its folder's `docs/requirements/` for a listed Area mean it was drafted: mark it `drafted`.
 
 Compare format versions. The repo's is in the `<!-- stoops-skills:format vN -->` marker of `docs/requirements/README.md`; the plugin's is in the same marker of `${CLAUDE_PLUGIN_ROOT}/templates/requirements-readme.md`. A repo version that is missing or higher than the plugin's: say so and stop without changes.
+
+## New Components and the move
+
+Both cases offer this, once the conventions are at the plugin's version (after "Partly conformed" step 4, or the upgrade) and before the ADR pass: follow `${CLAUDE_PLUGIN_ROOT}/skills/conform/move.md`. It is its own commit. In a repo that names no subfolder for a Component, it says nothing.
 
 ## Partly conformed
 
@@ -30,7 +36,7 @@ Compare format versions. The repo's is in the `<!-- stoops-skills:format vN -->`
 ## Fully conformed
 
 - **Equal format version**: change nothing in the conventions, make no commit for them, and say the repo's conventions are already at the plugin's version (`vN`). There is no coverage sweep, no Area review and no `CLAUDE.md` rewrite. Then run the ADR pass (step 8); on conformed ADRs it finds nothing and changes nothing.
-- **Repo version behind**: upgrade (below), then run the ADR pass in its own commit. This is how a repo conformed at v3 gets the ADR pass. Never ask about Areas.
+- **Repo version behind**: upgrade (below), then run the ADR pass in its own commit. This is how a repo conformed at v3 gets the ADR pass. Never ask about Areas, but for the offer in "New Components and the move".
 
 In both, check step 9's "When to offer" in `SKILL.md` last.
 
@@ -44,7 +50,7 @@ Do these, then commit once (`Upgrade stoops-skills conventions to vN`, body list
 
 4. **Pin doc `Source:` entries**, when the repo's version read before item 1 was below v5. Work on the committed area files under `docs/requirements/`; a `drafted` Area's uncommitted file is left alone, as above. A `Source:` line may hold several values separated by `; `; judge each. Find the values that are a bare doc path in the README's `Source` rule: one path, no ` @ `, naming a doc that is not a stories file, Spec or ticket (`conform (derived from code)` is not a path). Take those naming a legacy requirements doc listed under `## Legacy requirements docs` in `progress.md`, or, when `progress.md` records no such list, every one. For each value taken:
    - `<sha>` is the commit that added that line, which is when the doc was read: `git blame --porcelain -L <n>,<n> HEAD -- <area file>`, the first word of its output, with `<n>` the line's number. Blame rather than `git log -S`: many requirements share the same `Source:` text, and each needs the commit that added its own line.
-   - Check that `git show <sha>:<path>` succeeds. If it does, append ` @ <sha>` (the full sha) to the value, keeping the line's ending. If it doesn't, leave the value bare.
+   - Check that `git show <sha>:./<path>`, run from the repo root (a repo this old keeps every area file there), succeeds. If it does, append ` @ <sha>` (the full sha) to the value, keeping the line's ending. If it doesn't, leave the value bare.
 
    Then confirm no value on a `Source:` line in the area files (values are separated by `; `) holds ` @ ` twice.
 

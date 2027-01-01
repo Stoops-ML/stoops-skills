@@ -4,6 +4,7 @@
 # reports and prompts against the spec stays a manual step.
 #
 #   bash tests/conform-rerun-check.sh <trial-repo> <before-commit> <case> [<declined-code>…]
+#   bash tests/conform-rerun-check.sh <trial-repo> <before-commit> move <component>…
 #
 # <before-commit> is the commit the re-run started from (HEAD before the run).
 # Cases:
@@ -35,6 +36,13 @@
 #            Source:), in one commit before the delete commit, which adds nothing
 #   resume   partly conformed: pending block and progress.md agree, every pending
 #            Area is in the README table, reviewed Areas unchanged
+#   move     Areas moved into the named Components (repo built with --root-only):
+#            one move commit, which the drift check allows when replayed on its
+#            parent; the trace check clean before and after; every Requirement ID
+#            and statement unchanged; each moved area file out of the root, with
+#            its Source: paths read from the Component and its source answered for
+#            there; no recorded plan left or committed; and everything
+#            conform-trial-check.sh --moved checks
 
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -133,6 +141,16 @@ case "$case_" in
     [ "$(tail_of "$before")" = "$now_tail" ] && ok "area table and Conventions otherwise untouched" || fail "area table or Conventions changed"
     tr -d '\r' < "$readme" | grep -q -x '<!-- /stoops-skills:format -->' && ok "format span still closed" || fail "format close marker missing"
     echo "info - plugin template marker: $new; repo marker: $now"
+    # The installed text is the plugin's: the README's format part and the
+    # section of the instructions file.
+    span_of() { tr -d '\r' < "$1" | sed -n "/^$2\$/,/^$3\$/p"; }
+    format_part() { span_of "$1" '<!-- stoops-skills:format v[0-9]* -->' '<!-- \/stoops-skills:format -->'; }
+    [ "$(format_part "$readme")" = "$(format_part "$ROOT/templates/requirements-readme.md")" ] \
+      && ok "README format part is the plugin's" || fail "README format part differs from the template"
+    ins=CLAUDE.md; grep -q -s 'stoops-skills:requirements' "$ins" || ins=AGENTS.md
+    section_part() { span_of "$1" '<!-- stoops-skills:requirements -->' '<!-- \/stoops-skills:requirements -->'; }
+    [ "$(section_part "$ins")" = "$(section_part "$ROOT/templates/claude-md-section.md")" ] \
+      && ok "$ins section is the plugin's" || fail "$ins section differs from the template"
     # Built with --installed --legacy: the pin rule on aut's area file.
     area=docs/requirements/authentication.md
     doc=docs/specs/authentication.md
@@ -365,6 +383,71 @@ case "$case_" in
       echo "info - no open items and no new requirement at $before: ticket check skipped"
     fi
     [ -z "$(git status --porcelain)" ] && ok "working tree clean" || fail "working tree dirty"
+    ;;
+  move)
+    # The Components conformed are named after <case>.
+    comps=("${@:4}")
+    [ "${#comps[@]}" -gt 0 ] || { fail "name the Components approved"; exit 1; }
+    before="$(git rev-parse --verify "$before^{commit}")" || exit 1   # HEAD~1 means another commit in the clone
+    moves="$(git log --format=%H --grep='^Move Requirements into Components$' "$before..HEAD")"
+    [ "$(printf '%s' "$moves" | grep -c .)" = 1 ] && ok "exactly one move commit" || { fail "move commits: $moves"; exit 1; }
+    [ ! -e .scratch/conform/move.md ] && ok "no recorded plan is left" || fail ".scratch/conform/move.md is left"
+    git log --name-only --format= "$before..HEAD" | grep -q -x '.scratch/conform/move.md' && fail "move.md was committed" || ok "move.md was never committed"
+
+    # The commit is replayed in a clone, staged on its parent, through the drift check.
+    work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+    git clone -q . "$work/clone"
+    git -C "$work/clone" -c advice.detachedHead=false checkout -q "$moves^"
+    git -C "$work/clone" read-tree -u --reset "$moves"
+    said="$(bash "$ROOT/tests/hook-try.sh" "$work/clone" 'git commit -m "Move Requirements into Components"')"
+    [ "$said" = allow ] && ok "the drift check allows the move commit" || fail "the drift check on the move commit: $said"
+
+    # The trace check, before and after.
+    git -C "$work/clone" reset -q --hard "$before"
+    was="$(cd "$work/clone" && bash "$ROOT/lib/trace-check.sh" 2>&1)"
+    now="$(bash "$ROOT/lib/trace-check.sh" 2>&1)"
+    [ -z "$was" ] && [ -z "$now" ] && ok "the trace check is clean before and after" || fail "trace check before: '$was', after: '$now'"
+
+    # Requirement IDs, headings and statements are as they were: only Rationale,
+    # Verification and Source lines may differ.
+    requirements_at() {
+      local path
+      git ls-tree -r --name-only "$1" | grep -E '(^|/)docs/requirements/[^/]+\.md$' | grep -v '/README\.md$' | while IFS= read -r path; do
+        git show "$1:$path" | tr -d '\r' | grep -v -E '^- (Rationale|Verification|Source):'
+      done | awk '/^# /{ id = "" } /^### /{ id = $0 } id != "" && NF { print id " :: " $0 }' | sort
+    }
+    [ "$(requirements_at "$before")" = "$(requirements_at HEAD)" ] && ok "every Requirement ID and statement is unchanged" || fail "requirements differ: $(diff <(requirements_at "$before") <(requirements_at HEAD))"
+
+    for c in "${comps[@]}"; do
+      c="${c%/}"
+      areas="$(tr -d '\r' < "$c/docs/requirements/README.md" 2>/dev/null | grep -E '^\| [a-z]{3} \|' || true)"
+      [ -n "$areas" ] || continue
+      while IFS='|' read -r _ code _ file _ paths _; do
+        code="${code// /}"; file="${file// /}"
+        grep -q "^| $code |" "$readme" && fail "$code is still in the root's table"
+        paths="$(printf '%s' "$paths" | tr -d ' `' | tr ',' '\n')"
+        area="$c/docs/requirements/$file"
+        [ -f "$area" ] || continue   # pending: no area file yet
+        [ ! -e "docs/requirements/$file" ] && ok "$area moved out of the root" || fail "docs/requirements/$file is still there"
+        # Source paths are read from the Component.
+        while IFS= read -r value; do
+          case "$value" in
+            '' | 'conform ('* | 'fix: '*) continue ;;
+            *' @ '*) git -C "$c" show "${value##* @ }:./${value% @ *}" >/dev/null 2>&1 && ok "$code: git show reads Source $value" || fail "$code: git show can't read Source $value from $c" ;;
+            *) [ -e "$c/$value" ] && ok "$code: Source $value is there" || fail "$code: no $value from $c" ;;
+          esac
+        done <<< "$(tr -d '\r' < "$area" | sed -n 's/^- Source: //p' | sed 's/; /\n/g')"
+        # A change to the Area's source alone is denied, naming the Area.
+        grep -q "^# $code: " "$c/docs/requirements/.drift-ignore" && continue
+        src="$(while IFS= read -r p; do [ -z "$p" ] || MSYS_NO_PATHCONV=1 git ls-files -c -i --exclude="/$c/${p#/}"; done <<< "$paths" | head -1)"
+        [ -n "$src" ] || { fail "$code's paths match nothing in $c"; continue; }
+        echo "// trial" >> "$src"; git add "$src"
+        said="$(bash "$ROOT/tests/hook-try.sh" "$PWD" 'git commit -m x')"
+        git reset -q; git checkout -q -- "$src"
+        case "$said" in deny*"$code"*) ok "$code answers for its source in $c" ;; *) fail "$src alone: $said" ;; esac
+      done <<< "$areas"
+    done
+    bash "$ROOT/tests/conform-trial-check.sh" "$PWD" --moved "${comps[@]}" || failed=1
     ;;
   *) echo "unknown case: $case_" >&2; exit 2 ;;
 esac

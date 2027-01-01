@@ -5,11 +5,11 @@ A Claude Code plugin that sits on top of mattpocock-skills and adds a spec-drive
 ## Language
 
 **Requirements**:
-The living description of what one area of the system does now, kept in step with the code.
+The living description of what one area of the system does now, kept in step with the code. The root keeps the Requirements for what no single Component owns, and each Component keeps its own.
 _Avoid_: living spec, spec (for this meaning)
 
 **Area**:
-A part of the system whose behaviour one Requirements file describes, named by a three-letter area code. Each requirement belongs to exactly one area. An area owns source paths, and no source path has two owners.
+A part of the system whose behaviour one Requirements file describes, named by a three-letter area code that no other area in the repo has. Each requirement belongs to exactly one area. An area owns source paths, and no source path has two owners. A Component's area owns only paths inside that Component.
 _Avoid_: module, component (for this meaning), section
 
 **Conform**:
@@ -65,7 +65,7 @@ A statement of who wants a behaviour and why, written in a Spec before the work 
 _Avoid_: requirement, need
 
 **Stories file**:
-The file in `docs/stories/` holding a Spec's user stories, copied exactly as written and never edited afterwards. A requirement written from a Spec names it as its `Source:`.
+The file in `docs/stories/`, the root's or a Component's (whichever holds the Spec), holding a Spec's user stories, copied exactly as written and never edited afterwards. A requirement written from a Spec names it as its `Source:`.
 _Avoid_: story store, backlog
 
 **Ticket**:
@@ -91,6 +91,14 @@ _Avoid_: epic, project, effort
 **Component**:
 A subfolder of the repo with its own `.scratch/` or its own `docs/requirements/`, where part of a monorepo keeps its own work. The root is not a Component. Components may sit inside one another, and each file and ticket belongs to the nearest one above it, or to the root when it is in none. Components are found from the repo's files, never listed; ignored folders, installed dependencies, nested repos and worktrees hold none.
 _Avoid_: package, module, workspace, subproject
+
+**Conformed Component**:
+A Component with a `docs/requirements/README.md`, which holds its Area table. A file's Requirements ownership and the `docs/` exemption go by the nearest conformed Component above it, or by the root.
+_Avoid_: installed component, adopted component
+
+**Root-only install**:
+An install in which no Component is conformed, so every Area is the root's. `/conform` can move its Areas into Components.
+_Avoid_: flat install, single-repo install
 
 **Completed feature**:
 A Feature that has tickets, none of them an Open ticket.

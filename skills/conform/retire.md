@@ -2,6 +2,8 @@
 
 Step 9 of `/conform`, read from `SKILL.md` when the retire step is offered and accepted, or when the user asks for it. It keeps what the repo's legacy requirements docs say that no requirement covers (as ADRs or `proposed` requirements, in one commit), then deletes the docs (ADR 0002 in the plugin's `docs/adr/` says why), fixes links to them and removes `progress.md`, in a second commit. Terms (Legacy requirements doc, Legacy ID, Area, Requirement ID) are in the plugin's `GLOSSARY.md`. Stale docs that are not legacy requirements docs stay in the repo: they travel only in the follow-ups ticket (step 5).
 
+**In a monorepo**, read `${CLAUDE_PLUGIN_ROOT}/skills/conform/components.md` "Retire" first: it says what the step covers and where its answers go.
+
 Stop first if the working tree has uncommitted changes to the docs on the list, to a tracked file that links to them, to an area file under `docs/requirements/` or under `docs/adr/`, so each commit holds only this step's changes. A lost session leaves state this step picks up from:
 
 - **Uncovered sections already listed** under the doc paths in `## Legacy requirements docs` (state `drafted`, or `kept` after a decline that followed them): skip step 2's "Record", show the matches of "Sections" again (a section the user moves back joins the list), then the list as recorded, answers and targets included, and carry on at "Answers".
@@ -21,9 +23,9 @@ Keep only the listed paths that still exist in the working tree; report the othe
 
 Find what the docs say that no requirement holds, and ask the user what to keep.
 
-**Sections.** Split each listed doc into its sections, by its headings (for a binary doc such as a `.docx` or `.pdf` that can't be read, ask the user for its sections). Leave out sections with nothing to keep: a title, a table of contents, an introduction that states no behaviour or reason. A section maps to the requirements in the area files under `docs/requirements/` that carry one of its Legacy IDs; a section with no Legacy ID maps to those whose `Source:` names this doc and whose behaviour it describes. A shared Legacy ID or `Source:` only finds these candidates. Read each candidate's Statement against the section: the section is covered when, between them, they state everything it says (each behaviour, condition and value). Anything missing or different is a shortfall, and the section is uncovered. Show every match (section → Requirement IDs), with the shortfall where there is one, so the user can move a wrong one back to uncovered. The rest are its uncovered sections.
+**Sections.** Split each listed doc into its sections, by its headings (for a binary doc such as a `.docx` or `.pdf` that can't be read, ask the user for its sections). Leave out sections with nothing to keep: a title, a table of contents, an introduction that states no behaviour or reason. A section maps to the requirements in the area files under `docs/requirements/` (every Component's too) that carry one of its Legacy IDs; a section with no Legacy ID maps to those whose `Source:` names this doc and whose behaviour it describes. A shared Legacy ID or `Source:` only finds these candidates. Read each candidate's Statement against the section: the section is covered when, between them, they state everything it says (each behaviour, condition and value). Anything missing or different is a shortfall, and the section is uncovered. Show every match (section → Requirement IDs), with the shortfall where there is one, so the user can move a wrong one back to uncovered. The rest are its uncovered sections.
 
-**Record.** Show the uncovered sections per doc: the heading, one line on what it says (for a shortfall, what the matches leave out or state differently), the Area whose scope it fits (or "no Area"), and a proposed answer:
+**Record.** Show the uncovered sections per doc: the heading, one line on what it says (for a shortfall, what the matches leave out or state differently), the Area whose scope it fits (or "no Area"), whose Component, if it has one, is where a requirement is written, and a proposed answer:
 
 - **requirement**: it states behaviour the system should have;
 - **ADR**: it states a decision or the reason for one;
@@ -55,19 +57,19 @@ Skip this step when no answer is `ADR` or `requirement (<code>)`. A `requirement
 
 **Write.** For each target not yet on disk (all of them, unless resuming), read the section from the committed doc and pin it as `draft-area.md`'s Source rule says:
 
-- **ADR**: create `docs/adr/` if it is missing. The file holds `# <title>`, the section's text below its heading as written (Legacy ID tokens kept), then a line `Drawn from <path> @ <sha>, section "<heading>".`
-- **requirement**: stating what the section says and its matches don't, appended to the area file in the README's format: `Status: proposed`, `Verification: test: TBD`, and Rationale, Source and Legacy ID as in `draft-area.md`'s Draft rules.
+- **ADR**: create the target's `docs/adr/` if it is missing. The file holds `# <title>`, the section's text below its heading as written (Legacy ID tokens kept), then a line `Drawn from <path> @ <sha>, section "<heading>".`
+- **requirement**: stating what the section says and its matches don't, appended to the area file in the README's format: `Status: proposed`, `Verification: test: TBD`, and Rationale, Source and Legacy ID as in `draft-area.md`'s Draft rules (in a Component, the `Source:` path relative to it; a `Drawn from` line keeps the path from the repo root).
 
-**Commit** the new ADRs and area files on their own, staging and committing as in step 5 of `SKILL.md`; leave `progress.md` unstaged. Every file is exempt (`docs/**`), so no trailer. Message: `Keep uncovered sections of legacy requirements docs`, with a body listing each ADR and Requirement ID and the doc section it came from. When every target is already committed, there is nothing to commit: go on to step 4.
+**Commit** the new ADRs and area files on their own, staging and committing as in step 5 of `SKILL.md`; leave `progress.md` unstaged. Every file is exempt (`*.md`), so no trailer. Message: `Keep uncovered sections of legacy requirements docs`, with a body listing each ADR and Requirement ID and the doc section it came from. When every target is already committed, there is nothing to commit: go on to step 4.
 
 ## 4. Links
 
-Find links to each listed doc in tracked files: `git grep -n -F <file name>` (the bare file name, which also catches relative links such as `../specs/auth.md`), keeping the hits that resolve to the listed path from the file they are in. Leave out `progress.md` (step 7 removes it), the listed docs themselves, and mentions already pinned as `<path> @ <sha>` (such as `Source:` lines, and step 3's `Drawn from` lines).
+Find links to each listed doc in tracked files: `git grep -n -F <file name>` (the bare file name, which also catches relative links such as `../specs/auth.md`), run from the repo root so that every Component is searched, keeping the hits that resolve to the listed path from the file they are in (a path on a `Source:` line of a Component's area file resolves from the Component). Leave out `progress.md` (step 7 removes it), the listed docs themselves, and mentions already pinned as `<path> @ <sha>` (such as `Source:` lines, and step 3's `Drawn from` lines).
 
 Propose one fix per link, whichever leaves the reader somewhere useful:
 
-- **Pinned path**: the link becomes plain text naming `` `<path> @ <sha>` ``, `<sha>` being `git rev-parse HEAD` (the last commit holding the doc), with a note that the doc was deleted, so the reader knows to use `git show`.
-- **The requirement or ADR that replaced it**: a link to the area file under `docs/requirements/` naming the Requirement ID, or to the ADR, when one requirement, Area or ADR (step 3's included) now holds what the link pointed at.
+- **Pinned path**: the link becomes plain text naming `` `<path> @ <sha>` ``, `<sha>` being `git rev-parse HEAD` (the last commit holding the doc) and `<path>` running from the repo root (on a `Source:` line, from its Component, as the other paths there do), with a note that the doc was deleted, so the reader knows to use `git show`.
+- **The requirement or ADR that replaced it**: a link to the area file under `docs/requirements/` naming the Requirement ID, or to the ADR, when one requirement, Area or ADR (step 3's included, in whichever Component) now holds what the link pointed at.
 
 A bare value on a `Source:` line naming a listed doc counts as a link: its fix is the pin of item 4 of "Upgrade" in `rerun.md` (the commit that added that line).
 
@@ -100,7 +102,7 @@ After the yes, in one commit:
 1. `git rm` each listed doc.
 2. Apply the approved link fixes, pins included.
 3. `git rm -f .scratch/conform/progress.md` when git tracks it (`-f` because its uncommitted changes are expected). When git ignores it, delete the file and say so.
-4. Decide the trailer: a staged path is exempt when it matches a `DEFAULT_EXEMPT` pattern in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh` (its test-file patterns are in `${CLAUDE_PLUGIN_ROOT}/lib/test-patterns.gitignore`) or a pattern in `docs/requirements/.drift-ignore` (gitignore syntax). When every staged path is exempt, use no trailer. When any is not (a `.pdf` at the root, a `.docx` outside `docs/`), end the message with `Requirements: unchanged — legacy requirements docs retired`.
+4. Decide the trailer: a staged path is exempt when step 2 of `SKILL.md` counts it exempt or a pattern in `docs/requirements/.drift-ignore` matches it (gitignore syntax); in a monorepo, also when `components.md` "Rules for every step" exempts it or its Component's `.drift-ignore` matches it. When every staged path is exempt, use no trailer. When any is not (a `.pdf` at the root, a `.docx` outside `docs/`), end the message with `Requirements: unchanged — legacy requirements docs retired`.
 5. Stage the link fixes and commit as in step 5 of `SKILL.md`. Message: `Retire legacy requirements docs`, with a body listing the deleted files, then the files whose links changed.
 
 Then report: the sections kept (ADRs and requirements) and discarded, the docs deleted, the links fixed, the ticket filed, and that the repo is fully conformed (with `progress.md` gone, a re-run has nothing to offer).

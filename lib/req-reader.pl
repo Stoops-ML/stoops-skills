@@ -5,11 +5,17 @@
 # puts this text ahead of each program it gives perl -e, so it must end with the
 # "# end of program" line, which also shows the hook the file isn't cut short.
 #
-# ReqReader::areas($readme_text): the rows of the README's Area table, in table
-# order, each { code, file, patterns }. file is the repo path of the area file.
-# patterns are the gitignore patterns in the column headed "Paths",
-# comma-separated, anchored at the repo root here and with any backticks around
-# them dropped; empty for a row with none. A later row for a code wins.
+# ReqReader::areas($readme_text, $dir): the rows of the README's Area table, in
+# table order, each { code, file, patterns }. $dir is the README's Component
+# folder, ending in "/", or "" or left out for the root's. file is the repo path
+# of the area file. patterns are the gitignore patterns in the column headed
+# "Paths", comma-separated, anchored at the README's own folder ($dir) here and
+# with any backticks around them dropped; empty for a row with none. A later row
+# for a code wins.
+#
+# ReqReader::table_error($readme_text): for a Component's README, which holds
+# its Area table alone, undef or why the table can't be trusted: areas() skips
+# what it can't read, so a broken table would claim nothing.
 #
 # ReqReader::requirements($area_file_text): returns (\@requirements, $error),
 # the requirements in the order of their headings, each
@@ -34,8 +40,55 @@ package ReqReader {
 
   sub lines { return map { s/\r?\n\z//r } split /^/, shift }
 
-  sub areas {
+  # The cells of a table row, or an empty list for a line that isn't one.
+  sub cells {
+    my $line = shift;
+    return () unless $line =~ s/^\s*\|//;
+    $line =~ s/\|\s*$//;
+    return map { trim($_) } split /(?<!\\)\|/, $line, -1;
+  }
+
+  # The file an Area table's File cell names, linked or not.
+  sub cell_file {
+    my $cell = shift;
+    my $file = $cell =~ /^\[[^\]]*\]\(([^)\s]+)\)$/ ? $1 : $cell;
+    $file =~ s{^\./}{};
+    return $file;
+  }
+
+  sub table_error {
     my ($text) = @_;
+    return "contains a NUL byte" if $text =~ /\0/;
+    my @lines = lines($text);
+    my $separator = sub { my @cells = cells(shift // ""); @cells && !grep { !/^:?-+:?$/ } @cells };
+    my ($in_areas, $found);
+    for my $i (0 .. $#lines) {
+      my $line = $lines[$i];
+      my $bad = "line " . ($i + 1) . ": ";
+      return $bad . "a merge conflict marker" if $line =~ /^(?:<{7}|>{7})/;
+      if ($line =~ /^##\s/) {
+        $in_areas = $line =~ /^##\s+Areas\s*$/;
+        $found ||= $in_areas;
+        next;
+      }
+      next unless $in_areas;
+      my @cells = cells($line);
+      if (!@cells) {
+        return $bad . "a table row must start with \"|\"" if $line =~ /(?<!\\)\|/;
+        next;
+      }
+      # A separator, or the header above one.
+      next if $separator->($line) || $separator->($lines[$i + 1]);
+      return $bad . "cannot parse Area row: $line"
+        unless @cells >= 3 && $cells[0] =~ /^[a-z]{3}$/ && cell_file($cells[2]) =~ /^[^\/]+\.md$/
+          && cell_file($cells[2]) ne "README.md";
+    }
+    return $found ? undef : "no \"## Areas\" section";
+  }
+
+  sub areas {
+    my ($text, $dir) = @_;
+    $dir //= "";
     my (@areas, $in_areas, $column);
     for my $line (lines($text)) {
       if ($line =~ /^##\s/) {
@@ -43,9 +96,8 @@ package ReqReader {
         undef $column;
         next;
       }
-      next unless $in_areas && $line =~ s/^\s*\|//;
-      $line =~ s/\|\s*$//;
-      my @cells = map { trim($_) } split /(?<!\\)\|/, $line, -1;
+      next unless $in_areas;
+      my @cells = cells($line);
       next unless @cells;
       # A header is a row with a "Paths" cell that isn't an Area's own row, so
       # another table above the Area table doesn't hide it.
@@ -55,14 +107,13 @@ package ReqReader {
         next;
       }
       next unless @cells >= 3;
-      my $file = $cells[2] =~ /^\[[^\]]*\]\(([^)\s]+)\)$/ ? $1 : $cells[2];
-      $file =~ s{^\./}{};
+      my $file = cell_file($cells[2]);
       my @patterns;
       if (defined $column && @cells > $column) {
         @patterns = grep { length } map { s/\A[\s`]+|[\s`]+\z//gr } split /,/, $cells[$column];
         s{^(!?)/?}{$1/} for @patterns;
       }
-      push @areas, { code => $cells[0], file => "docs/requirements/$file", patterns => \@patterns };
+      push @areas, { code => $cells[0], file => "${dir}docs/requirements/$file", patterns => \@patterns };
     }
     return @areas;
   }

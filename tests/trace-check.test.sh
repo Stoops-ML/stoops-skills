@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Covers: lib/trace-check.sh lib/paths.sh lib/req-check.sh lib/req-reader.pl lib/test-patterns.gitignore templates/claude-md-section.md templates/requirements-readme.md
+# Covers: lib/trace-check.sh lib/components.pl lib/paths.sh lib/req-check.sh lib/req-reader.pl lib/test-patterns.gitignore templates/claude-md-section.md templates/requirements-readme.md
 # Tests lib/trace-check.sh at its command line: each case builds a throwaway
 # git repo, runs the check from its root, and compares stdout and the exit code
 # (and stderr for errors).
@@ -36,10 +36,12 @@ new_repo() {
 Retired area codes stay in the table, marked retired.
 EOF
 }
-# req <area-file> <id> <status> [<verification>]: appends a live requirement;
+# req <area-file> <id> <status> [<verification>]: appends a live requirement to
+# docs/requirements/<area-file>, or to <area-file> when it is a path;
 # with no <verification> it has no Verification line.
 req() {
   local f="docs/requirements/$1"
+  case "$1" in */*) f="$1" ;; esac
   [ -f "$f" ] || printf '# Area\n\nScope.\n\n## Requirements\n\n' > "$f"
   printf '### %s: A requirement\n\nThe system shall work.\n\n- Status: %s\n- Rationale: Reasons.\n' "$2" "$3" >> "$f"
   [ "$#" -lt 4 ] || printf -- '- Verification: %s\n' "$4" >> "$f"
@@ -48,6 +50,7 @@ req() {
 # retired <area-file> <id> [<verification>]: appends a retired requirement.
 retired() {
   local f="docs/requirements/$1"
+  case "$1" in */*) f="$1" ;; esac
   [ -f "$f" ] || printf '# Area\n\nScope.\n\n## Requirements\n\n' > "$f"
   printf '### ~~%s~~: Old (retired)\n\nThe system shall not.\n\n- Status: retired\n- Rationale: Reasons.\n- Verification: %s\n- Source: docs/stories/x.md\n- Retired: replaced\n\n' \
     "$2" "${3:-test: tests/gone.sh \"gone\"}" >> "$f"
@@ -696,6 +699,160 @@ git add -A
 expect_tree "name: the commit that installs the workflow is exempt" 0 '' "$(snapshot)" "$base"
 expect_tree "name: but not beside a base that can't be read" 1 \
 "$(nameless 001 'brand new' tests/b.test.sh)" "$(snapshot)" "$base" 0000000000000000000000000000000000000000
+
+# --- Components ---
+
+# component <folder> <code>: a conformed Component at <folder>, whose README's
+# Area table gives <code> the file <code>.md.
+component() {
+  mkdir -p "$1/docs/requirements"
+  printf '# Requirements\n\n## Areas\n\n| Code | Area | File | Scope |\n|---|---|---|---|\n| %s | An area | %s.md | Scope. |\n' "$2" "$2" > "$1/docs/requirements/README.md"
+  git add -- "$1/docs/requirements/README.md"
+}
+# mono_repo <name>: new_repo with a Component api/ (area acc), traced: its
+# Verification path is relative to it, and the root and the Component cite
+# each other's requirements.
+mono_repo() {
+  new_repo "$1"
+  component api acc
+  req authentication.md req-aut-001 implemented 'test: tests/auth.test.sh "req-aut-001 signs in"'
+  req api/docs/requirements/acc.md req-acc-001 implemented 'test: tests/acc.test.sh "req-acc-001 opens"'
+  file tests/auth.test.sh 'test "req-aut-001 signs in" # also req-acc-001'
+  file api/tests/acc.test.sh 'test "req-acc-001 opens" # also req-aut-001'
+  file api/src/acc.py '# req-acc-001 req-aut-001'
+  git add -A
+}
+
+mono_repo mono
+expect "component: test paths resolve from the Component, and a Citation or test cites any Component's requirement" 0 ''
+cd api/src || exit 1
+expect "component: the same answer from a folder inside a Component" 0 ''
+cd "$r" || exit 1
+
+mono_repo monobroken
+file api/src/acc.py '# req-acc-009 req-aut-001'
+req api/docs/requirements/acc.md req-acc-002 approved 'test: tests/gone.test.sh "req-acc-002"'
+req api/docs/requirements/acc.md req-acc-003 approved 'test: api/tests/acc.test.sh "req-acc-001 opens"'
+broken='api/docs/requirements/acc.md: req-acc-002: api/tests/gone.test.sh is not a tracked file
+api/docs/requirements/acc.md: req-acc-003: api/api/tests/acc.test.sh is not a tracked file
+api/src/acc.py: req-acc-009: undefined'
+expect "component: a Component's broken traces are found, its paths read from the Component" 1 "$broken"
+cd api || exit 1
+expect "component: and the same ones from inside the Component" 1 "$broken"
+cd "$r" || exit 1
+
+mono_repo twice
+component web web
+req web/docs/requirements/web.md req-aut-001 approved
+req web/docs/requirements/web.md req-acc-001 approved
+retired api/docs/requirements/acc.md req-web-001
+req web/docs/requirements/web.md req-web-001 approved
+git add -A
+expect "component: a Requirement ID defined in two Components is a finding naming both" 1 \
+'api/docs/requirements/acc.md: req-acc-001: also defined in web/docs/requirements/web.md
+docs/requirements/authentication.md: req-aut-001: also defined in web/docs/requirements/web.md
+api/docs/requirements/acc.md: req-web-001: also defined in web/docs/requirements/web.md'
+
+mono_repo exempt
+component api/nested nst
+for f in .scratch/x.py api/.scratch/x.py lib/deep/.scratch/x.py docs/x.py api/docs/x.py api/nested/docs/x.py \
+  api/src/docs/x.py other/docs/x.py; do file "$f" '# req-acc-009'; done
+expect "component: .scratch/ at any depth and each conformed Component's docs/ are not read for Citations" 1 \
+'api/src/docs/x.py: req-acc-009: undefined
+other/docs/x.py: req-acc-009: undefined'
+
+mono_repo ignore
+component web web
+component api/nested nst
+file docs/requirements/.drift-ignore 'rootgen/'
+file api/docs/requirements/.drift-ignore '/gen/'
+for f in api/gen/x.py gen/x.py web/gen/x.py api/nested/gen/x.py api/rootgen/x.py; do file "$f" '# req-acc-009'; done
+file api/gen/x.test.sh '# req-acc-008'
+ignored='api/nested/gen/x.py: req-acc-009: undefined
+gen/x.py: req-acc-009: undefined
+web/gen/x.py: req-acc-009: undefined'
+expect "component: a Component's drift ignore file applies to its own files, relative to it" 1 "$ignored"
+commit; tree="$(snapshot)"
+file api/docs/requirements/.drift-ignore '/gen/
+/src/'
+file api/src/acc.py '# req-acc-007'
+file web/docs/requirements/.drift-ignore '/gen/'
+expect_tree "component: on a tree, each Component's drift ignore file is read from HEAD" 1 \
+"api/nested/gen/x.py: req-acc-009: undefined
+api/src/acc.py: req-acc-007: undefined
+gen/x.py: req-acc-009: undefined
+web/gen/x.py: req-acc-009: undefined" "$(snapshot)"
+
+mono_repo monotree
+commit; base="$(snapshot)"
+expect_tree "component: a traced monorepo's tree is clean" 0 '' "$base" "$base"
+git mv api/tests/acc.test.sh api/tests/open.test.sh
+expect_tree "component: moving a test a Component's Verification names is checked and found" 1 \
+'api/docs/requirements/acc.md: req-acc-001: api/tests/acc.test.sh is not a tracked file' "$(snapshot)" "$base"
+git reset -q --hard
+file api/tests/plain.sh 'x'
+req api/docs/requirements/acc.md req-acc-002 approved 'test: tests/plain.sh "x"'
+git add -A; commit; base="$(snapshot)"
+git rm -q api/tests/plain.sh
+expect_tree "component: so is removing one that only a Verification makes a test" 1 \
+'api/docs/requirements/acc.md: req-acc-002: api/tests/plain.sh is not a tracked file' "$(snapshot)" "$base"
+git reset -q --hard
+req api/docs/requirements/acc.md req-acc-003 approved 'test: tests/new.test.sh "nameless"'
+file api/tests/new.test.sh 'test "nameless"'
+git add -A
+expect_tree "component: a new test listed by a Component needs an ID in its name" 1 \
+'api/docs/requirements/acc.md: req-acc-003: new test "nameless" in api/tests/new.test.sh has no live Requirement ID in its name' "$(snapshot)" "$base"
+git reset -q --hard
+git rm -q api/docs/requirements/README.md
+expect_tree "component: dropping a Component's README is checked" 1 \
+'api/tests/acc.test.sh: req-acc-001: undefined
+tests/auth.test.sh: req-acc-001: undefined
+api/src/acc.py: req-acc-001: undefined' "$(snapshot)" "$base"
+
+mono_repo dotdot
+component api/nested nst
+file shared/check.sh '# req-acc-009'
+req api/docs/requirements/acc.md req-acc-002 approved 'test: ../shared/check.sh "req-acc-009"'
+req api/nested/docs/requirements/nst.md req-nst-001 approved 'test: ../../tests/auth.test.sh "req-aut-001 signs in"; ../tests/../tests/acc.test.sh "req-acc-001 opens"'
+req authentication.md req-aut-002 approved 'test: api/../tests/auth.test.sh "req-aut-001 signs in"'
+git add -A
+expect "dotdot: a test: path reaches out of its folder, and the file it names is a test file" 1 \
+'shared/check.sh: req-acc-009: undefined'
+file shared/check.sh 'req-acc-001'
+req api/docs/requirements/acc.md req-acc-003 approved 'test: ../shared/check.sh "no such"; ../../outside.sh "x"; ../../dotdot/tests/auth.test.sh "x"'
+git add -A
+expect "dotdot: a finding names the resolved path, and a path that leaves the repo resolves to nothing" 1 \
+'api/docs/requirements/acc.md: req-acc-002: no test "req-acc-009" in shared/check.sh
+api/docs/requirements/acc.md: req-acc-003: no test "no such" in shared/check.sh
+api/docs/requirements/acc.md: req-acc-003: api/../../outside.sh is not a tracked file
+api/docs/requirements/acc.md: req-acc-003: api/../../dotdot/tests/auth.test.sh is not a tracked file'
+
+mono_repo dotdottree
+component web web
+# Neither file is a test by its name: only the Verification makes them matter.
+file web/checks/open.sh 'open'
+file shared/x.sh 'shared'
+req api/docs/requirements/acc.md req-acc-002 approved 'test: ../web/checks/open.sh "open"'
+req api/docs/requirements/acc.md req-acc-003 approved 'test: ../shared/x.sh "shared"'
+git add -A; commit; base="$(snapshot)"
+expect_tree "dotdot: on a tree, the paths resolve" 0 '' "$base" "$base"
+git rm -q web/checks/open.sh
+expect_tree "dotdot: removing a file named in another Component is checked" 1 \
+'api/docs/requirements/acc.md: req-acc-002: web/checks/open.sh is not a tracked file' "$(snapshot)" "$base"
+git reset -q --hard
+git rm -q shared/x.sh
+expect_tree "dotdot: and one named in no Component" 1 \
+'api/docs/requirements/acc.md: req-acc-003: shared/x.sh is not a tracked file' "$(snapshot)" "$base"
+git reset -q --hard
+req api/docs/requirements/acc.md req-acc-004 approved 'test: ../web/checks/open.sh "open"'
+git add -A
+expect_tree "dotdot: a test already in a file a base names needs no new ID" 0 '' "$(snapshot)" "$base"
+
+mono_repo badtable
+printf '# Requirements\n\nno table\n' > api/docs/requirements/README.md
+git add -A
+expect "component: a Component table that can't be parsed is an error" 2 ''
+check "  and names its README on stderr" eval 'case "$err" in *"api/docs/requirements/README.md: "*) true ;; *) false ;; esac'
 
 # --- Invocation ---
 

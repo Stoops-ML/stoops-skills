@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Covers: templates/ skills/*/SKILL.md skills/conform/ lib/req-check.sh lib/req-reader.pl lib/trace-check.sh lib/paths.sh tests/fixtures/ references/ README.md .claude-plugin/
+# Covers: templates/ skills/*/SKILL.md skills/conform/ lib/req-check.sh lib/req-reader.pl lib/trace-check.sh lib/components.pl lib/paths.sh lib/test-patterns.gitignore tests/fixtures/ references/ README.md .claude-plugin/
 # Checks the installed-convention templates and the /conform skill's links to them.
 # These are the files conform copies into a user's repo, so a slip here ships to
-# every install. Runs under bash with grep and coreutils only.
+# every install. Runs under bash with grep and coreutils, and with git for the
+# one case that runs the trace check on an installed monorepo.
 
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,7 +26,7 @@ for w in '/to-spec' '/implement' 'no Spec' 'same message' 'only after the user a
 done
 
 rule2="$(lines "$section" | grep -E '^2\. ')"
-for w in 'docs/stories/<slug>.md' 'exactly as written' 'Spec: <path>' 'never edit' 'no IDs or status'; do
+for w in 'docs/stories/<slug>.md' 'of the folder the Spec is filed in' 'exactly as written' 'Spec: <path>' 'never edit' 'no IDs or status'; do
   echo "$rule2" | grep -q -F "$w" && ok "Stories-copy rule mentions '$w'" || fail "Stories-copy rule must mention '$w'"
 done
 lines "$section" | grep -E '^4\. ' | grep -q -F 'the stories file for work from a Spec, the ticket otherwise' && ok "rule 4 appends the stories file or the ticket as source" || fail "rule 4 must name the stories file or ticket as the source"
@@ -47,6 +48,17 @@ echo "$rule7" | grep -q -F "A repo's own instruction on when a ticket is resolve
 
 # The exclusion is stated once, so the resolve condition can't restate or contradict it.
 [ "$(echo "$rule7" | grep -o -F '`/implement-spec`' | grep -c '')" -eq 1 ] && ok "review rule names /implement-spec once" || fail "rule 7 must name /implement-spec exactly once"
+
+# Rule 1 describes a monorepo: where work is filed, the one written form of a
+# blocker in another Feature, and whose Requirements a behaviour goes in. It stays
+# one line, within the section's 15.
+rule1="$(lines "$section" | grep -E '^1\. ')"
+for w in 'own `.scratch/` or `docs/requirements/`' 'nearest one' 'confined to one Component' 'Spec, tickets and stories file' 'more than one Component' 'at the root' '`Blocked by:`' 'bare number' 'same Feature' 'path from the repo root' 'api/.scratch/login/issues/02-token.md'; do
+  echo "$rule1" | grep -q -F -- "$w" && ok "filing rule mentions '$w'" || fail "filing rule (rule 1) must mention '$w'"
+done
+for w in 'the Component that carries it out' 'spans Components' 'at the root only when two or more carry it out jointly' 'no requirements README' 'the folder above it' 'unique across the repo' 'relative to the Component'; do
+  echo "$rule1" | grep -q -F -- "$w" && ok "placement rule mentions '$w'" || fail "placement rule (rule 1) must mention '$w'"
+done
 
 readme="$T/requirements-readme.md"
 lines "$readme" | grep -q -E '^<!-- stoops-skills:format v[0-9]+ -->$' && ok "README has a versioned format marker" || fail "README format marker"
@@ -109,6 +121,9 @@ trace_line='The trace check (`lib/trace-check.sh`) fails when a `test:` pass cri
 lines "$readme" | grep -A1 -F -- '- **Verification**' | tail -1 | grep -q -F -- "$trace_line" && ok "README names the trace check under the Verification bullet" || fail "README must say, under the Verification bullet: $trace_line"
 ver_attr="$(lines "$readme" | grep -F -- '- **Verification**')"
 echo "$ver_attr" | grep -q -F '`test: <path> "<name>"[; <path> "<name>"]…`' && echo "$ver_attr" | grep -q -F "a path can't contain \`;\` and a test name can't contain \`\";\`" && ok "README gives the test: list form and says a path can't contain ; nor a name \";\"" || fail 'README Verification must give `test: <path> "<name>"[; <path> "<name>"]…` and say a path can'"'"'t contain `;` and a test name can'"'"'t contain `";`'
+for w in '`git show <sha>:./<path>`' "run from the area file's Component folder" 'if that folder has moved since `<sha>`'; do
+  echo "$source_attr" | grep -q -F -- "$w" && ok "README Source says how to read a pin: '$w'" || fail "README Source must mention '$w'"
+done
 echo "$source_attr" | grep -q -F '`<path> @ <sha>`' && ok "README pins a doc Source to the commit it was read at" || fail 'README Source must give the pinned form `<path> @ <sha>`'
 echo "$source_attr" | grep -q -F 'one allowed edit' && echo "$source_attr" | grep -q -F 'appending ` @ <sha>`' && ok "README allows appending a pin as the one edit to an existing Source" || fail 'README Source must allow appending ` @ <sha>` as the one allowed edit'
 echo "$source_attr" | grep -q -F 'appended to the same `Source:` line after `; `' && ok "README says how a second source is added" || fail 'README Source must say a second source is appended to the same `Source:` line after `; `'
@@ -130,7 +145,13 @@ paths_attr="$(lines "$readme" | grep -F -- '- **Paths**')"
 for w in 'comma-separated' 'anchored at the repo root' 'no source path has two owners' 'Area table'; do
   echo "$paths_attr" | grep -q -F "$w" && ok "README Paths bullet mentions '$w'" || fail "README Paths bullet must mention '$w'"
 done
-lines "$section" | grep -E '^5\. ' | grep -q -F '`Requirements: unchanged (xxx) — <reason>`' && ok "rule 5 gives the trailer for one Area" || fail 'rule 5 must give `Requirements: unchanged (xxx) — <reason>`'
+# The root's README alone holds the format, so it says how a Component's paths are written.
+comp_attr="$(lines "$readme" | grep -F -- '- **Components**')"
+for w in 'own `.scratch/` or `docs/requirements/`' "holds only its Area table" 'relative to the Component' '`Paths`' '`test:` paths' '`Source:` paths' '`.drift-ignore`' '`../`' 'unique across the repo' 'only by an area file of its own Component' '`.scratch/` at any depth'; do
+  echo "$comp_attr" | grep -q -F -- "$w" && ok "README Components bullet mentions '$w'" || fail "README Components bullet must mention '$w'"
+done
+lines "$readme" | sed -n '/^<!-- stoops-skills:format v/,/^<!-- \/stoops-skills:format -->$/p' | grep -q -F -- '- **Components**' && ok "the Components bullet is in the part an upgrade replaces" || fail "the Components bullet must be inside the format markers"
+lines "$section" | grep -E '^5\. ' | grep -q -F '`Requirements: unchanged (xxx) — <reason>`' &&ok "rule 5 gives the trailer for one Area" || fail 'rule 5 must give `Requirements: unchanged (xxx) — <reason>`'
 for w in 'Paths' 'commit that first lands its code'; do
   echo "$rule6" | grep -q -F "$w" && ok "Area-creation rule mentions '$w'" || fail "Area-creation rule must mention '$w'"
 done
@@ -140,10 +161,36 @@ done
 grep -q -F '| <scope> | /src/auth/ |' "$ROOT/skills/conform/SKILL.md" && ok "conform's install row has the paths cell" || fail "SKILL.md step 5 must show a table row with its paths"
 lines "$readme" | grep -q -x '## Conventions' && ok "README has ## Conventions" || fail "README ## Conventions"
 
+# A Component's README is its Area table and nothing else, under the root's columns.
+component="$T/component-requirements-readme.md"
+want_component="$(printf '%s\n' '# Requirements' '## Areas' "$(echo "$table")" '{{AREA_ROWS}}')"
+[ -f "$component" ] && [ "$(lines "$component" | grep .)" = "$want_component" ] && ok "the Component README holds only the Area table" || fail "templates/component-requirements-readme.md must hold only the title, ## Areas and the root's table header with {{AREA_ROWS}}"
+
+# The two templates as installed in a monorepo: the trace check reads the
+# Component's table, resolving its test path from the Component.
+mono="$(mktemp -d)"
+trap 'rm -rf "$mono"' EXIT
+(
+  cd "$mono" && git init -q && git config core.autocrlf false && git config core.safecrlf false && mkdir -p docs/requirements api/docs/requirements api/tests &&
+  lines "$readme" | grep -v -F '{{AREA_ROWS}}' > docs/requirements/README.md &&
+  lines "$component" | sed 's/^{{AREA_ROWS}}$/| aut | Authentication | authentication.md | Sign-in | \/src\/ |/' > api/docs/requirements/README.md &&
+  printf '# Authentication (aut)\n\n## Requirements\n\n### req-aut-001: Lock\n\nThe system shall lock.\n\n- Status: implemented\n- Rationale: Safety.\n- Verification: test: tests/lock.test.sh "req-aut-001 locks"\n- Source: ../docs/stories/login.md\n' > api/docs/requirements/authentication.md &&
+  echo 'echo "req-aut-001 locks"' > api/tests/lock.test.sh && git add -A
+)
+found="$(cd "$mono" && bash "$ROOT/lib/trace-check.sh" 2>&1)" && [ -z "$found" ] && ok "a monorepo installed from the templates passes the trace check" || fail "trace check on the installed templates: $found"
+rm -f "$mono/api/tests/lock.test.sh"
+found="$(cd "$mono" && bash "$ROOT/lib/trace-check.sh" 2>&1)"
+echo "$found" | grep -q -F 'api/tests/lock.test.sh' && ok "the Component's table and area file are read" || fail "the trace check must report the Component's missing test: $found"
+
 [ "$(lines "$T/coding-standards-requirements.md" | head -1)" = "## Requirements" ] && ok "CODING_STANDARDS text starts with ## Requirements" || fail "CODING_STANDARDS text heading"
 cs="$(lines "$T/coding-standards-requirements.md" | tr '\n' ' ' | tr -s ' ')"
-for w in 'a test added in the range' 'name lacks its Requirement ID' 'whatever its `Source:`' 'code for it also lands in the range' 'written or changed to satisfy it' 'renamed in the range counts as added' 'no "shall"' 'more than one behaviour in one statement' 'a requirement whose `Source:` names a path that does not exist' '`<path> @ <sha>`' '`git show <sha>:<path>`' 'after `; `' '`conform (…)`' '`fix: …`' 'area files the range does not touch' 'source file added in the range' "no Area's Paths" '.drift-ignore' 'unchanged (xxx)'; do
+for w in 'a test added in the range' 'name lacks its Requirement ID' 'whatever its `Source:`' 'code for it also lands in the range' 'written or changed to satisfy it' 'renamed in the range counts as added' 'no "shall"' 'more than one behaviour in one statement' 'a requirement whose `Source:` names a path that does not exist' '`<path> @ <sha>`' 'if the folder has moved since `<sha>`' 'after `; `' '`conform (…)`' '`fix: …`' 'area files the range does not touch' 'source file added in the range' "no Area's Paths" '.drift-ignore' 'unchanged (xxx)'; do
   echo "$cs" | grep -q -F "$w" && ok "CODING_STANDARDS text mentions '$w'" || fail "CODING_STANDARDS text must mention '$w'"
+done
+
+# The review rules cover a monorepo as the installed rules describe it.
+for w in "each Component's" 'relative to the Component' 'the Component that carries it out' 'two or more carry it out jointly' '`git show <sha>:./<path>`' 'under any `.scratch/`' "Component's \`.drift-ignore\`"; do
+  echo "$cs" | grep -q -F -- "$w" && ok "CODING_STANDARDS text mentions '$w'" || fail "CODING_STANDARDS text must mention '$w'"
 done
 
 other="$(grep -rn -F '{{' "$T" | grep -v -F '{{AREA_ROWS}}' || true)"
@@ -214,6 +261,41 @@ grep -q -F 'bash ${CLAUDE_PLUGIN_ROOT}/lib/trace-check.sh' "$draft" && [ -f "$RO
 lines "$draft" | sed -n '/^### Bookkeeping/,$p' | grep -E '^1\. ' | grep -q -F 'go on only when it reports nothing for the Area' && ok "draft-area.md re-runs the trace check before marking the Area reviewed" || fail "draft-area.md Bookkeeping must start with a trace check that reports nothing for the Area"
 lines "$draft" | sed -n '/^### Review/,/^### /p' | grep -q -F '**Unresolved citations**' && ok "draft-area.md's Review lists unresolved citations" || fail "draft-area.md Review must list **Unresolved citations**"
 grep -q -F '`<path> @ <sha>`' "$draft" && ok "draft-area.md pins a doc Source as <path> @ <sha>" || fail 'draft-area.md must write a doc Source as `<path> @ <sha>`'
+
+# A monorepo: what conform does with Components is in one file, which the first run's
+# steps point at; the install writes each Component's table from its own template.
+comp="$ROOT/skills/conform/components.md"
+grep -q -F 'skills/conform/components.md' "$skill" && [ -f "$comp" ] && ok "conform points at an existing components.md" || fail "conform must point at skills/conform/components.md, which must exist"
+grep -q -F '${CLAUDE_PLUGIN_ROOT}/templates/component-requirements-readme.md' "$comp" && [ -f "$T/component-requirements-readme.md" ] && ok "components.md installs the Component README template" || fail "components.md must name templates/component-requirements-readme.md"
+for w in 'workspace' 'manifest' '`.scratch/`' 'Write nothing' '.drift-ignore' 'Install stoops-skills Requirements conventions'; do
+  grep -q -F -- "$w" "$comp" && ok "components.md mentions '$w'" || fail "components.md must mention '$w'"
+done
+# The steps after the install work in any Component, by components.md's rules.
+grep -q -F 'skills/conform/components.md` "Rules for every step"' "$draft" && ok "draft-area.md follows components.md's rules" || fail "draft-area.md must point at components.md \"Rules for every step\""
+says() { grep -q -F -- "$2" "$1" && ok "${1##*/} says '$2'" || fail "${1##*/} must say '$2'"; }
+says "$draft" '<component>/docs/requirements/<file>.md'
+says "$draft" '<component>/.scratch/conform/issues/'
+says "$draft" "the Component's and the root's"
+says "$comp" '<component>/docs/adr/'
+says "$comp" 'numbered on its own'
+says "$comp" 'ADR (<component>)'
+says "$adr" 'skills/conform/components.md` "ADR pass"'
+says "$retire" 'skills/conform/components.md` "Retire"'
+says "$skill" 'open ticket (the plugin'"'"'s `GLOSSARY.md`) wherever it is filed'
+lines "$skill" | grep -q -E '^      - component: '&& ok "progress.md form names an Area's Component" || fail "SKILL.md progress form needs a '- component:' line"
+lost="$(lines "$rerun" | grep -F '**Lost progress file.**')"
+echo "$lost" | grep -q -F 'every `.drift-ignore`' && ok "a lost progress file is rebuilt from every drift ignore file" || fail "rerun.md must rebuild progress.md from every \`.drift-ignore\`"
+
+# A re-run adds Components and moves a root-only install: its own file, which rerun.md points at.
+move="$ROOT/skills/conform/move.md"
+grep -q -F 'skills/conform/move.md' "$rerun" && [ -f "$move" ] && ok "rerun.md points at an existing move.md" || fail "rerun.md must point at skills/conform/move.md, which must exist"
+for w in 'not conformed' 'Write nothing' 'target' 'split' 'stays at the root' 'No Requirement ID changes' '`test:` path' '`Source:`' '`.drift-ignore`' 'trace-check.sh' '.scratch/conform/move.md' 'Move Requirements into Components' '## Resume' '## Decline'; do
+  grep -q -F -- "$w" "$move" && ok "move.md mentions '$w'" || fail "move.md must mention '$w'"
+done
+resume_at="$(lines "$rerun" | grep -n -m1 -F '.scratch/conform/move.md' | cut -d: -f1)"
+stop_at="$(lines "$rerun" | grep -n -m1 -F 'Stop first if the working tree' | cut -d: -f1)"
+[ -n "$resume_at" ] && [ -n "$stop_at" ] && [ "$resume_at" -lt "$stop_at" ] && ok "rerun.md resumes a move before it stops on uncommitted changes" || fail "rerun.md must check for .scratch/conform/move.md before it stops on uncommitted changes"
+echo "$source_attr" | grep -q -F 'moves an Area into a Component' && ok "README allows a move to rewrite a Source path" || fail "README Source must allow /conform to rewrite a path when it moves an Area into a Component"
 
 # The plain /code-review is Claude Code's built-in skill: given a bare commit it reviews that one
 # commit, not the changes since it. Recommendations must name Matt's skill in full, or give

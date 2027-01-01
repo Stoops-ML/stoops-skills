@@ -122,7 +122,7 @@ A Spec opens with user stories: who wants a behaviour, and why. When `/to-spec` 
 
 A stories file is written once and never maintained. It has no IDs and no status, and it is not a requirement: the Requirements stay the only record of what the system does, and a story never overrides one. A requirement written from a Spec names the stories file as its `Source:`, as in the example above. A bug fix with no Spec names its ticket instead, or writes `fix: <one-line description>` when it has none. A second source is appended to the same line after `; `.
 
-A repo that doesn't keep `.scratch/` loses nothing: the trace goes through the stories file, so every `Source:` that names a doc stays readable: it names a file that is kept, or a legacy requirements doc pinned as `<path> @ <sha>`, which `git show <sha>:<path>` reads after `/conform` deletes the doc. Only the stories file's `Spec:` line may dangle. Existing `Source:` entries are left as written; the convention applies to Specs written from now on.
+A repo that doesn't keep `.scratch/` loses nothing: the trace goes through the stories file, so every `Source:` that names a doc stays readable: it names a file that is kept, or a legacy requirements doc pinned as `<path> @ <sha>`, which `git show <sha>:./<path>` reads, from the area file's Component folder, after `/conform` deletes the doc (if the folder has moved since `<sha>`, use its path at that commit). Only the stories file's `Spec:` line may dangle. Existing `Source:` entries are left as written; the convention applies to Specs written from now on.
 
 ### Status lifecycle
 
@@ -182,7 +182,7 @@ Each Area whose source a commit changes has to answer for itself, so an edit to 
 
 The rest of the rules:
 
-- Source that no Area claims is answered by any area file or trailer, so scaffolding and ordinary new files aren't blocked. `/code-review` flags new source files that no Area claims.
+- Source that no Area claims is answered by any area file of its Component (a root one when it is in none), or by a trailer (one that names an Area or a requirement counts only when that Area is in the same folder), so scaffolding and ordinary new files aren't blocked. `/code-review` flags new source files that no Area claims.
 - Exempt files stay exempt, whatever Area's paths match them.
 - A file that `HEAD` already has is judged by the table as committed in `HEAD`, so a commit can't remap files to get past the check. Only a path `HEAD` doesn't have is judged by the staged table, so a new path and its table row land together. An amend uses `HEAD`'s parent.
 - A table with no `Paths` column, or an Area with an empty cell, claims nothing: any area file answers for that source.
@@ -208,7 +208,7 @@ What it does check:
 - Files that can't change behaviour are exempt, so a commit of only these passes:
   - tests: `test/`, `tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `*_test.*`, `test_*.*`
   - lockfiles: `*.lock`, `package-lock.json`, `pnpm-lock.yaml`, `uv.lock`, `Cargo.lock`, `go.sum`
-  - docs: `*.md`, `docs/**`, `.scratch/**`
+  - docs: `*.md`, the root's `docs/**` and each Component's `docs/**` (a subfolder with its own `docs/requirements/README.md`), and `.scratch/` at any depth
   - repo plumbing: `.gitignore`, `.gitattributes`, `.editorconfig`, `.github/**`, `.claude/**`, `LICENSE*`
 
   Manifests such as `package.json` and `pyproject.toml` are still checked.
@@ -257,6 +257,21 @@ Along the way:
 - **Old IDs become Legacy IDs.** Tokens such as `AUTH-12` that you confirm as requirement IDs are carried on the matching requirement as `Legacy ID`.
 - **Doc sources are pinned to a commit.** A requirement drawn from a doc names it as `Source: <path> @ <sha>`, the commit the doc was read at, so its origin stays readable after the doc is deleted. Upgrading a repo conformed at an older format pins its existing bare doc paths the same way.
 
+### Monorepos
+
+A **Component** is a subfolder of the repo with its own `.scratch/` or its own `docs/requirements/`. The root is not a Component. Components may nest, and a file or ticket belongs to the nearest one above it. No list of them is kept: they are found from the repo's files, and ignored folders, installed dependencies, nested repos and worktrees hold none. A repo with no Components works as described everywhere else in this README.
+
+A monorepo has **one install**: one format version, one drift check and one trace check, and Area codes and Requirement IDs are unique across the whole repo.
+
+- **Each Component keeps its own** Requirements, ADRs, tickets and stories files. The root keeps what no single Component owns: behaviour two or more carry out jointly, and the code outside every Component. A Feature confined to one Component keeps its Spec, tickets and stories there; one that touches more than one keeps them at the root.
+- **Only the root `docs/requirements/README.md` holds the format.** A Component's README holds its Area table, and it has its own `.drift-ignore`. Every path in a Component's table, area files and `.drift-ignore` is relative to the Component. Ownership goes by the nearest Component that has such a README; one that has only a `.scratch/` belongs to the folder above it.
+
+What `/conform` does with them:
+
+- **First run.** It proposes Components from workspace manifests, subfolder manifests and `.scratch/` folders, and you edit the list before anything is written. It then proposes Areas within each Component and at the root, and installs them all in one commit, with one progress file at the root.
+- **Later steps.** Drafting an Area writes its file in its Component and files its issues in that Component's `.scratch/conform/`. The ADR pass numbers each Component's ADRs on its own. Retiring legacy requirements docs covers every Component.
+- **Re-runs.** It offers each Component that isn't conformed yet, and offers to move each Area whose code is in one into it, keeping every Requirement ID. This is how a repo conformed at the root alone moves into Components. An Area that spans two is shown for you to split or leave at the root. You can decline, and the install stays as it is.
+
 ## The ticket board
 
 `/ticket-board` shows where the work stands: every feature's open tickets under `.scratch/`, grouped by feature and ordered by number. Each line gives the ticket's status, its type when it has one, whether it is free or blocked (and by which open tickets), and which ticket is the frontier, the one to work next. It only reads the ticket files; it changes none of them. To choose a skill rather than a ticket, ask `/ask-matt`. For example, `/ticket-board login-hardening` might print:
@@ -271,8 +286,10 @@ login-hardening
 ```
 
 - By default only open tickets are shown: anything not `resolved` or `wontfix`.
+- In a [monorepo](#monorepos) it covers every Component's `.scratch/` with nothing to configure, from whichever folder you run it in. A Component's feature is shown as `<component>/<feature>`, such as `apps/web/login`, and a root feature by its bare name; the list is grouped by Component, root first. A `.scratch/` in an ignored folder, an installed dependency, a nested repo or a worktree isn't read (the root's own always is).
+- A ticket waits on the tickets its `Blocked by:` line lists, separated by commas: a number for a ticket of the same feature, or a ticket file's path from the repo root, such as `apps/web/.scratch/login/issues/02-lock.md`, for one elsewhere. Text in parentheses is ignored. The board shows a blocker elsewhere as `apps/web/login 02`. An entry that names no ticket is marked `(broken)` and keeps its ticket blocked.
 - `--all` adds the resolved and wontfix tickets to the terminal board. It changes nothing in the page, which always has them.
-- A feature name, such as `/ticket-board ticket-board`, shows only that feature. An unknown name lists the features there are. With `--html` the page still holds every feature, and starts on the named feature's page.
+- A feature name, such as `/ticket-board ticket-board`, shows only that feature; in a monorepo, a bare name shows that feature in every Component that has one, `<component>/<feature>` shows one, and a Component's path, such as `/ticket-board apps/web`, shows all its features. An unknown name lists what there is. With `--html` the page still holds every feature, and starts on the named feature's page.
 - `--html` also writes the board as a self-contained HTML page at `.scratch/.status/index.html` (gitignored), prints its path and opens it in your browser. From then on the page [follows the tickets](#the-page-follows-the-tickets).
 - `--no-open`, with `--html`, writes the page without opening it.
 
@@ -281,6 +298,7 @@ login-hardening
 The page works offline and makes no network request. It says when it was generated and how old that is. It holds the full text of every ticket, Spec and map, so anyone you send the file to can read all of them.
 
 - **The board** lists tickets grouped by feature, each with its status, its type, whether it is blocked and how many of its criteria are ticked, under a status bar per feature. A sidebar counts the open and closed tickets and how many features each are spread over, and lists the features that have tickets, each with its open count and how much of it is closed. A feature without tickets (only a Spec or map) is in neither the sidebar nor the feature filter. "Hide completed features", on until you untick it, leaves the features with nothing open out of the sidebar only. Closed tickets are hidden until you tick their statuses.
+- **Components.** In a monorepo, the sidebar, the list and the Feature filter group features under their Component, root features first, and the filter ticks or unticks a Component as a whole (a Component nested inside it is ticked on its own). Search matches a Component's name, and the address names a wholly ticked Component, so features it gains later show too.
 - **Up next** gives each feature's frontier ticket and copies the command that starts it.
 - **Flags** mark a ticket with an unrecognised status or a missing one (except in a feature with a map), one that waits on a ticket that doesn't exist, and a resolved one with unticked criteria.
 - **Filters and search.** Tick any combination of features, statuses, types and blocked or free, sort by number, title, status or progress, and search the full text of tickets, Specs and maps. The page's address keeps them, so reload, Back and bookmarks do too. A feature's page has the same filters, search and sort, shared with the board, all but the Feature filter.
@@ -292,7 +310,7 @@ The page works offline and makes no network request. It says when it was generat
 
 Once a repo has a page, you don't need to run the command again. When Claude or a subagent adds, changes, renames or deletes a ticket, Spec or map, the page is rewritten, and an open tab reloads itself a few seconds later, also in the middle of a turn. You stay where you were: the same page, scroll position, filters, search, sort, collapsed features and focus. The tab waits while you type in search or have a dropdown open.
 
-- **What updates it.** The plugin ships a second hook, besides the drift check. It runs in the background after each of Claude's file edits and shell commands that succeeds, when you send a prompt and when Claude finishes a turn (so what a failed command changed shows at the next of those two), and rewrites the page only when something under `.scratch/` has changed. It never blocks anything: Claude doesn't wait for it, and it prints nothing.
+- **What updates it.** The plugin ships a second hook, besides the drift check. It runs in the background after each of Claude's file edits and shell commands that succeeds, when you send a prompt and when Claude finishes a turn (so what a failed command changed shows at the next of those two), and rewrites the page only when something under a `.scratch/` has changed, the root's or a Component's, however deep. It never blocks anything: Claude doesn't wait for it, and it prints nothing.
 - **Your own edits**, and those a `git pull` or a branch switch brings in, show the next time you send a prompt or Claude acts in that repo.
 - **Only while Claude Code is in use in the repo.** With no session there nothing rewrites the page, so go by its age, or run `/ticket-board --html` again. `claude -p` stops background hooks when it exits, so the last change of such a run may show only at the next one.
 - **To turn it off**, delete `.scratch/.status/index.html`. In a repo without that file the hook writes nothing. Each worktree has its own page.

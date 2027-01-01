@@ -14,7 +14,9 @@
 # no tickets)` rather than `(spec, no tickets yet)`, in every view. Each line is
 # the number, the title, then the ticket status, the type (when the ticket has
 # one), blocked or free (open tickets only), and the frontier marker, each in
-# brackets.
+# brackets. A blocker in the same Feature is named by its number, one in another by
+# <feature> <number> (<component>/<feature> in a Component), and one that names no
+# ticket as written, marked `(broken)`.
 # --html also writes every feature and ticket, open and closed, whatever --all and
 # the feature name say, as JSON into a self-contained page at
 # .scratch/.status/index.html at the repo root (rewritten each run, ignored by git through its own
@@ -25,7 +27,8 @@
 # which version.js beside it repeats, so that an open tab can tell it has been
 # rewritten and reload. Each file is replaced whole, and neither until both are written.
 # Once written, the page follows the tickets until it is deleted: hooks/board-refresh.sh
-# runs this script with --html --no-open when something under .scratch/ has changed.
+# runs this script with --html --no-open when something under a .scratch/, the root's or a
+# Component's, has changed. What the hook looks at is listed beside the page (lib/board-changes.pl).
 # The hook adds to version.js that such a rewrite failed; replacing the file clears that.
 # The page's modification time is the moment this run began reading, not when it finished:
 # hooks/board-refresh.sh rewrites the page when the tickets changed after it (the rules are
@@ -61,7 +64,8 @@ done
 # With --html, each feature and ticket is collected raw as one field per line in $records
 # (feature: F, name, directory, note, whether its Spec closed it without tickets, its frontier ticket;
 # ticket: T, feature, path, number, title, status, type, whether it has no status, open,
-# frontier, open blockers, all blockers as written, both space-separated; an empty field is null), and write_page turns them all into the page's
+# frontier, the blockers that block as the board names them, all blockers, the broken ones,
+# each list tab-separated; an empty field is null), and write_page turns them all into the page's
 # two JSON elements in one perl process: the board's data, and the text of each ticket, Spec
 # and map by path, which perl finds and reads there too, so no process is started per file. The same
 # process writes the page, since bash is slow to copy a file of page.html's size. Titles and other fields drop
@@ -72,10 +76,10 @@ records=""
 record() { local r; printf -v r '%s\n' "${@//$'\n'/}"; records+="$r"; }
 # The page is page.html with its @@DATA@@ line replaced by the two elements and @@GENERATED@@
 # by the time, with LF line endings. It is left as it was when anything can't be read.
-write_page() {   # write_page <root> <open> <closed> <start feature or empty> <page.html> <page> <version file> <when reading began>, reading $records on stdin
+write_page() {   # write_page <root> <open> <closed> <start feature or empty> <page.html> <page> <version file> <when reading began> <board-changes.pl>, reading $records on stdin
   perl -MJSON::PP -MTime::HiRes=gettimeofday,sleep,stat,utime -e '
     binmode STDIN; binmode STDOUT;
-    my ($root, $open, $closed, $start, $source, $page, $version_file, $began) = @ARGV;
+    my ($root, $open, $closed, $start, $source, $page, $version_file, $began, $changes) = @ARGV;
     my $js = JSON::PP->new->allow_nonref;
     sub field { my $v = <STDIN>; defined $v or die "board.sh: truncated page data\n"; chomp $v; $v }
     sub json { my $e = $js->encode($_[0]); $e =~ s/</\\u003c/g; $e =~ s/>/\\u003e/g; $e =~ s/&/\\u0026/g; $e }
@@ -83,7 +87,7 @@ write_page() {   # write_page <root> <open> <closed> <start feature or empty> <p
       my $v = shift; return "null" if $v eq "";
       $v =~ tr/\x00-\x08\x0a-\x1f//d; json($v);
     }
-    sub list { "[" . join(",", map { json_or_null($_) } split / /, $_[0]) . "]" }
+    sub list { "[" . join(",", map { json_or_null($_) } split /\t/, $_[0]) . "]" }
     sub element { qq{<script type="application/json" id="$_[0]">\n$_[1]\n</script>\n} }
     our @texts;
     my (@features, @tickets);
@@ -131,10 +135,11 @@ write_page() {   # write_page <root> <open> <closed> <start feature or empty> <p
         my $path = field();
         my ($number, $title, $status, $type) = map { json_or_null(field()) } 1 .. 4;
         my ($no_status, $open_t, $frontier) = map { field() } 1 .. 3;
-        my ($open_blockers, $blockers) = map { list(field()) } 1 .. 2;
+        my ($open_blockers, $blockers, $broken) = map { list(field()) } 1 .. 3;
+        $broken = $broken eq "[]" ? "" : ",\"broken\":$broken";
         my $key = json_or_null($path);
         my $criteria = criteria(collect_text($path));
-        push @tickets, "{\"feature\":$feature,\"path\":$key,\"number\":$number,\"title\":$title,\"status\":$status,\"type\":$type,\"open\":$open_t,\"blockedBy\":$open_blockers,\"blockers\":$blockers,\"frontier\":$frontier,\"noStatus\":$no_status,\"criteria\":$criteria}";
+        push @tickets, "{\"feature\":$feature,\"path\":$key,\"number\":$number,\"title\":$title,\"status\":$status,\"type\":$type,\"open\":$open_t,\"blockedBy\":$open_blockers,\"blockers\":$blockers,\"frontier\":$frontier,\"noStatus\":$no_status,\"criteria\":$criteria$broken}";
       } else { die "board.sh: bad page data record \"$kind\"\n" }
     }
     my $now = time;
@@ -196,6 +201,12 @@ write_page() {   # write_page <root> <open> <closed> <start feature or empty> <p
       finish_version($written = $shown);
       replace($version_file);
       $unversioned = 0;
+    }
+    # What the hook looks at to see a change in a Component is brought up to the moment this run
+    # began reading, so that it also knows of one that is removed before the hook first looks.
+    # The page is written either way.
+    if (-e ".git" && open my $in, "<:raw", $changes) {
+      eval(do { local $/; <$in> }) and look_around($began, $began, read_list());
     }
   ' "$@"
 }
@@ -315,6 +326,14 @@ if [ "$named" = yes ] && [ "$known" = no ]; then
   exit 1
 fi
 
+# blocker_name <ticket path>: how the board names another Feature's ticket, in b:
+# <feature> <number>, or <component>/<feature> <number>.
+blocker_name() {
+  local dir="${1%/issues/*}" component=""
+  [[ $dir != */.scratch/* ]] || component="${dir%/.scratch/*}/"
+  b="$component${dir##*/} ${TK_NUM[$1]}"
+}
+
 # The terminal board counts the features it lists; the page counts them all.
 is_listed() { [ "$named" = no ] || [ -n "${chosen[$1]+set}" ]; }   # is_listed <feature index>
 open=0; closed=0; page_open=0; page_closed=0
@@ -350,19 +369,29 @@ for i in "${!features[@]}"; do
   [ -n "$note" ] && continue
   nums=(); titles=(); lens=(); attrs=(); width=0
   while IFS= read -r f; do
-    # The open blockers' numbers, comma-separated for the board and space-separated for the page.
-    blockers=""; blocked_raw=""
-    if ticket_is_open "$f"; then
-      open_json=true
-      ticket_open_blockers "$f"
-      for b in "${tk_open_blockers[@]+"${tk_open_blockers[@]}"}"; do
-        blockers="$blockers${blockers:+, }$b"; blocked_raw="$blocked_raw${blocked_raw:+ }$b"
-      done
-      if [ -n "$blockers" ]; then marker="[blocked by $blockers]"; else marker="[free]"; fi
+    if ticket_is_open "$f"; then open_json=true
     else
       [ "$all" = yes ] || [ "$html" = yes ] || continue
       open_json=false
-      marker=""
+    fi
+    # The blockers: those that block, comma-separated for the board; and, tab-separated for
+    # the page, those again, every one, and the broken ones.
+    blockers=""; blocked_raw=""; every=""; broken=""
+    ticket_blockers "$f"
+    for k in "${!tk_blockers[@]}"; do
+      b="${tk_blockers[k]}"
+      every+="${every:+$'\t'}$b"
+      case "${tk_blocker_states[k]}" in
+        closed) continue ;;
+        broken) broken+="${broken:+$'\t'}$b"; b="$b (broken)" ;;
+        open) [[ $b != */* ]] || blocker_name "$b" ;;
+      esac
+      blockers+="${blockers:+, }$b"; blocked_raw+="${blocked_raw:+$'\t'}$b"
+    done
+    marker=""
+    if [ "$open_json" = true ]; then
+      if [ -n "$blockers" ]; then marker="[blocked by $blockers]"; else marker="[free]"; fi
+    else blocked_raw=""
     fi
     status="${TK_STATUS[$f]}"
     if [ -n "$status" ]; then no_status=false; else status=unknown; no_status=true; fi
@@ -372,7 +401,7 @@ for i in "${!features[@]}"; do
     [ -n "$marker" ] && attr="$attr $marker"
     if [ "$f" = "$frontier" ]; then frontier_json=true; attr="$attr [frontier]"; else frontier_json=false; fi
     title="${TK_TITLE[$f]}"; num="${TK_NUM[$f]}"
-    [ "$html" = yes ] && record T "$fname" "$f" "$num" "$title" "$status" "$type" "$no_status" "$open_json" "$frontier_json" "$blocked_raw" "${TK_BLOCKERS[$f]}"
+    [ "$html" = yes ] && record T "$fname" "$f" "$num" "$title" "$status" "$type" "$no_status" "$open_json" "$frontier_json" "$blocked_raw" "$every" "$broken"
     [ "$listed" = yes ] || continue
     [ "$open_json" = true ] || [ "$all" = yes ] || continue
     # The title's length in characters: its bytes less the UTF-8 continuation bytes
@@ -395,7 +424,7 @@ page=.scratch/.status/index.html; version_file=.scratch/.status/version.js
 printf '*\n' > .scratch/.status/.gitignore || exit 1
 # The repo root as the system writes it, but with forward slashes (the page turns them).
 root_shown="$(pwd -W 2>/dev/null || pwd)"
-printf '%s' "$records" | write_page "$root_shown" "$page_open" "$page_closed" "$start" "$here/page.html" "$page" "$version_file" "$began" || exit 1
+printf '%s' "$records" | write_page "$root_shown" "$page_open" "$page_closed" "$start" "$here/page.html" "$page" "$version_file" "$began" "$here/../../lib/board-changes.pl" || exit 1
 page_abs="${root_shown%/}/$page"
 echo
 echo "Page: $page_abs"
