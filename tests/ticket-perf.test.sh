@@ -115,6 +115,10 @@ hook_starts() {
 for n in 25 50; do
   build "$n"
   hook_starts "hook with no page, $n tickets" "$HOOK_NO_PAGE_BOUND" untouched
+  # The board dates its list of folders from when it began reading, and a look takes a folder
+  # changed up to 0.1 s before that for changed, and asks git. A fast machine builds the repo
+  # and writes the page within that.
+  sleep 0.2
   "$BASH_BIN" "$BOARD" --html --no-open >/dev/null
   [ -n "$(page_version)" ] || { echo "FAIL - setup: the board script wrote no page"; exit 1; }
   hook_starts "hook with nothing changed, $n tickets" "$HOOK_UNCHANGED_BOUND" untouched
