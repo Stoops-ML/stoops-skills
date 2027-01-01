@@ -24,6 +24,8 @@
 #   traced    adopted plus a traced requirement and its test (trace_repo)
 #   owned     adopted plus an Area table with paths: aut owns /src/auth/ and
 #             bil owns /src/billing/ (owned_repo)
+#   mono      owned plus a conformed Component, app/, whose own table gives web
+#             its src/ (mono_repo)
 #
 # Cases run in parallel: -j N workers (default: the number of CPUs), each
 # taking the next case no worker has claimed, so at most N cases run at once.
@@ -183,6 +185,24 @@ owned_repo() {
   git commit -q -m 'Add owned areas'
 }
 
+# component <dir> <code>: stage a conformed Component whose table gives the Area
+# <code> the Component's src/, with its area file (req-<code>-001) and one
+# source file, src/<code>.ts.
+component() {
+  local dir="$1" code="$2"
+  mkdir -p "$dir/docs/requirements" "$dir/src"
+  area_table "$code $code.md /src/" > "$dir/docs/requirements/README.md"
+  printf '# %s\n\n## Requirements\n\n### req-%s-001: Show\n' "$code" "$code" > "$dir/docs/requirements/$code.md"
+  echo "$code" > "$dir/src/$code.ts"
+  git add "$dir"
+}
+
+# Commit a Component beside the two root Areas.
+mono_repo() {
+  component app web
+  git commit -q -m 'Add the app Component'
+}
+
 # Build every fixture once: seed, then each one from the one it extends.
 build_fixtures() {
   mkdir -p "$FIXTURES/seed"
@@ -207,7 +227,9 @@ build_fixtures() {
   (cd "$FIXTURES/restored" && restored_repo) &
   (cd "$FIXTURES/traced" && trace_repo) &
   (cd "$FIXTURES/owned" && owned_repo) &
-  wait %1 && wait %2 && wait %3
+  wait %1 && wait %2 && wait %3 || return 1
+  cp -r "$FIXTURES/owned" "$FIXTURES/mono"
+  (cd "$FIXTURES/mono" && mono_repo)
 }
 
 # print_file <path>: print a file and set LAST_LINE to its last line. Builtin
@@ -1826,7 +1848,7 @@ if case_start "program files: a copy of the plugin with all of them allows the c
   case_end
 fi
 
-for PROGRAM in parse-command.pl trailer-check.pl req-reader.pl deny-json.pl; do
+for PROGRAM in parse-command.pl trailer-check.pl req-reader.pl components.pl deny-json.pl; do
   for BROKEN in missing unreadable empty truncated; do
     if case_start "program files: $PROGRAM $BROKEN blocks the commit" adopted; then
       plugin_copy "$REPO.plugin"
@@ -1846,7 +1868,7 @@ done
 
 # A variable of the same name as the one the hook reads a program into, left in
 # the environment, must not run in the missing file's place.
-for PAIR in PARSE_INPUT=parse-command.pl TRAILER_CHECK=trailer-check.pl REQ_READER=req-reader.pl DENY_JSON=deny-json.pl; do
+for PAIR in PARSE_INPUT=parse-command.pl TRAILER_CHECK=trailer-check.pl REQ_READER=req-reader.pl COMPONENTS=components.pl DENY_JSON=deny-json.pl; do
   PROGRAM="${PAIR#*=}"
   if case_start "program files: $PROGRAM missing blocks the commit though ${PAIR%=*} is inherited" adopted; then
     plugin_copy "$REPO.plugin"
@@ -3088,7 +3110,7 @@ fi
 
 if case_start "owner: a failure reading the table at HEAD fails the hook" owned; then
   stage src/auth/lock.ts docs/requirements/billing.md
-  run_hook_with_git 'case " $* " in *" cat-file blob "*"README.md"*) exit 128 ;; esac' "$(with_trailers)"
+  run_hook_with_git 'case " $* " in *" cat-file --batch "*) exit 128 ;; esac' "$(with_trailers)"
   assert_failed
   case_end
 fi
@@ -3349,6 +3371,301 @@ if case_start "fixture: a copy lacking a tracked file the fixture has still name
   if ! git diff --name-only | grep -q -x seed.txt; then fail "the copy should show seed.txt as an unstaged delete"; fi
   run_hook Bash 'git commit -m "Add app"'
   assert_deny "$(deny_1 'src/app.ts')"
+  case_end
+fi
+
+# --- Component Requirements --------------------------------------------------
+
+# deny_areas for a commit whose Areas sit in app/: "<code> <area-file> <files>".
+deny_app_areas() {
+  local message
+  message="$(deny_areas "$@")"
+  echo "${message//needs docs\//needs app/docs/}"
+}
+DENY_WEB="$(deny_app_areas 'web web.md app/src/web.ts')"
+
+if case_start "component: a Component's source needs its own Area's file" mono; then
+  stage app/src/web.ts docs/requirements/auth.md
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$DENY_WEB"
+  stage app/docs/requirements/web.md
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+WEB_README=app/docs/requirements/README.md
+
+# web_table <paths>: rewrite and stage app's Area table.
+web_table() {
+  area_table "web web.md $1" > "$WEB_README"
+  git add "$WEB_README"
+}
+
+deny_stale_in() {
+  local message
+  message="$(deny_stale "$2")"
+  echo "${message/docs\/requirements\/README.md/$1}"
+}
+
+deny_table() {
+  echo "Drift check can't read a Component's Area table ($1). Fix that file and stage it again."
+}
+
+deny_not_active() {
+  echo "The restored trailer names $1, which is not an active requirement in docs/requirements/. Name the requirement the fix restores."
+}
+
+if case_start "component: an Area claims nothing outside its own folder" mono; then
+  # app's /src/ is app/src/, not the root's src/.
+  stage src/auth/lock.ts
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$DENY_AUT"
+  # And a root path can't reach into the Component.
+  git rm -q --cached src/auth/lock.ts
+  git checkout -q HEAD -- src/auth/lock.ts
+  stage_aut_paths '/src/auth/, /app/src/'
+  git commit -q -m 'Aim aut at app'
+  stage app/src/web.ts
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$DENY_WEB"
+  case_end
+fi
+
+if case_start "component: a file belongs to its nearest Component with a README" mono; then
+  write_and_stage app/src/inner/.scratch/f/issues/01-a.md ticket
+  write_and_stage app/src/inner/src/deep.ts deep
+  commit_side 'A Component with no Requirements'
+  stage app/src/inner/src/deep.ts
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_app_areas 'web web.md app/src/inner/src/deep.ts')"
+  component app/src/inner inr
+  git commit -q -m 'Give inner its own Requirements'
+  stage app/src/inner/src/deep.ts
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_areas_for 'this commit changes' 'inr inr.md app/src/inner/src/deep.ts' |
+    sed 's|needs docs/|needs app/src/inner/docs/|')"
+  case_end
+fi
+
+if case_start "component: each Area a commit touches answers, across Components" mono; then
+  component lib/core cor
+  git commit -q -m 'Add a second Component'
+  stage src/auth/lock.ts app/src/web.ts lib/core/src/cor.ts app/docs/requirements/web.md
+  run_hook Bash "$(with_trailers)"
+  expected="$(deny_areas 'aut auth.md src/auth/lock.ts' 'cor cor.md lib/core/src/cor.ts')"
+  assert_deny "${expected/needs docs\/requirements\/cor.md/needs lib\/core\/docs\/requirements\/cor.md}"
+  run_hook Bash "$(with_trailers 'Requirements: unchanged (cor) — pure rename, no behaviour' "$UNCHANGED_AUT")"
+  assert_allow
+  case_end
+fi
+
+if case_start "component: the root's own Areas own code outside every Component" mono; then
+  write_and_stage tools/build.sh build
+  stage_aut_paths '/src/auth/, /tools/'
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_areas 'aut auth.md tools/build.sh')"
+  case_end
+fi
+
+if case_start "component: a commit from inside a Component gets the same answer" mono; then
+  stage app/src/web.ts
+  cd app || exit 1
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$DENY_WEB"
+  case_end
+fi
+
+if case_start "component: a README under installed dependencies declares nothing" mono; then
+  component node_modules/dep web
+  stage app/src/web.ts app/docs/requirements/web.md
+  run_hook Bash "$(with_trailers 'Requirements: unchanged — vendored copy only')"
+  assert_allow
+  case_end
+fi
+
+if case_start "component: stale: emptying a Component's path is denied, naming its README" mono; then
+  write_and_stage app/lib/a.ts a
+  commit_side 'Another app file'
+  git rm -q app/src/web.ts
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "$(deny_stale_in "$WEB_README" "web's path /src/ matches no file")"
+  git rm -q src/auth/lock.ts
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  expected="$(deny_stale "$NO_AUT; web's path /src/ matches no file")"
+  assert_deny "${expected/in docs\/requirements\/README.md/in docs\/requirements\/README.md and $WEB_README}"
+  case_end
+fi
+
+if case_start "component: stale: moving a file out of a Component's Area to an unclaimed path is denied" mono; then
+  write_and_stage app/src/other.ts other
+  commit_side 'Another app file'
+  move app/src/web.ts tools/web.ts
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "$(deny_stale_in "$WEB_README" 'app/src/web.ts (web) moved to tools/web.ts, which no Area claims')"
+  stage_aut_paths '/src/auth/, /tools/'
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_allow
+  case_end
+fi
+
+if case_start "component: stale: moving a whole Component leaves its paths as they were" mono; then
+  git mv app service
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_allow
+  case_end
+fi
+
+if case_start "component: a restored trailer finds its requirement in any Component" mono; then
+  stage app/src/web.ts
+  run_hook Bash "$(with_trailers 'Requirements: restored — req-web-001')"
+  assert_allow
+  run_hook Bash "$(with_trailers 'Requirements: restored — req-web-002')"
+  assert_deny "$(deny_not_active req-web-002)"
+  run_hook Bash "$(with_trailers 'Requirements: unchanged (web) — pure rename, no behaviour')"
+  assert_allow
+  case_end
+fi
+
+if case_start "component: an Area code used in two tables denies, naming both" mono; then
+  component lib/core web
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "Drift check: Area code web is used in two Area tables ($WEB_README and lib/core/docs/requirements/README.md). Area codes are unique across the repo: give one of the Areas another code in this same commit."
+  git rm -q -r -f lib
+  component lib/core aut
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "Drift check: Area code aut is used in two Area tables (docs/requirements/README.md and lib/core/docs/requirements/README.md). Area codes are unique across the repo: give one of the Areas another code in this same commit."
+  case_end
+fi
+
+if case_start "component: the shall count covers a Component's area file" mono; then
+  printf '# Web\n\n## Requirements\n\n### req-web-001: Show\n\nIt shall show and shall hide.\n\n- Status: proposed\n' > app/docs/requirements/web.md
+  git add app/docs/requirements/web.md
+  run_hook Bash "$(with_trailers)"
+  assert_deny "Drift check: a requirement this commit adds or rewrites has more than one \"shall\" (app/docs/requirements/web.md: req-web-001: 2 \"shall\"s). Split it into requirements with one \"shall\" each; error or rejection behaviour is its own requirement."
+  git commit -q -m 'Two shalls, already there'
+  printf 'More scope.\n' >> app/docs/requirements/web.md
+  git add app/docs/requirements/web.md
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+if case_start "component: a table that can't be parsed denies with the reason" mono; then
+  stage docs/requirements/auth.md
+  printf '# Web\n\n## Areas\n\n| Code | Area | File |\n|---|---|---|\n| WEB | Web | web.md |\n' > "$WEB_README"
+  git add "$WEB_README"
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_table "$WEB_README: line 7: cannot parse Area row: | WEB | Web | web.md |")"
+  printf '<<<<<<< ours\n' > "$WEB_README"
+  git add "$WEB_README"
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_table "$WEB_README: line 1: a merge conflict marker")"
+  printf '# Web\n' > "$WEB_README"
+  git add "$WEB_README"
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_table "$WEB_README: no \"## Areas\" section")"
+  printf '# Web\n\n## Areas\n\nweb | Web | web.md\n' > "$WEB_README"
+  git add "$WEB_README"
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_table "$WEB_README: line 5: a table row must start with \"|\"")"
+  case_end
+fi
+
+if case_start "component: a table that can't be parsed at HEAD never reads as allow" mono; then
+  printf '# Web\n' > "$WEB_README"
+  git add "$WEB_README"
+  git commit -q -m 'Break the table'
+  area_table 'web web.md /src/' > "$WEB_README"
+  git add "$WEB_README"
+  stage app/src/web.ts app/docs/requirements/web.md
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_deny "Drift check can't read a Component's Area table at HEAD ($WEB_README: no \"## Areas\" section), so it can't tell which Area owns the files this commit changes. Fix that file, commit the fix on its own, then make this commit."
+  git reset -q app/src/web.ts
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+if case_start "component: a table that can't be read fails the hook" mono; then
+  stage app/src/web.ts docs/requirements/auth.md
+  run_hook_with_git 'case " $* " in *" cat-file --batch "*) exit 128 ;; esac' "$(with_trailers)"
+  assert_failed
+  case_end
+fi
+
+if case_start "component: a commit that installs a Component answers with its area file" owned; then
+  component app web
+  run_hook Bash 'git commit -m "Conform app"'
+  assert_allow
+  case_end
+fi
+
+if case_start "component: an amend is judged by the tables at HEAD's parent" mono; then
+  write_and_stage app/src/web.ts changed
+  commit_side 'Change web'
+  stage docs/requirements/auth.md
+  run_hook Bash 'git commit --amend -m "Change web"'
+  assert_deny "$DENY_WEB"
+  run_hook Bash 'git commit --amend -m "Change web" -m "Requirements: restored — req-web-001"'
+  assert_allow
+  case_end
+fi
+
+if case_start "component: a merge resolution is held to the Component's Area" mono; then
+  branch_feature
+  write_and_stage app/src/web.ts theirs
+  leave_feature
+  start_merge
+  write_and_stage app/src/web.ts resolved
+  run_hook Bash 'git commit -m Merge'
+  assert_deny "$(deny_areas_for "$MERGE_CHANGES" 'web web.md app/src/web.ts' | sed 's|needs docs/|needs app/docs/|')"
+  run_hook Bash 'git commit -m Merge -m "Requirements: restored — req-web-001"'
+  assert_allow
+  case_end
+fi
+
+if case_start "component: the commit path starts no more processes for each Component" mono; then
+  # Every program the hook starts, logged by a shim ahead of it on the PATH.
+  shim="$REPO.shim"
+  log="$REPO.starts"
+  mkdir -p "$shim"
+  for tool in git perl bash cat mktemp rm mkdir; do
+    printf '#!%s\nprintf "%%s\\n" %s >> "%s"\nexec "%s" "$@"\n' \
+      "$BASH" "$tool" "$log" "$(command -v "$tool")" > "$shim/$tool"
+    chmod +x "$shim/$tool"
+  done
+  # starts <component>...: the program starts for a commit that changes, moves
+  # and deletes a file in each of the Components.
+  starts() {
+    local dir path="$PATH"
+    for dir in "$@"; do
+      echo more > "$dir/src/more.ts"
+      git add "$dir/src/more.ts"
+    done
+    git commit -q -m 'More files'
+    for dir in "$@"; do
+      move "$dir"/src/???.ts "$dir/src/moved.ts"
+      git rm -q "$dir/src/more.ts"
+    done
+    : > "$log"
+    PATH="$shim:$PATH"
+    run_hook Bash "$(with_trailers "$TRAILER")"
+    PATH="$path"
+    assert_allow
+    wc -l < "$log" > "$log.count"
+    git reset -q --hard HEAD
+  }
+  starts app
+  one="$(< "$log.count")"
+  component two two
+  component three tri
+  component four for
+  git commit -q -m 'Three more Components'
+  git mv app/src/web.ts app/src/web.ts 2>/dev/null || true
+  starts two three four
+  [ "$one" -gt 10 ] || fail "the shims logged only $one starts"
+  [ "$(< "$log.count")" -eq "$one" ] || fail "starts grew from $one to $(< "$log.count") with more Components"
   case_end
 fi
 

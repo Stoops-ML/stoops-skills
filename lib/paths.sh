@@ -14,6 +14,78 @@ is_area_file() {
   esac
 }
 
+# Components. The repo root is the folder "", and a Component its path from the
+# root with a trailing "/" (lib/components.pl finds them). component_dirs holds
+# the Components' folders as keys, set by the caller.
+declare -A component_dirs=()
+
+# Whether $1 is a Requirements area file, the root's or a Component's.
+is_any_area_file() {
+  local dir=""
+  if [[ "$1" == */docs/requirements/* ]]; then
+    dir="${1%docs/requirements/*}"
+    [ -n "${component_dirs["$dir"]+set}" ] || dir=""
+  fi
+  is_area_file "${1#"$dir"}"
+}
+
+# Sets owner to the folder the path $1 belongs to: the nearest Component above
+# it among the keys of the associative array named $2, or "", the root.
+component_of() {
+  local -n dirs="$2"
+  owner="$1"
+  while [[ "$owner" == */* ]]; do
+    owner="${owner%/*}"
+    [ -z "${dirs["$owner/"]+set}" ] || { owner+=/; return 0; }
+  done
+  owner=""
+}
+
+# Matches patterns relative to a Component against paths relative to it, for
+# many Components with no more git starts than one needs. The caller sets
+# job_dir and job_patterns, one entry for each set of patterns and the folder it
+# belongs to; component_number, keyed "/<folder>", which numbers the folders;
+# $1/paths-<number>, the folder's paths, NUL-terminated; and an empty matcher
+# repo at $1 (new_matcher) that also has a directory <number> for each folder.
+# Writes $1/match-<job> for each job: the paths its patterns match. One git
+# start matches one set of each folder, so it takes as many starts as the folder
+# with the most sets has. Call it in the caller's shell, not a subshell.
+matching_by_component() {
+  local matcher="$1" i n round=0 path pending listed
+  local -A sets=() job_of=()
+  local job_round=()
+  for i in "${!job_dir[@]}"; do
+    job_round[i]="${sets["/${job_dir[i]}"]:-0}"
+    sets["/${job_dir[i]}"]=$((job_round[i] + 1))
+    : > "$matcher/match-$i"
+  done
+  while :; do
+    job_of=() pending=0
+    for i in "${!job_dir[@]}"; do
+      [ "${job_round[i]}" -eq "$round" ] || continue
+      n="${component_number["/${job_dir[i]}"]}"
+      [ -s "$matcher/paths-$n" ] || continue
+      job_of[$n]=$i pending=1
+      printf '%s\n' "${job_patterns[i]}" > "$matcher/$n/.gitignore" || return 1
+    done
+    if [ "$pending" -eq 1 ]; then
+      for n in "${!job_of[@]}"; do
+        mapfile -d '' -t listed < "$matcher/paths-$n"
+        printf '%s\0' "${listed[@]/#/$n/}"
+      done | matching_paths "$matcher" "" > "$matcher/matched" || return 1
+      while IFS= read -r -d '' path; do
+        printf '%s\0' "${path#*/}" >> "$matcher/match-${job_of[${path%%/*}]}"
+      done < "$matcher/matched"
+    fi
+    round=$((round + 1))
+    pending=0
+    for i in "${!job_dir[@]}"; do
+      [ "${job_round[i]}" -lt "$round" ] || { pending=1; break; }
+    done
+    [ "$pending" -eq 1 ] || break
+  done
+}
+
 # Prints the test-file patterns in lib/test-patterns.gitignore, CR dropped (a
 # CRLF checkout must match the same files). Fails when the file is missing,
 # unreadable or empty.
