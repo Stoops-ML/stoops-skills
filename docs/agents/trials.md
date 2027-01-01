@@ -47,8 +47,8 @@ A skill added or changed on the current branch is not in the session's skill lis
 The whole of monorepo support, on one `--monorepo` repo, in this order:
 
 1. **Install.** Approve the Components, install, then `--monorepo <components>`.
-2. **Draft an Area** of a Component and commit it, then straight away `--drafted <component> <code> <area-file>`.
-3. **Drift check.** Change behaviour in a reviewed Area's source and `git add` it alone: `bash tests/hook-try.sh <dir> 'git commit -m "…"'` must deny, naming the Component's area file, and allow once that file and the test change with it. A new unclaimed file in a Component must be denied, also with another folder's area file staged, and allowed with `Requirements: unchanged — <reason>` (a reason of at least three words).
+2. **Draft an Area** of a Component and commit it, then straight away `--drafted <component> <code> <area-file>`. It expects a cited test only where the Area has one (`aut`); an Area with none, such as `sso`, needs `test: TBD` on every requirement and each named in a verification-gaps issue.
+3. **Drift check.** Change behaviour in a reviewed Area's source and `git add` it alone: `bash tests/hook-try.sh <dir> 'git commit -m "…"'` must deny, naming the Component's area file, and allow once that file and the test change with it. A new unclaimed file in a Component must be denied (none is unclaimed where an Area's Paths cover the whole Component, as `cli`'s `/*` does), also with another folder's area file staged, and allowed with `Requirements: unchanged — <reason>` (a reason of at least three words).
 4. **Board and page.** Add tickets in two Components, one blocked by the other's path and one by a path that names no ticket, and commit them. From inside a Component run `bash <checkout>/skills/ticket-board/board.sh --html`: the board covers the whole repo, the one page is at the repo's root, and the page groups by Component. Also pass a Component, `<component>/<feature>`, a bare feature name and an unknown name.
 
 The other cases, each on a repo of its own:

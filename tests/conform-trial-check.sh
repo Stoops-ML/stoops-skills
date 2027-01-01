@@ -20,7 +20,8 @@
 # README and .drift-ignore, and no other Component; one progress file, at the root;
 # area codes unique; every non-exempt source path in exactly one Area of the folder it
 # belongs to or ignored there; progress.md agreeing with every table and pending
-# block; and the drift check's answers in each Component.
+# block; and the drift check's answers in each Component: new source no Area claims is
+# denied in every folder, except one that an Area's Paths cover whole (such as /*).
 # --moved <component>… is the same without the install commit, for Components a re-run
 # added (conform-rerun-check.sh's move case runs it).
 # For drafting an Area of a Component, right after its commit (`--monorepo` repo):
@@ -28,7 +29,10 @@
 # It checks: the area file is the Component's, its paths are read from there, the
 # requirements check and trace check pass on it, progress.md and the Component's
 # ignore file record the review, the gap issue is in the Component's .scratch/,
-# and the drift check now asks for the Component's area file.
+# and the drift check now asks for the Component's area file. Where a test file of the
+# Component names one of the Area's source files, a Verification must cite such a file;
+# otherwise every requirement says `test: TBD` and a verification-gaps issue of the
+# Component names each one.
 # For the ADR pass on a `--monorepo --adrs` repo, run --adrs <install-commit> for
 # the root's ADRs and this for packages/api's own numbering:
 #   bash tests/conform-trial-check.sh <trial-repo> --component-adrs <component>
@@ -62,6 +66,17 @@ ok() { echo "ok   - $1"; }
 
 cd "$repo" || exit 1
 
+# The paths the drift check never counts, as the hook itself lists them.
+test_patterns="$(tr -d '\r' < "$ROOT/lib/test-patterns.gitignore")"
+eval "$(tr -d '\r' < "$ROOT/hooks/drift-check.sh" | sed -n "/^DEFAULT_EXEMPT=\"# Tests\$/,/^LICENSE\*'\$/p")"
+m="$(mktemp -d)"; trap 'rm -rf "$m"' EXIT; git init -q "$m"
+# matching <patterns> <paths>: the lines of <paths> the gitignore patterns match.
+matching() {
+  [ -n "$2" ] || return 0
+  printf '%s\n' "$1" > "$m/.git/info/exclude"
+  printf '%s\n' "$2" | git -C "$m" -c core.excludesFile=/dev/null check-ignore --no-index --stdin || true
+}
+
 # --monorepo: the install across Components. "" is the root; each Component is its
 # folder with a trailing "/".
 if [ "$code" = "--monorepo" ] || [ "$code" = "--moved" ]; then
@@ -92,19 +107,8 @@ if [ "$code" = "--monorepo" ] || [ "$code" = "--moved" ]; then
   [ "$found" = .scratch/conform/progress.md ] && ok "one progress file, at the root" || fail "progress files: $found"
   progress="$(tr -d '\r' < .scratch/conform/progress.md 2>/dev/null)"
 
-  # The paths the drift check never counts, as the hook itself lists them.
-  test_patterns="$(tr -d '\r' < "$ROOT/lib/test-patterns.gitignore")"
-  eval "$(tr -d '\r' < "$ROOT/hooks/drift-check.sh" | sed -n "/^DEFAULT_EXEMPT=\"# Tests\$/,/^LICENSE\*'\$/p")"
-  m="$(mktemp -d)"; trap 'rm -rf "$m"' EXIT; git init -q "$m"
-  # matching <patterns> <paths>: the lines of <paths> the gitignore patterns match.
-  matching() {
-    [ -n "$2" ] || return 0
-    printf '%s\n' "$1" > "$m/.git/info/exclude"
-    printf '%s\n' "$2" | git -C "$m" -c core.excludesFile=/dev/null check-ignore --no-index --stdin || true
-  }
-
   tracked="$(git ls-files)"
-  codes=""; areas=0
+  codes=""; areas=0; whole=""
   for d in "${folders[@]}"; do
     # The folder's files, relative to it, less those of a Component inside it.
     owned="$tracked"
@@ -125,6 +129,8 @@ if [ "$code" = "--monorepo" ] || [ "$code" = "--moved" ]; then
       acode="${acode// /}"; areas=$((areas + 1)); codes+="$acode"$'\n'
       paths="$(printf '%s' "$paths" | tr -d ' `' | tr ',' '\n')"
       claims+=$'\n'"$(matching "$paths" "$source")"
+      # Only a pattern that covers the whole folder matches a name like this one.
+      [ -z "$(matching "$paths" zz_unclaimed/new.zz_probe)" ] || whole+="|$d|"
       # progress.md: the Area's line, then its paths and, for a Component, its folder.
       entry="$(printf '%s\n' "$progress" | awk -v c="$acode" '$0 ~ "^[0-9]+\\. " c " " { on = 1; print; next } /^[^ ]/ { on = 0 } on')"
       [ -n "$entry" ] || { fail "progress.md has no line for $acode"; continue; }
@@ -149,7 +155,11 @@ if [ "$code" = "--monorepo" ] || [ "$code" = "--moved" ]; then
     git reset -q; rm -f "$1"; rmdir -p "$(dirname "$1")" 2>/dev/null
   }
   for d in "${folders[@]}"; do
-    asks "${d}zz_unclaimed/new.py" | grep -q '^deny' && ok "${d:-root}: new unclaimed source is denied" || fail "${d:-root}: new unclaimed source was not denied"
+    if [[ "$whole" == *"|$d|"* ]]; then
+      ok "${d:-root}: an Area claims the whole folder, so no source there is unclaimed"
+    else
+      asks "${d}zz_unclaimed/new.py" | grep -q '^deny' && ok "${d:-root}: new unclaimed source is denied" || fail "${d:-root}: new unclaimed source was not denied"
+    fi
     [ -n "$d" ] || continue
     for f in "${d}.scratch/zz/data.py" "${d}docs/zz/data.py"; do
       [ "$(asks "$f")" = allow ] && ok "$f is not source" || fail "$f was not allowed"
@@ -166,7 +176,45 @@ if [ "$code" = "--drafted" ]; then
   text="$(tr -d '\r' < "$area")"
   grep -q "^### req-$acode-[0-9]\{3\}: " "$area" && ok "it has req-$acode requirements" || fail "no req-$acode requirement"
   printf '%s\n' "$text" | grep -E '^- (Verification|Source|Rationale):' | grep -q -F "$c/" && fail "a path in $area starts with $c/" || ok "its paths are written from the Component"
-  printf '%s\n' "$text" | grep -q '^- Verification: test: [^T]' && ok "a test covers a requirement" || fail "no Verification names a test"
+  # The Area has a test when a test file of its Component names one of its source files.
+  files="$(git ls-files "$c" | awk -v p="$c/" '{ print substr($0, length(p) + 1) }')"
+  for nested in $(git ls-files "$c/*/docs/requirements/README.md" | sed "s|^$c/||; s|docs/requirements/README.md\$||"); do
+    files="$(printf '%s\n' "$files" | awk -v p="$nested" 'index($0, p) != 1')"
+  done
+  files="$(printf '%s\n' "$files" | grep -v -E '(^|/)\.scratch/|^docs/' || true)"
+  paths="$(tr -d '\r' < "$c/docs/requirements/README.md" | awk -F'|' -v a="$acode" '{ code = $2; gsub(/ /, "", code) } code == a { print $6 }' | tr -d ' `' | tr ',' '\n')"
+  tests="$(matching "$test_patterns" "$files")"
+  sources="$(matching "$paths" "$files" | grep -v -x -F -- "$tests" || true)"
+  [ -n "$sources" ] || fail "$c's README gives $acode no source"
+  covering=""
+  while IFS= read -r t; do
+    [ -n "$t" ] || continue
+    while IFS= read -r s; do
+      [ -n "$s" ] || continue
+      s="${s##*/}"
+      grep -q -w -F -- "${s%.*}" "$c/$t" && { covering+="$t"$'\n'; break; }
+    done <<< "$sources"
+  done <<< "$tests"
+  if [ -n "$covering" ]; then
+    cited=""
+    while IFS= read -r t; do
+      [ -n "$t" ] && printf '%s\n' "$text" | grep '^- Verification: test: ' | grep -q -F -- "$t \"" && cited=1
+    done <<< "$covering"
+    [ -n "$cited" ] && ok "a test covers a requirement" || fail "no Verification names the Area's test: $(echo $covering)"
+  else
+    not_tbd="$(printf '%s\n' "$text" | awk '/^### / { id = $2 ~ /^req-/ ? $2 : "" } id != "" && /^- Verification: / && $0 != "- Verification: test: TBD" { sub(/:$/, "", id); print id }')"
+    [ -z "$not_tbd" ] && ok "the Area has no test, and every requirement says test: TBD" || fail "the Area has no test, but these don't say test: TBD: $(echo $not_tbd)"
+    # Only a verification-gaps issue counts: a bug issue names requirements too.
+    gaps="$(for f in "$c"/.scratch/conform/issues/*.md; do
+      [ -f "$f" ] || continue
+      { printf '%s\n' "${f##*/}"; grep -m1 '^# ' "$f"; } | grep -q -i -E 'verification[ -]gaps' && cat "$f"
+    done)"
+    unnamed=""
+    for id in $(printf '%s\n' "$text" | sed -n "s/^### \(req-$acode-[0-9]\{3\}\): .*/\1/p"); do
+      printf '%s\n' "$gaps" | grep -q -w -F -- "$id" || unnamed+="$id "
+    done
+    [ -z "$unnamed" ] && ok "a verification-gaps issue names each requirement" || fail "no verification-gaps issue in $c/.scratch/conform/issues/ names: $unnamed"
+  fi
   bash "$ROOT/lib/req-check.sh" "$area" && ok "the requirements check passes" || fail "the requirements check fails"
   traces="$(bash "$ROOT/lib/trace-check.sh")" && ok "the trace check is clean" || fail "trace check: $traces"
   tr -d '\r' < "$c/docs/requirements/.drift-ignore" | grep -q -x "# $acode: .*" && fail "$acode is still in $c's pending block" || ok "$acode is out of $c's pending block"
