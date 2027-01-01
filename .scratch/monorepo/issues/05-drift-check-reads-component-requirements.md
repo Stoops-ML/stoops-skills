@@ -21,7 +21,7 @@
 - [x] The commit path starts no more processes per added Component, and the drift check suite gives the case
 - [x] An ADR records Requirements per Component with one install per repo, against a single root folder
 - [x] The glossary's Requirements and Area entries agree with it
-- [ ] `bash tests/all.sh --since <base>` passes
+- [x] `bash tests/all.sh --since <base>` passes
 
 ## Trial notes
 
@@ -32,4 +32,4 @@
 - A broken Component table at HEAD also denies a commit that changes a source file HEAD has, so it is fixed in a commit of its own.
 - Components come from the files git lists, so ignored folders, nested repos and worktrees hold none; `node_modules/` and `bower_components/` are left out by name, as the board does.
 - Not covered here: the trace check still reads the root's requirements alone (ticket 07), so until it lands a test or a source comment that cites a Component's requirement is reported as `undefined`. Unclaimed files and Components' `.drift-ignore` and `docs/` are ticket 06.
-- `tests/drift-check.test.sh`: 596 cases. A full run gave 590 passed and 6 failed, the 6 with syntax errors because the hook was edited while the suite ran it; those and the `component:` cases, rerun on the finished files, all passed (79 of 79).
+- `bash tests/all.sh --since df3d467`, on the finished work merged with `feat/monorepo-support` at 6e19304: all 9 selected suites pass, `drift-check.test.sh` with 596 passed, 0 failed. It took 1697 s, over its budget, with other implementers' suites running.
