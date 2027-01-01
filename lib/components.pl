@@ -1,8 +1,8 @@
-# The Components of a repo and every Area table in it, read from git's index or
-# trees. hooks/drift-check.sh puts lib/req-reader.pl and this text ahead of the
-# program it gives perl -e, so it must end with the "# end of program" line,
-# which also shows the hook the file isn't cut short. Perl code can load it with
-# require, after lib/req-reader.pl.
+# The Components of a repo, every Area table and every drift ignore file in it,
+# read from git's index or trees. hooks/drift-check.sh puts lib/req-reader.pl
+# and this text ahead of the program it gives perl -e, so it must end with the
+# "# end of program" line, which also shows the hook the file isn't cut short.
+# Perl code can load it with require, after lib/req-reader.pl.
 #
 # A conformed Component is a subfolder with a docs/requirements/README.md. Only
 # files git lists are looked at, so ignored folders, nested repos and worktrees
@@ -18,13 +18,18 @@
 #           them, each with "dir", the folder of its README
 #   errors  [README path, reason] for each Component README that can't be read
 #           or parsed. The root's is read as it always was, with no errors.
-# One git process lists each tree and one reads every README, however many
-# Components there are. $scratch is a file it may write. Dies when git fails.
+#   ignores [folder, patterns] for each docs/requirements/.drift-ignore of the
+#           root and the conformed Components; the patterns are relative to the
+#           folder
+# One git process lists each tree and one reads every README and ignore file,
+# however many Components there are. $scratch is a file it may write. Dies when
+# git fails, and when an ignore file or the root's README can't be read.
 package Components {
   use strict;
   use warnings;
 
   my $README = "docs/requirements/README.md";
+  my $IGNORE = "docs/requirements/.drift-ignore";
 
   sub output {
     my @command = @_;
@@ -36,21 +41,23 @@ package Components {
     return $out;
   }
 
-  # The READMEs of a tree: folder => blob ID.
-  sub readmes {
+  # The READMEs and drift ignore files of a tree, each as folder => blob ID.
+  sub requirements_files {
     my ($root, $tree) = @_;
     my @git = ("git", "-C", $root);
     my @list = $tree eq ""
-      ? (@git, "ls-files", "-s", "-z", "--", ":(top,glob)**/$README")
+      ? (@git, "ls-files", "-s", "-z", "--", ":(top,glob)**/$README", ":(top,glob)**/$IGNORE")
       : (@git, "ls-tree", "-r", "-z", "--full-tree", $tree);
-    my %oid;
+    my (%readme, %ignore);
     for (split /\0/, output(@list)) {
-      next unless m{\A[0-9]+ (?:blob )?([0-9a-f]+)(?: [0-9])?\t((?:.*/)?)\Q$README\E\z}s;
-      my ($oid, $dir) = ($1, $2);
+      next unless m{\A[0-9]+ (?:blob )?([0-9a-f]+)(?: [0-9])?\t((?:.*/)?)(\Q$README\E|\Q$IGNORE\E)\z}s;
+      my ($oid, $dir, $name) = ($1, $2, $3);
       next if "/$dir" =~ m{/(?:node_modules|bower_components)/};
-      $oid{$dir} = $oid;
+      ($name eq $README ? \%readme : \%ignore)->{$dir} = $oid;
     }
-    return \%oid;
+    # A folder with no README isn't a Component; the root's file always counts.
+    delete @ignore{ grep { $_ ne "" && !defined $readme{$_} } keys %ignore };
+    return [\%readme, \%ignore];
   }
 
   # The contents of the blobs, by ID; an ID that can't be read has none.
@@ -78,12 +85,16 @@ package Components {
 
   sub read {
     my ($root, $scratch, @trees) = @_;
-    my @readmes = map { readmes($root, $_) } @trees;
-    my %oids = map { $_ => 1 } map { values %$_ } @readmes;
+    my @files = map { requirements_files($root, $_) } @trees;
+    my %oids = map { $_ => 1 } map { values %$_ } map { @$_ } @files;
     my $content = contents($root, $scratch, sort keys %oids);
     my @read;
-    for my $readme (@readmes) {
-      my (@areas, @errors);
+    for (@files) {
+      my ($readme, $ignore) = @$_;
+      my (@areas, @errors, @ignores);
+      for my $dir (sort keys %$ignore) {
+        push @ignores, [$dir, $content->{ $ignore->{$dir} } // die "git cat-file failed\n"];
+      }
       my @dirs = sort grep { $_ ne "" } keys %$readme;
       for my $dir ("", @dirs) {
         next unless defined $readme->{$dir};
@@ -93,7 +104,7 @@ package Components {
         if (defined $error) { push @errors, ["$dir$README", $error]; next }
         push @areas, map { +{ %$_, dir => $dir } } ReqReader::areas($text, $dir);
       }
-      push @read, { dirs => ["", @dirs], areas => \@areas, errors => \@errors };
+      push @read, { dirs => ["", @dirs], areas => \@areas, errors => \@errors, ignores => \@ignores };
     }
     return @read;
   }

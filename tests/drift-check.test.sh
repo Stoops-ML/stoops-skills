@@ -487,6 +487,15 @@ deny_merge() {
   echo "${message/this commit changes/this merge\'s resolution changes}"
 }
 
+# drift_ignore_in <dir> <line>...: write and stage the Component's drift ignore
+# file.
+drift_ignore_in() {
+  local dir="$1"
+  shift
+  printf '%s\n' "$@" > "$dir/docs/requirements/.drift-ignore"
+  git add "$dir/docs/requirements/.drift-ignore"
+}
+
 # Write docs/requirements/.drift-ignore with the lines given, and commit it.
 drift_ignore() {
   printf '%s\n' "$@" > docs/requirements/.drift-ignore
@@ -3656,16 +3665,188 @@ if case_start "component: the commit path starts no more processes for each Comp
     wc -l < "$log" > "$log.count"
     git reset -q --hard HEAD
   }
+  drift_ignore_in app 'gen/'
   starts app
   one="$(< "$log.count")"
   component two two
   component three tri
   component four for
+  drift_ignore_in two 'gen/'
+  drift_ignore_in three 'gen/'
+  drift_ignore_in four 'gen/'
   git commit -q -m 'Three more Components'
   git mv app/src/web.ts app/src/web.ts 2>/dev/null || true
   starts two three four
   [ "$one" -gt 10 ] || fail "the shims logged only $one starts"
   [ "$(< "$log.count")" -eq "$one" ] || fail "starts grew from $one to $(< "$log.count") with more Components"
+  case_end
+fi
+
+# unclaimed: source no Area claims needs an area file of its own Component.
+
+# deny_unclaimed <files> <folder> [<files> <folder>...]: the message for source
+# no Area claims, for each folder whose area files didn't answer.
+deny_unclaimed() {
+  local message
+  message="$(deny_1 "$1")"
+  message="${message/in docs\/requirements\//in $2docs\/requirements\/}"
+  shift 2
+  while [ $# -gt 0 ]; do
+    message="${message/. Update the affected/, and source files ($1) but none in $2docs\/requirements\/. Update the affected}"
+    shift 2
+  done
+  echo "$message"
+}
+
+if case_start "component: unclaimed: only the Component's own area file answers" mono; then
+  stage app/tool.ts docs/requirements/auth.md
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_unclaimed app/tool.ts app/)"
+  run_hook Bash "$(with_trailers "$TRAILER")"
+  assert_allow
+  stage app/docs/requirements/web.md
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+if case_start "component: unclaimed: a file outside every Component needs a root area file" mono; then
+  stage tools/x.sh app/docs/requirements/web.md
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_unclaimed tools/x.sh '')"
+  stage docs/requirements/auth.md
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+if case_start "component: unclaimed: the message names each folder that hasn't answered" mono; then
+  stage app/tool.ts tools/x.sh
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_unclaimed app/tool.ts app/ tools/x.sh '')"
+  case_end
+fi
+
+if case_start "component: unclaimed: the nearest conformed Component answers" mono; then
+  write_and_stage app/src/inner/.scratch/f/issues/01-a.md ticket
+  component lib/core cor
+  component app/src/inner/deeper dpr
+  git commit -q -m 'More Components'
+  # inner has no Requirements, so it is part of app.
+  stage app/src/inner/x.sh app/docs/requirements/web.md
+  run_hook Bash "$(with_trailers 'Requirements: unchanged (web) — pure rename, no behaviour')"
+  assert_allow
+  git reset -q --hard
+  stage app/src/inner/deeper/x.sh app/docs/requirements/web.md
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_unclaimed app/src/inner/deeper/x.sh app/src/inner/deeper/)"
+  case_end
+fi
+
+if case_start "component: unclaimed: a merge resolution is held to the file's Component" mono; then
+  branch_feature
+  write_and_stage app/tool.ts theirs
+  leave_feature
+  start_merge
+  write_and_stage app/tool.ts resolved
+  stage docs/requirements/auth.md
+  run_hook Bash 'git commit -m Merge'
+  expected="$(deny_unclaimed app/tool.ts app/)"
+  assert_deny "${expected/this commit changes/this merge\'s resolution changes}"
+  case_end
+fi
+
+# exempt: .scratch/ anywhere, each conformed Component's docs/, and each
+# Component's drift ignore file.
+
+if case_start "component: exempt: .scratch/ at any depth" mono; then
+  stage app/.scratch/x/a.py app/src/.scratch/b.py lib/deep/.scratch/c/d.py
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  stage tools/.scratchy/e.py
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_unclaimed tools/.scratchy/e.py '')"
+  case_end
+fi
+
+if case_start "component: exempt: a Component's docs/, and no other docs/ folder" mono; then
+  write_and_stage lib/.scratch/f/issues/01-a.md ticket
+  commit_side 'A Component with no Requirements'
+  stage app/docs/conf.py app/docs/img/a.png
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  stage app/src/docs/x.py lib/docs/y.py
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_areas 'web web.md app/src/docs/x.py' | sed 's|needs docs/|needs app/docs/|')"
+  git reset -q app/src/docs/x.py
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_unclaimed lib/docs/y.py '')"
+  case_end
+fi
+
+if case_start "component: exempt: a commit can't exempt an old file by making its folder a Component" mono; then
+  write_and_stage tools/docs/gen.py old
+  commit_side 'Add a generator'
+  stage tools/docs/gen.py
+  component tools tls
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_unclaimed tools/docs/gen.py '')"
+  case_end
+fi
+
+if case_start "component: drift-ignore: patterns are relative to the Component and reach nothing outside it" mono; then
+  component lib/core cor
+  drift_ignore_in app '/gen/' '*.pb.go' 'vendor/*' '!vendor/patched.js'
+  git commit -q -m 'Ignore generated code'
+  stage app/gen/a.ts app/deep/b.pb.go app/vendor/c.js
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  stage app/vendor/patched.js gen/a.ts lib/core/b.pb.go
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_unclaimed app/vendor/patched.js app/ gen/a.ts '' lib/core/b.pb.go lib/core/)"
+  case_end
+fi
+
+if case_start "component: drift-ignore: a Component's patterns stop at a nested Component" mono; then
+  component app/sub sub
+  drift_ignore_in app '*.pb.go'
+  git commit -q -m 'Nest a Component'
+  stage app/sub/a.pb.go
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_unclaimed app/sub/a.pb.go app/sub/)"
+  case_end
+fi
+
+if case_start "component: drift-ignore: read from HEAD, so a commit can't exempt its own files" mono; then
+  drift_ignore_in app '*'
+  stage app/tool.ts
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$(deny_unclaimed app/tool.ts app/)"
+  git commit -q -m 'Ignore everything'
+  printf '' > app/docs/requirements/.drift-ignore
+  git add app/docs/requirements/.drift-ignore
+  stage app/tool.ts app/src/web.ts
+  run_hook Bash "$(with_trailers)"
+  assert_allow
+  case_end
+fi
+
+if case_start "component: install: the commit that installs the workflow with Components passes, and switches it on" seed; then
+  write_and_stage src/main.ts main
+  write_and_stage app/src/web.ts web
+  git commit -q -m 'Add code'
+  mkdir -p docs/requirements app/docs/requirements
+  area_table > docs/requirements/README.md
+  area_table 'web web.md /src/' > app/docs/requirements/README.md
+  printf '# Web\n\n## Requirements\n\n### req-web-001: Show\n' > app/docs/requirements/web.md
+  printf '/gen/\n' > app/docs/requirements/.drift-ignore
+  git add docs app
+  run_hook Bash 'git commit -m "Conform the repo"'
+  assert_allow
+  git commit -q -m 'Conform the repo'
+  stage app/src/web.ts
+  run_hook Bash "$(with_trailers)"
+  assert_deny "$DENY_WEB"
   case_end
 fi
 

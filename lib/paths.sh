@@ -41,6 +41,16 @@ component_of() {
   owner=""
 }
 
+# Whether the repo path $1 is in a folder of records, which holds no source: a
+# .scratch/ at any depth, or the docs/ of the conformed Component the path
+# belongs to among the keys of the associative array named $2. The root's docs/
+# isn't a Component's.
+in_record_folder() {
+  [[ "/$1" != */.scratch/* ]] || return 0
+  component_of "$1" "$2"
+  [ -n "$owner" ] && [[ "$1" == "$owner"docs/* ]]
+}
+
 # Matches patterns relative to a Component against paths relative to it, for
 # many Components with no more git starts than one needs. The caller sets
 # job_dir and job_patterns, one entry for each set of patterns and the folder it
