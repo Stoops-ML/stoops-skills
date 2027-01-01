@@ -2,7 +2,7 @@
 
 Step 9 of `/conform`, read from `SKILL.md` when the retire step is offered and accepted, or when the user asks for it. It keeps what the repo's legacy requirements docs say that no requirement covers (as ADRs or `proposed` requirements, in one commit), then deletes the docs (ADR 0002 in the plugin's `docs/adr/` says why), fixes links to them and removes `progress.md`, in a second commit. Terms (Legacy requirements doc, Legacy ID, Area, Requirement ID) are in the plugin's `GLOSSARY.md`. Stale docs that are not legacy requirements docs stay in the repo: they travel only in the follow-ups ticket (step 5).
 
-**In a monorepo** the step covers the whole repo, by `${CLAUDE_PLUGIN_ROOT}/skills/conform/components.md` "Rules for every step": listed docs may sit in any Component, "the area files" below are those of the root and of every Component, and `docs/requirements/` and `docs/adr/` are the root's and each Component's. Step 1 draws candidates by the same rule in every folder, and reads a Component's `Source:` paths from that Component. `progress.md`, the list and the follow-ups ticket stay at the root, which records every path from the repo root. Paths written in a Component's area files are relative to it.
+**In a monorepo**, read `${CLAUDE_PLUGIN_ROOT}/skills/conform/components.md` "Retire" first: it says what the step covers and where its answers go.
 
 Stop first if the working tree has uncommitted changes to the docs on the list, to a tracked file that links to them, to an area file under `docs/requirements/` or under `docs/adr/`, so each commit holds only this step's changes. A lost session leaves state this step picks up from:
 
@@ -44,7 +44,7 @@ State: drafted
 
 A doc with no uncovered section gets one line, `  - no uncovered sections`.
 
-**Answers.** The user answers each section: `requirement (<code>)`, `requirement (no Area)`, `ADR` or `discard`. In a monorepo `ADR` is the root's and `ADR (<component>)` is a Component's: propose the Component whose code the decision is about, and the root when it is about two or more. Replace `unanswered` with each answer in `progress.md` as it is given. Go on to step 3 once no line says `unanswered`, so every section has an answer before anything is written or deleted.
+**Answers.** The user answers each section: `requirement (<code>)`, `requirement (no Area)`, `ADR` or `discard`. Replace `unanswered` with each answer in `progress.md` as it is given. Go on to step 3 once no line says `unanswered`, so every section has an answer before anything is written or deleted.
 
 ## 3. Keep: ADRs and requirements
 
@@ -52,7 +52,7 @@ Skip this step when no answer is `ADR` or `requirement (<code>)`. A `requirement
 
 **Targets.** Before writing any file, give each such answer its target and append it to the answer line in `progress.md`, in the order of the recorded list: `— ADR → docs/adr/0001-password-reset.md`, `— requirement (aut) → req-aut-003`.
 
-- **ADR**: numbered and named as step 2 of `adr-pass.md` numbers a numberless ADR, the next number going to each ADR in turn, with the section's heading (Legacy IDs dropped) as its title. When `docs/adr/` doesn't exist, the first number is `0001`. An `ADR (<component>)` answer goes in `<component>/docs/adr/`, numbered on its own in that folder.
+- **ADR**: numbered and named as step 2 of `adr-pass.md` numbers a numberless ADR, the next number going to each ADR in turn, with the section's heading (Legacy IDs dropped) as its title. When `docs/adr/` doesn't exist, the first number is `0001`.
 - **requirement (`<code>`)**: the next free Requirement ID in that Area's area file: one above the highest `nnn` among its headings, retired ones included.
 
 **Write.** For each target not yet on disk (all of them, unless resuming), read the section from the committed doc and pin it as `draft-area.md`'s Source rule says:
@@ -102,7 +102,7 @@ After the yes, in one commit:
 1. `git rm` each listed doc.
 2. Apply the approved link fixes, pins included.
 3. `git rm -f .scratch/conform/progress.md` when git tracks it (`-f` because its uncommitted changes are expected). When git ignores it, delete the file and say so.
-4. Decide the trailer: a staged path is exempt when it matches a `DEFAULT_EXEMPT` pattern in `${CLAUDE_PLUGIN_ROOT}/hooks/drift-check.sh` (its test-file patterns are in `${CLAUDE_PLUGIN_ROOT}/lib/test-patterns.gitignore`) or a pattern in `docs/requirements/.drift-ignore` (gitignore syntax). In a monorepo it is also exempt when it is under a `.scratch/` or a conformed Component's `docs/`, or when it matches a pattern in the `.drift-ignore` of the Component it belongs to, read relative to that Component. When every staged path is exempt, use no trailer. When any is not (a `.pdf` at the root, a `.docx` outside `docs/`), end the message with `Requirements: unchanged — legacy requirements docs retired`.
+4. Decide the trailer: a staged path is exempt when step 2 of `SKILL.md` counts it exempt or a pattern in `docs/requirements/.drift-ignore` matches it (gitignore syntax); in a monorepo, also when `components.md` "Rules for every step" exempts it or its Component's `.drift-ignore` matches it. When every staged path is exempt, use no trailer. When any is not (a `.pdf` at the root, a `.docx` outside `docs/`), end the message with `Requirements: unchanged — legacy requirements docs retired`.
 5. Stage the link fixes and commit as in step 5 of `SKILL.md`. Message: `Retire legacy requirements docs`, with a body listing the deleted files, then the files whose links changed.
 
 Then report: the sections kept (ADRs and requirements) and discarded, the docs deleted, the links fixed, the ticket filed, and that the repo is fully conformed (with `progress.md` gone, a re-run has nothing to offer).

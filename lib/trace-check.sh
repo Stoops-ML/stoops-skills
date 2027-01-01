@@ -18,8 +18,9 @@
 # 1. Verification → test. Every requirement that isn't retired and has a
 #    `test: <path> "<name>"[; <path> "<name>"]…` Verification, whatever its
 #    status, for each entry on its own (one finding per broken entry, in entry
-#    order): <path> (relative to the area file's Component, or the root) must be a tracked file present
-#    in the working tree, and <name> must occur in it as an exact substring; a
+#    order): <path> (relative to the area file's Component, or the root; it may
+#    reach out of the Component with `../`, but not out of the repo) must be a
+#    tracked file present in the working tree, and <name> must occur in it as an exact substring; a
 #    name only in a comment counts. A name runs from the first `"` after the
 #    path to the first `"` followed by optional whitespace and then `;` or the
 #    end of the line, so it may hold `"` but not `";`. A path holds no `"` and
@@ -170,7 +171,7 @@ perl -e '
 ' -- "$lib/req-reader.pl" "$lib/components.pl" "$root" "$scratch" "$ignore_rev" "${trees[@]:-:worktree}" ||
   fail "can't read the Components"
 while IFS= read -r -d '' tree && IFS= read -r -d '' dir; do
-  component_dirs["$dir"]=1
+  conformed_dirs["$dir"]=1
 done < "$scratch/dirs"
 
 # Whether a file that differs between the first base and the tree can change a
@@ -185,7 +186,7 @@ stages_trace_input() {
     case "/$path" in
       */docs/requirements/README.md)
         dir="${path%docs/requirements/README.md}"
-        [ -n "$dir" ] && [ -z "${component_dirs["$dir"]+set}" ] || return 0 ;;
+        [ -n "$dir" ] && [ -z "${conformed_dirs["$dir"]+set}" ] || return 0 ;;
     esac
     changed+=("$path")
   done < "$scratch/changed"
@@ -196,10 +197,13 @@ stages_trace_input() {
   lines="$(git grep -h -a -E --no-textconv --no-color --no-recurse-submodules -e '^- Verification:' \
     "${trees[0]}" -- ':(glob)**/docs/requirements/*.md')" || status=$?
   [ "$status" -le 1 ] || fail "git grep failed"
-  # A Component's Verification names a path relative to the Component.
+  # A Component's Verification names a path relative to the Component. One with
+  # ".." spells a file another way than the repo does, so then the file's name
+  # alone is looked for.
   for path in "${changed[@]}"; do
     [[ "$lines" != *"$path"* ]] || return 0
-    for dir in "${!component_dirs[@]}"; do
+    [[ "$lines" != *../* || "$lines" != *"${path##*/}"* ]] || return 0
+    for dir in "${!conformed_dirs[@]}"; do
       [[ "$path" != "$dir"* || "$lines" != *"${path#"$dir"}"* ]] || return 0
     done
   done
@@ -214,7 +218,7 @@ if [ "${#trees[@]}" -gt 1 ]; then stages_trace_input || exit 0; fi
 if [ "${#trees[@]}" -eq 0 ]; then
   git ls-files -z > "$scratch/candidates" || fail "git ls-files failed"
   shopt -s nullglob dotglob
-  for dir in "" "${!component_dirs[@]}"; do
+  for dir in "" "${!conformed_dirs[@]}"; do
     for path in "$dir"docs/requirements/*.md; do
       if is_any_area_file "$path" && [ -f "$path" ]; then printf '%s\0' "$path"; fi
     done
@@ -232,7 +236,7 @@ else
   done < "$scratch/grep" > "$scratch/candidates"
   # A base can cite only in those files or in one that differs from the tree.
   area_dirs=(docs/requirements/)
-  for dir in "${!component_dirs[@]}"; do area_dirs+=("${dir}docs/requirements/"); done
+  for dir in "${!conformed_dirs[@]}"; do area_dirs+=("${dir}docs/requirements/"); done
   for tree in "${trees[@]}"; do
     git diff-tree -r -z --name-only --no-renames "${trees[0]}" "$tree" >> "$scratch/candidates" &&
       git ls-tree -z --name-only --full-tree "$tree" -- "${area_dirs[@]}" >> "$scratch/requirements" ||
@@ -355,6 +359,22 @@ perl -e '
     return @reqs;
   }
 
+  # The repo path that $path, written in an area file of the folder $dir, names:
+  # each ".." takes away the folder before it. One that leaves the repo is kept as
+  # written, which is no tracked file.
+  sub repo_path {
+    my ($dir, $path) = @_;
+    my $written = "$dir$path";
+    return $written unless "/$path/" =~ m{/\.\./};
+    my @parts;
+    for my $part (split m{/}, $written, -1) {
+      if ($part ne "..") { push @parts, $part }
+      elsif (@parts && $parts[-1] ne "" && $parts[-1] ne ".") { pop @parts }
+      else { return $written }
+    }
+    return join "/", @parts;
+  }
+
   # The kind of a Verification value, plus its [path, name] entries for kind
   # "test", read as direction 1 in the header says.
   sub verification {
@@ -429,7 +449,7 @@ perl -e '
       my ($kind, @entries) = verification($r->{verification});
       # A path is relative to the Component of its area file.
       my $dir = folder_of($r->{file});
-      @entries = map { ["$dir$_->[0]", $_->[1]] } @entries;
+      @entries = map { [repo_path($dir, $_->[0]), $_->[1]] } @entries;
       push @verification_paths, map { $_->[0] } @entries;
       $listed{ entry_key($r, @$_) } = 1 for @entries;
       push @parsed, [$r, $kind, @entries] unless $r->{retired};

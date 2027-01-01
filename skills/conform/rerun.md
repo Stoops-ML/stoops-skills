@@ -50,7 +50,7 @@ Do these, then commit once (`Upgrade stoops-skills conventions to vN`, body list
 
 4. **Pin doc `Source:` entries**, when the repo's version read before item 1 was below v5. Work on the committed area files under `docs/requirements/`; a `drafted` Area's uncommitted file is left alone, as above. A `Source:` line may hold several values separated by `; `; judge each. Find the values that are a bare doc path in the README's `Source` rule: one path, no ` @ `, naming a doc that is not a stories file, Spec or ticket (`conform (derived from code)` is not a path). Take those naming a legacy requirements doc listed under `## Legacy requirements docs` in `progress.md`, or, when `progress.md` records no such list, every one. For each value taken:
    - `<sha>` is the commit that added that line, which is when the doc was read: `git blame --porcelain -L <n>,<n> HEAD -- <area file>`, the first word of its output, with `<n>` the line's number. Blame rather than `git log -S`: many requirements share the same `Source:` text, and each needs the commit that added its own line.
-   - Check that `git show <sha>:<path>` succeeds. If it does, append ` @ <sha>` (the full sha) to the value, keeping the line's ending. If it doesn't, leave the value bare.
+   - Check that `git show <sha>:./<path>`, run from the repo root (a repo this old keeps every area file there), succeeds. If it does, append ` @ <sha>` (the full sha) to the value, keeping the line's ending. If it doesn't, leave the value bare.
 
    Then confirm no value on a `Source:` line in the area files (values are separated by `; `) holds ` @ ` twice.
 

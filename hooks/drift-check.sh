@@ -13,8 +13,9 @@
 # Area whose source is staged answers for itself: with a change to its area
 # file, a "restored" trailer naming one of its requirements, or an "unchanged"
 # trailer that names it, as in "Requirements: unchanged (xxx) — <reason>", or
-# names none. Source no Area claims takes any trailer, or an area file of the
-# conformed Component it belongs to (the root's when it is in none). Ownership
+# names none. Source no Area claims takes an area file of the conformed
+# Component it belongs to (the root's when it is in none), a trailer that names
+# no Area, or one whose Area (or restored requirement) is in that folder. Ownership
 # of a path HEAD (an amend: HEAD's parent) has is read from the table there,
 # and of any other path from the staged table.
 # A subfolder with its own requirements README is a conformed Component
@@ -525,7 +526,7 @@ while IFS= read -r -d '' record; do
     dir)
       IFS= read -r -d '' k && IFS= read -r -d '' dir
       [ -n "$dir" ] || continue
-      component_dirs["$dir"]=1
+      conformed_dirs["$dir"]=1
       [ -n "${component_number["/$dir"]+set}" ] || component_number["/$dir"]="${#component_number[@]}"
       [ "$k" != 0 ] || staged_dirs["$dir"]=1
       [ "$k" != "$base_at" ] || base_dirs["$dir"]=1
@@ -568,7 +569,7 @@ done < "$scratch/tables"
 
 # The requirements folders of the root and every Component.
 area_dirs=(docs/requirements/)
-for dir in "${!component_dirs[@]}"; do area_dirs+=("${dir}docs/requirements/"); done
+for dir in "${!conformed_dirs[@]}"; do area_dirs+=("${dir}docs/requirements/"); done
 
 # The staged files (against HEAD, or HEAD's parent when amending), sorted into
 # area files and source files. A rename counts under both names, so moving a
@@ -647,7 +648,7 @@ has_area_paths() {
 
 # With no Component and no Area claiming anything, any area file answers for any
 # source. A broken Component table at the base can't say that nothing claims it.
-[ "${#base_errors[@]}" -gt 0 ] || [ "${#component_dirs[@]}" -gt 0 ] || has_area_paths ||
+[ "${#base_errors[@]}" -gt 0 ] || [ "${#conformed_dirs[@]}" -gt 0 ] || has_area_paths ||
   [ "${#answering[@]}" -eq 0 ] || exit 0
 
 # The sources the commit takes out of the index (removed), and each rename among
@@ -786,32 +787,6 @@ need_matcher() {
   new_matcher "$matcher"
   mkdir "${component_number[@]/#/$matcher/}"
 }
-# split_paths <folders> <path>...: writes each path, relative to the folder it
-# belongs to among those in the array named <folders>, to that folder's list for
-# matching_by_component.
-split_paths() {
-  local folders="$1" path n fd
-  local -n folder_set="$1"
-  shift
-  need_matcher
-  for n in "${component_number[@]}"; do : > "$matcher/paths-$n"; done
-  # With no Component, every path is the root's: the whole list in one write.
-  if [ "${#folder_set[@]}" -eq 0 ]; then
-    [ $# -eq 0 ] || printf '%s\0' "$@" > "$matcher/paths-0"
-    return 0
-  fi
-  local fds=()
-  for n in "${component_number[@]}"; do
-    exec {fd}> "$matcher/paths-$n"
-    fds[n]=$fd
-  done
-  for path in "$@"; do
-    component_of "$path" "$folders"
-    printf '%s\0' "${path#"$owner"}" >&"${fds[${component_number["/$owner"]}]}"
-  done
-  for fd in "${fds[@]}"; do exec {fd}>&-; done
-}
-
 declare -A exempt=()
 add_exempt() {
   while IFS= read -r -d '' path; do
@@ -835,7 +810,8 @@ done
 [ -z "$root_ignore" ] || add_exempt "$root_ignore"
 if [ "${#ignore_dir[@]}" -gt 0 ]; then
   job_dir=("${ignore_dir[@]}") job_patterns=("${ignore_patterns[@]}")
-  split_paths head_dirs "${sources[@]}"
+  need_matcher
+  split_paths "$matcher" head_dirs "${sources[@]}"
   matching_by_component "$matcher"
   for job in "${!job_dir[@]}"; do
     while IFS= read -r -d '' path; do
@@ -876,7 +852,8 @@ claim() {
     job_row+=("$row")
   done
   [ "${#job_row[@]}" -gt 0 ] || return 0
-  split_paths "$folders" "${paths[@]}"
+  need_matcher
+  split_paths "$matcher" "$folders" "${paths[@]}"
   matching_by_component "$matcher"
   for job in "${!job_row[@]}"; do
     row="${job_row[job]}"
@@ -949,7 +926,8 @@ if [ "${#removed[@]}" -gt 0 ]; then
     done
   done
   if [ "${#job_dir[@]}" -gt 0 ]; then
-    split_paths staged_dirs "${!removed[@]}"
+    need_matcher
+    split_paths "$matcher" staged_dirs "${!removed[@]}"
     matching_by_component "$matcher"
     # Of the paths that matched a removed file, those no file matches now.
     dirs=() patterns=() labels=()
@@ -963,7 +941,7 @@ if [ "${#removed[@]}" -gt 0 ]; then
       job_dir=("${dirs[@]}") job_patterns=("${patterns[@]}")
       mapfile -d '' -t index_paths < <(git -C "$repo_root" ls-files -z)
       wait $!
-      split_paths staged_dirs "${index_paths[@]+"${index_paths[@]}"}"
+      split_paths "$matcher" staged_dirs "${index_paths[@]+"${index_paths[@]}"}"
       matching_by_component "$matcher"
       for job in "${!job_dir[@]}"; do
         [ -s "$matcher/match-$job" ] || { add_stale "${labels[job]}"; add_stale_readme "${job_dir[job]}"; }
@@ -977,7 +955,7 @@ for i in "${!renamed_from[@]}"; do
   [ -n "${claimed["$from"]+set}" ] && [ -z "${claimed["$to"]+set}${exempt["$to"]+set}" ] || continue
   moved=$((moved + 1))
   component_of "$from" base_dirs
-  add_stale_readme "$owner"
+  add_stale_readme "$PATHS_owner"
   [ "$moved" -gt 2 ] || add_stale "$from (${claimed["$from"]}) moved to $to, which no Area claims"
 done
 [ "$moved" -le 2 ] || add_stale "+$((moved - 2)) more moved"
@@ -997,34 +975,25 @@ for i in "${!owner_code[@]}"; do
 done
 
 # The source no Area claims whose own folder has no area file in the commit:
-# unmet_dir, unmet_count and unmet_shown, one entry for each such folder.
-declare -A answered_folder=() unmet_at=()
+# loose_path, and in loose_folder "<tree> /<folder>", the folder and the tree it
+# goes by (its place in trees: the base's for a path it has, else the staged one).
+declare -A answered_folder=()
 for path in "${answering[@]+"${answering[@]}"}"; do
   answered_folder["/${path%docs/requirements/*}"]=1
 done
-unmet_dir=() unmet_count=() unmet_shown=()
+loose_path=() loose_folder=()
 for path in "${checked_sources[@]}"; do
   [ -z "${claimed["$path"]+set}" ] || continue
-  folders=base_dirs
-  [ -z "${new_path["$path"]+set}" ] || folders=staged_dirs
+  folders=base_dirs tree="$base_at"
+  [ -z "${new_path["$path"]+set}" ] || folders=staged_dirs tree=0
   component_of "$path" "$folders"
-  [ -z "${answered_folder["/$owner"]+set}" ] || continue
-  i="${unmet_at["/$owner"]-}"
-  if [ -z "$i" ]; then
-    i="${#unmet_dir[@]}"
-    unmet_at["/$owner"]="$i"
-    unmet_dir[i]="$owner" unmet_count[i]=0 unmet_shown[i]=""
-  fi
-  unmet_count[i]=$((unmet_count[i] + 1))
-  case "${unmet_count[i]}" in
-    1) unmet_shown[i]="$path" ;;
-    2) unmet_shown[i]+=", $path" ;;
-  esac
+  [ -z "${answered_folder["/$PATHS_owner"]+set}" ] || continue
+  loose_path+=("$path")
+  loose_folder+=("$tree /$PATHS_owner")
 done
-if [ "${#unanswered[@]}" -eq 0 ] && [ "${#unmet_dir[@]}" -eq 0 ]; then exit 0; fi
+if [ "${#unanswered[@]}" -eq 0 ] && [ "${#loose_path[@]}" -eq 0 ]; then exit 0; fi
 
-# Whether a trailer answers for the source no Area claims, and for which Areas.
-trailed=0
+# The Areas the trailers answer for. A bare one answers for everything.
 declare -A covered=()
 trailer_status=0
 trailer_lines="$(printf '%s' "$message" | perl -e "$TRAILER_CHECK" -- "${trailers[@]+"${trailers[@]}"}")" || trailer_status=$?
@@ -1034,7 +1003,6 @@ case "$trailer_status" in
   2) deny "The Requirements trailer must be in one of the message's closing paragraphs (trailer lines only, with no prose after them) and give a reason of at least three words: \"Requirements: unchanged — <reason>\", or \"Requirements: unchanged (xxx) — <reason>\" for one Area." ;;
   3) deny "The restored trailer must be in one of the message's closing paragraphs (trailer lines only, with no prose after them) and name a Requirement ID: \"Requirements: restored — req-xxx-nnn\"." ;;
   10)
-    trailed=1
     # Each ID must head an active (not retired) requirement at HEAD, in the area
     # file HEAD's Area table gives for its code, so a commit can't vouch for a
     # requirement or Area it adds itself. Finishing a merge: at HEAD or another
@@ -1056,8 +1024,7 @@ case "$trailer_status" in
   *) exit 1 ;;
 esac
 
-# An Area still to answer denies the commit. With none, a trailer answers for
-# the unclaimed source.
+# An Area still to answer denies the commit.
 list=""
 for i in "${unanswered[@]+"${unanswered[@]}"}"; do
   [ -z "${covered["${owner_code[i]}"]+set}" ] || continue
@@ -1068,7 +1035,31 @@ for i in "${unanswered[@]+"${unanswered[@]}"}"; do
 done
 [ -z "$list" ] ||
   deny "Drift check: $subject changes source files of Areas that haven't answered: $list. Update the affected requirement in each of those files in this same commit, or, if the Area's observable behaviour doesn't change, end the message with the trailer \"Requirements: unchanged (xxx) — <reason>\", one for each Area (without \"(xxx)\" it covers every Area); if it fixes code to match an existing requirement, \"Requirements: restored — req-xxx-nnn\"."
-[ "$trailed" -eq 0 ] || exit 0
+
+# A trailer that names an Area answers for unclaimed source in that Area's own
+# folder alone. unmet_dir, unmet_count and unmet_shown: what is left, one entry
+# for each folder.
+declare -A covered_folder=() unmet_at=()
+for i in "${!area_tree[@]}"; do
+  [ -z "${covered["${area_code[i]}"]+set}" ] || covered_folder["${area_tree[i]} /${area_dir[i]}"]=1
+done
+unmet_dir=() unmet_count=() unmet_shown=()
+for j in "${!loose_path[@]}"; do
+  [ -z "${covered_folder["${loose_folder[j]}"]+set}" ] || continue
+  path="${loose_path[j]}" dir="${loose_folder[j]#* /}"
+  i="${unmet_at["/$dir"]-}"
+  if [ -z "$i" ]; then
+    i="${#unmet_dir[@]}"
+    unmet_at["/$dir"]="$i"
+    unmet_dir[i]="$dir" unmet_count[i]=0 unmet_shown[i]=""
+  fi
+  unmet_count[i]=$((unmet_count[i] + 1))
+  case "${unmet_count[i]}" in
+    1) unmet_shown[i]="$path" ;;
+    2) unmet_shown[i]+=", $path" ;;
+  esac
+done
+[ "${#unmet_dir[@]}" -gt 0 ] || exit 0
 
 missing=""
 for i in "${!unmet_dir[@]}"; do

@@ -26,7 +26,7 @@ for w in '/to-spec' '/implement' 'no Spec' 'same message' 'only after the user a
 done
 
 rule2="$(lines "$section" | grep -E '^2\. ')"
-for w in 'docs/stories/<slug>.md' 'exactly as written' 'Spec: <path>' 'never edit' 'no IDs or status'; do
+for w in 'docs/stories/<slug>.md' 'of the folder the Spec is filed in' 'exactly as written' 'Spec: <path>' 'never edit' 'no IDs or status'; do
   echo "$rule2" | grep -q -F "$w" && ok "Stories-copy rule mentions '$w'" || fail "Stories-copy rule must mention '$w'"
 done
 lines "$section" | grep -E '^4\. ' | grep -q -F 'the stories file for work from a Spec, the ticket otherwise' && ok "rule 4 appends the stories file or the ticket as source" || fail "rule 4 must name the stories file or ticket as the source"
@@ -121,6 +121,9 @@ trace_line='The trace check (`lib/trace-check.sh`) fails when a `test:` pass cri
 lines "$readme" | grep -A1 -F -- '- **Verification**' | tail -1 | grep -q -F -- "$trace_line" && ok "README names the trace check under the Verification bullet" || fail "README must say, under the Verification bullet: $trace_line"
 ver_attr="$(lines "$readme" | grep -F -- '- **Verification**')"
 echo "$ver_attr" | grep -q -F '`test: <path> "<name>"[; <path> "<name>"]…`' && echo "$ver_attr" | grep -q -F "a path can't contain \`;\` and a test name can't contain \`\";\`" && ok "README gives the test: list form and says a path can't contain ; nor a name \";\"" || fail 'README Verification must give `test: <path> "<name>"[; <path> "<name>"]…` and say a path can'"'"'t contain `;` and a test name can'"'"'t contain `";`'
+for w in '`git show <sha>:./<path>`' "run from the area file's Component folder" 'if that folder has moved since `<sha>`'; do
+  echo "$source_attr" | grep -q -F -- "$w" && ok "README Source says how to read a pin: '$w'" || fail "README Source must mention '$w'"
+done
 echo "$source_attr" | grep -q -F '`<path> @ <sha>`' && ok "README pins a doc Source to the commit it was read at" || fail 'README Source must give the pinned form `<path> @ <sha>`'
 echo "$source_attr" | grep -q -F 'one allowed edit' && echo "$source_attr" | grep -q -F 'appending ` @ <sha>`' && ok "README allows appending a pin as the one edit to an existing Source" || fail 'README Source must allow appending ` @ <sha>` as the one allowed edit'
 echo "$source_attr" | grep -q -F 'appended to the same `Source:` line after `; `' && ok "README says how a second source is added" || fail 'README Source must say a second source is appended to the same `Source:` line after `; `'
@@ -181,7 +184,7 @@ echo "$found" | grep -q -F 'api/tests/lock.test.sh' && ok "the Component's table
 
 [ "$(lines "$T/coding-standards-requirements.md" | head -1)" = "## Requirements" ] && ok "CODING_STANDARDS text starts with ## Requirements" || fail "CODING_STANDARDS text heading"
 cs="$(lines "$T/coding-standards-requirements.md" | tr '\n' ' ' | tr -s ' ')"
-for w in 'a test added in the range' 'name lacks its Requirement ID' 'whatever its `Source:`' 'code for it also lands in the range' 'written or changed to satisfy it' 'renamed in the range counts as added' 'no "shall"' 'more than one behaviour in one statement' 'a requirement whose `Source:` names a path that does not exist' '`<path> @ <sha>`' '`git show <sha>:<path>`' 'after `; `' '`conform (…)`' '`fix: …`' 'area files the range does not touch' 'source file added in the range' "no Area's Paths" '.drift-ignore' 'unchanged (xxx)'; do
+for w in 'a test added in the range' 'name lacks its Requirement ID' 'whatever its `Source:`' 'code for it also lands in the range' 'written or changed to satisfy it' 'renamed in the range counts as added' 'no "shall"' 'more than one behaviour in one statement' 'a requirement whose `Source:` names a path that does not exist' '`<path> @ <sha>`' 'if the folder has moved since `<sha>`' 'after `; `' '`conform (…)`' '`fix: …`' 'area files the range does not touch' 'source file added in the range' "no Area's Paths" '.drift-ignore' 'unchanged (xxx)'; do
   echo "$cs" | grep -q -F "$w" && ok "CODING_STANDARDS text mentions '$w'" || fail "CODING_STANDARDS text must mention '$w'"
 done
 
@@ -268,17 +271,16 @@ for w in 'workspace' 'manifest' '`.scratch/`' 'Write nothing' '.drift-ignore' 'I
   grep -q -F -- "$w" "$comp" && ok "components.md mentions '$w'" || fail "components.md must mention '$w'"
 done
 # The steps after the install work in any Component, by components.md's rules.
-for f in "$draft" "$adr" "$retire"; do
-  grep -q -F 'skills/conform/components.md` "Rules for every step"' "$f" && ok "${f##*/} follows components.md's rules" || fail "${f##*/} must point at components.md \"Rules for every step\""
-done
+grep -q -F 'skills/conform/components.md` "Rules for every step"' "$draft" && ok "draft-area.md follows components.md's rules" || fail "draft-area.md must point at components.md \"Rules for every step\""
 says() { grep -q -F -- "$2" "$1" && ok "${1##*/} says '$2'" || fail "${1##*/} must say '$2'"; }
 says "$draft" '<component>/docs/requirements/<file>.md'
 says "$draft" '<component>/.scratch/conform/issues/'
 says "$draft" "the Component's and the root's"
-says "$adr" '<component>/docs/adr/'
-says "$adr" 'numbered on its own'
-says "$retire" '<component>/docs/adr/'
-says "$retire" 'ADR (<component>)'
+says "$comp" '<component>/docs/adr/'
+says "$comp" 'numbered on its own'
+says "$comp" 'ADR (<component>)'
+says "$adr" 'skills/conform/components.md` "ADR pass"'
+says "$retire" 'skills/conform/components.md` "Retire"'
 says "$skill" 'open ticket (the plugin'"'"'s `GLOSSARY.md`) wherever it is filed'
 lines "$skill" | grep -q -E '^      - component: '&& ok "progress.md form names an Area's Component" || fail "SKILL.md progress form needs a '- component:' line"
 lost="$(lines "$rerun" | grep -F '**Lost progress file.**')"

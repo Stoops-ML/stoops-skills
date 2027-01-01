@@ -24,3 +24,4 @@
 - The README's Components text is a `### Monorepos` subsection and two lines in "The ticket board", so the `##` sections that `templates.test.sh` pins are unchanged. `bash tests/templates.test.sh` passes; the prose was checked by hand.
 - `bash tests/page-check.sh`, every group including `speed`, ended `all passed` (see tickets 02 and 03). The timings for ticket 04 are recorded there.
 - `bash tests/all.sh --since df3d467`, the base of the whole branch: 9 suites selected (only `runner` skipped), all pass, `drift-check.test.sh` with 609 passed, 0 failed. It took 1042 s on the idle machine, well over the 120 s budget for a selective run and the 300 s for a full one.
+- **After the branch review.** The list wraps a blocker instead of cutting it off, so a Component's blocker reads whole without hovering. Two new `blockers:` cases of `tests/page-check.py` failed first and pass now; `bash tests/page-check.sh`, every group, ended `all passed`.

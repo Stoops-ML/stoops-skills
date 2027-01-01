@@ -19,7 +19,6 @@ An Area's **target** is the folder its code belongs to once the approved folders
 
 These also keep an Area where it is. Say which applies:
 
-- **A test outside the target.** A `test:` path is read from the Component and can't reach out of it. When a live requirement of the Area names a test outside its target (in a split, the part that keeps the requirements), the Area stays at the root, unless the user first moves that test into the target, in a commit of its own.
 - **A finding in its area file.** The drift check would read a finding in a moved file as a new one and deny the commit. Fix it first, in a commit of its own, or the Area stays.
 - **A `drafted` Area.** Finish its review (step 6 of `SKILL.md`) first.
 
@@ -40,7 +39,7 @@ Stop first if the working tree has uncommitted changes to a file the move writes
 3. **Each Area that moves**:
    - its table row goes from the root README to the Component's, with `Paths` relative to the Component (`/packages/api/src/auth/` becomes `/src/auth/`). An empty cell stays empty.
    - its area file moves with `git mv` to `<component>/docs/requirements/`, under the same name. No Requirement ID changes, and no statement: only the paths written in the file do.
-   - in the file, rewrite each path to be read from the Component: every `test:` path (`packages/api/tests/x.py` becomes `tests/x.py`), every path in a `Source:` value, `../` leading out of the Component (a stories file at the root gains `../../` in `packages/api`, and `<path> @ <sha>` keeps its sha), and any path in a Verification criterion or a Rationale link. A `Source:` of `conform (…)` or `fix: …` is not a path.
+   - in the file, rewrite each path to be read from the Component: every `test:` path (`packages/api/tests/x.py` becomes `tests/x.py`) and every path in a `Source:` value, with `../` leading out of the Component (in `packages/api`, a test or a stories file at the root gains `../../`; `<path> @ <sha>` keeps its sha), and any path in a Verification criterion or a Rationale link. A `Source:` of `conform (…)` or `fix: …` is not a path.
    - a `pending` Area's lines go from the root's pending block to the Component's, rewritten the same way. A block left with no Area goes, heading and all.
 4. **The other `.drift-ignore` patterns** of the root: one anchored inside a Component (`/packages/api/generated/`) moves to that folder's file, above its pending block, with its comment, rewritten relative. One that applies everywhere (`*.gen.ts`) stays, and one that only covers a newly conformed folder's `docs/` is dropped, since that is now exempt.
 5. **Links** in tracked Markdown, outside `.scratch/`, that point to a moved area file, or from one to elsewhere: fix them.
