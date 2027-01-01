@@ -15,7 +15,7 @@
 - [x] Both checks give the same answer from any folder of the repo
 - [x] The drift check's run of the trace check on a commit covers Components
 - [x] A repo with no Components gets the same output as before
-- [ ] `bash tests/all.sh --since <base>` passes
+- [x] `bash tests/all.sh --since <base>` passes
 
 ## Trial notes
 
@@ -26,3 +26,4 @@
 - A Requirement ID is a duplicate when the area files of two folders define it, retired copies included, the root counting as a folder. Within one folder nothing changed.
 - The root's drift ignore file still applies to every file; a Component's only to the files of that Component (the nearest conformed one).
 - Shared with ticket 06: `Components::read` (`lib/components.pl`) gives the drift ignore files; `ignored_paths` (`lib/paths.sh`) applies them for the trace check. Which folders a Component's ignore file covers goes by the tree it is read from, as in the drift check. `Components::in_record_folder` is the Perl form of `lib/paths.sh`'s `in_record_folder`.
+- `bash tests/all.sh --since 67cd2bd`, on the finished work merged with `feat/monorepo-support` at 67cd2bd: all 8 selected suites pass, `drift-check.test.sh` with 609 passed, 0 failed. It took 1012 s, over its budget, with other work running.
