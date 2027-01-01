@@ -40,6 +40,24 @@ A skill added or changed on the current branch is not in the session's skill lis
 4. For re-runs, `bash tests/conform-rerun-check.sh <repo> <before-commit> <same|upgrade|adrs|kept|retire|resume>` checks the mechanical facts of each case.
    For the move into Components, build with `--root-only` (the monorepo with every Area at the root; the setup script's header says which Areas can move). Approve `packages/api`, `packages/api/plugins/sso` and `packages/web`, split `msg` or keep it at the root, then `bash tests/conform-rerun-check.sh <repo> <before> move <component>…`. To try Resume, stop after the first area file has moved and run `/conform` again. To try a decline, answer no to the list: `conform-rerun-check.sh <repo> <before> same`.
 
+## Monorepo trials
+
+`conform-trial-setup.sh <dir> --monorepo` builds an unconformed monorepo, and `--root-only` the same one conformed at the root alone. The skill is followed as in step 2 of [Trials](#trials), and every check below is `bash tests/conform-trial-check.sh <dir> …` unless it says otherwise. `<components>` are paths from the repo root, such as `packages/api packages/web`.
+
+The whole of monorepo support, on one `--monorepo` repo, in this order:
+
+1. **Install.** Approve the Components, install, then `--monorepo <components>`.
+2. **Draft an Area** of a Component and commit it, then straight away `--drafted <component> <code> <area-file>`.
+3. **Drift check.** Change behaviour in a reviewed Area's source and `git add` it alone: `bash tests/hook-try.sh <dir> 'git commit -m "…"'` must deny, naming the Component's area file, and allow once that file and the test change with it. A new unclaimed file in a Component must be denied, also with another folder's area file staged, and allowed with `Requirements: unchanged — <reason>` (a reason of at least three words).
+4. **Board and page.** Add tickets in two Components, one blocked by the other's path and one by a path that names no ticket, and commit them. From inside a Component run `bash <checkout>/skills/ticket-board/board.sh --html`: the board covers the whole repo, the one page is at the repo's root, and the page groups by Component. Also pass a Component, `<component>/<feature>`, a bare feature name and an unknown name.
+
+The other cases, each on a repo of its own:
+
+- **ADR pass** (`--monorepo --adrs`): `--adrs <install-commit>` for the root's ADRs, and `--component-adrs packages/api`.
+- **Retire** (`--monorepo --legacy`): draft and review every Area, answer one section `requirement (<code>)` or `ADR (<component>)`, then `--retired <component> <doc>`.
+- **Lost progress file, a single-part repo, no source:** step 3 of [Trials](#trials).
+- **Move into Components** (`--root-only`), with Resume and a decline: step 4 of [Trials](#trials).
+
 ## Conventions trial
 
 Matt's `/to-spec`, `/to-tickets` and `/implement` can only be started by the user, so the fallback is to follow his `SKILL.md` files by hand in a scratch repo and say so in the ticket. `/code-review` can be followed as written.
