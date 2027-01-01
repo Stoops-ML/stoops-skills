@@ -30,7 +30,7 @@ A run prints each suite's time, so none is recorded here. On the Windows laptop 
 
 ## CI
 
-`.github/workflows/tests.yml` runs `bash tests/all.sh` on every push and pull request, on Linux (`ubuntu-latest`), and the run is red when any suite fails. It checks out the full history (`fetch-depth: 0`), which the template checks need. It is the only check of a commit Claude didn't make, and of the standard that results are the same on every OS, so fix a difference in behaviour rather than skip the case; a suite that can't run on Linux is reported to the user before anything is skipped. It doesn't run the browser check for the page or the trials.
+`.github/workflows/tests.yml` runs two jobs on every push and pull request, on Linux (`ubuntu-latest`): `tests` runs `bash tests/all.sh`, and `page` runs the browser check for the Ticket board page, `bash tests/page-check.sh --except speed` (`speed` needs an otherwise idle machine). The run is red when any suite or browser case fails, or when the browser check can't run. The `tests` job checks out the full history (`fetch-depth: 0`), which the template checks need. CI is the only check of a commit Claude didn't make, and of the standard that results are the same on every OS, so fix a difference in behaviour rather than skip the case; a suite that can't run on Linux is reported to the user before anything is skipped. It doesn't run the trials.
 
 A runner has no git identity, so a suite that commits sets its own in the repos it builds. The workflow clones `mattpocock-skills`, at a pinned tag, to where the plugin would be installed, for the README skill-name check in `templates.test.sh`; raise the tag when the plugin is updated.
 

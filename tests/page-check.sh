@@ -2,8 +2,9 @@
 # The browser check for the Ticket board page: builds scratch repos, writes the
 # page with skills/ticket-board/board.sh and drives it in a headless Chrome.
 # Run it by hand whenever the page changes; neither tests/all.sh nor the commit
-# hook does. It needs uv and Google Chrome.
+# hook does. CI runs every group but `speed`. It needs uv and Google Chrome.
 #   bash tests/page-check.sh [group ...]    # no group: every group
+#   bash tests/page-check.sh --except <group>    # every group but that one
 # The groups, and the two overrides for trying the check itself, are in
 # tests/page-check.py.
 

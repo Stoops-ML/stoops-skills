@@ -1,5 +1,6 @@
-# The full test suite, on Linux. The only check of code that Claude didn't commit,
-# and of results being the same on every OS. See docs/agents/workflow.md.
+# Two jobs on Linux: the full test suite, and the browser check for the Ticket
+# board page (every group but `speed`). The only check of code that Claude didn't
+# commit, and of results being the same on every OS. See docs/agents/workflow.md.
 name: tests
 
 on:
@@ -24,3 +25,14 @@ jobs:
       - run: git clone --depth 1 --branch v1.3.1 https://github.com/mattpocock/skills "$HOME/.claude/plugins/cache/ci/mattpocock-skills/1.3.1"
       # Exits non-zero when any suite fails, which fails the run.
       - run: bash tests/all.sh
+
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # The runner image has Google Chrome but no uv. Without either the check
+      # exits 2, which fails the run.
+      - uses: astral-sh/setup-uv@v10.4.2
+      # `speed` times the page, so it needs an otherwise idle machine.
+      - run: bash tests/page-check.sh --except speed

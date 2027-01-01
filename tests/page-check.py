@@ -6,8 +6,8 @@
 
 Each group of cases builds its own scratch repo, writes the page with the board
 script, and prints one `ok   - ` or `FAIL - ` line per case. An argument selects
-the groups whose names it gives. Exit code: 0 all passed, 1 a case failed, 2 the
-check could not run.
+the groups whose names it gives, and `--except <group>` leaves that group out.
+Exit code: 0 all passed, 1 a case failed, 2 the check could not run.
 
 Overrides, for trying the check itself:
   PAGE_CHECK_BOARD   the board script to write the page with (a broken copy)
@@ -2408,7 +2408,7 @@ def drive(wanted: list[str]) -> None:
             cannot_run(f"Google Chrome is missing or won't start ({str(e).splitlines()[0]})")
         try:
             for name, group in GROUPS.items():
-                if wanted and name not in wanted:
+                if name not in wanted:
                     continue
                 try:
                     group(browser)
@@ -2421,10 +2421,20 @@ def drive(wanted: list[str]) -> None:
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
-    wanted = sys.argv[1:]
-    unknown = [w for w in wanted if w not in GROUPS]
+    named, excepted = [], []
+    args = iter(sys.argv[1:])
+    for arg in args:
+        if arg == "--except":
+            excepted.append(next(args, ""))
+        else:
+            named.append(arg)
+    unknown = [w for w in named + excepted if w not in GROUPS]
     if unknown:
-        cannot_run(f"no group named {', '.join(unknown)} (the groups: {', '.join(GROUPS)})")
+        what = ", ".join(w or "(nothing after --except)" for w in unknown)
+        cannot_run(f"no group named {what} (the groups: {', '.join(GROUPS)})")
+    wanted = [g for g in named or GROUPS if g not in excepted]
+    if not wanted:
+        cannot_run("every group asked for is excepted")
     if not BASH:
         cannot_run("bash is missing")
 
