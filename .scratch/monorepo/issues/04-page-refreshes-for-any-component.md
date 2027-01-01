@@ -6,10 +6,30 @@
 
 **Status:** ready-for-agent
 
-- [ ] Requirements first: no change, since this repo has no Requirements files
-- [ ] Adding, editing, renaming or deleting a ticket, Spec or map under any Component's `.scratch/` rewrites the page
-- [ ] A `.scratch/` created after the page was written is picked up
-- [ ] A change in an ignored folder, a nested repo or a worktree rewrites nothing
-- [ ] A session whose directory is inside a Component refreshes the root's page
+- [x] Requirements first: no change, since this repo has no Requirements files
+- [x] Adding, editing, renaming or deleting a ticket, Spec or map under any Component's `.scratch/` rewrites the page
+- [x] A `.scratch/` created after the page was written is picked up
+- [x] A change in an ignored folder, a nested repo or a worktree rewrites nothing
+- [x] A session whose directory is inside a Component refreshes the root's page
 - [ ] With no page the hook still does nothing, and with nothing changed it stays within its current cost in a repo with many Components and many files; the trial notes give the times at two sizes
-- [ ] `bash tests/all.sh --since <base>` passes
+- [x] `bash tests/all.sh --since <base>` passes
+
+## Trial notes
+
+- Built by Claude as an `/implement-spec` implementer with `mattpocock-skills:tdd`, at the seams the Spec's Testing Decisions agree: the refresh hook and the ticket performance suite. Not reviewed: one review of the whole branch comes later.
+- What the hook looks at is listed in `.scratch/.status/watch`: each Component's `.scratch/`, every folder where one could appear, and the ignore files. The page write brings the list up to date and so does the hook, so a Component removed before the first look is still noticed. The rules are in `lib/board-changes.pl`, which replaces the `find` and the perl copy of it in `lib/board-rewrite.sh`.
+- A look is one perl process, as the `find` was. git is started as well only when a listed folder or ignore file has changed, or there is no list; a rewrite set off by a new folder can so start 6 processes rather than 5. The perf bounds are unchanged and pass. That suite now proves a look by a `perl` start rather than a `find` one, and its rewrite case touches the Components' tickets too.
+- Not followed: an ignore pattern added to git's global excludes file, and a change to `.git/info/exclude` in a worktree, where `.git` is a file.
+- **Criterion 6 is left open.** With no page the hook still starts nothing, and the process count with nothing changed is still 1 however many files there are. The time is not what it was: each look stats every Component's `.scratch/` and, to notice a new one, every folder that could hold it, so it grows with Components and folders (not with files). The hook runs in the background, so nothing waits for it.
+- Times, Windows laptop, **CPU at 100% from other implementers' suites**, medians of 7 runs. Old is `feat/monorepo-support` before this ticket, which looked in the root's `.scratch/` only.
+
+  | Repo | old `find` alone | new check alone | old hook | new hook |
+  | --- | --- | --- | --- | --- |
+  | 10 Components, 154 folders, 1,011 files | 0.14 s | 0.37 s | 0.36 s | 0.58 s |
+  | 50 Components, 1,254 folders, 10,051 files | 0.16 s | 0.95 s | 0.38 s | 1.30 s |
+
+- Making the list, once per repo and again after an ignore file changes, took 1.1 s and 3.9 s at those sizes. The first `board --html` in a repo pays it.
+- If the time matters, the cheaper design to try is to look for new folders only on a prompt and at the end of a turn, not after each tool. A Component's first ticket made by a shell command would then reach the page at the end of the turn.
+- `bash tests/all.sh --since feat/monorepo-support`, on the tree with tickets 02 and 03 merged in: every selected suite passed but five `version:` cases of `ticket-board.test.sh`, which list the files beside the page and didn't expect `watch`; `drift-check.test.sh` gave 571 passed, 0 failed. After adding it to that list, `ticket-board.test.sh` passed whole (137 cases).
+- `bash tests/page-check.sh live` passed, before tickets 02 and 03 were merged in. It was run because that group copies the hook's files into a plugin of its own, which now needs `lib/board-changes.pl`. The page and its data are unchanged by this ticket.
+- The live-page trial in `docs/agents/trials.md` was not run: the hook's registration is unchanged.
