@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] With `core.autocrlf` true, a fresh checkout has no file with CRLF or mixed endings (`git ls-files --eol`).
 - [x] The existing checkout is refreshed to match, and no file's content changes in Git. Untracked and uncommitted work is left as it was.
@@ -17,7 +17,7 @@
 The rule reaches a branch when `main` is merged into it (or it is rebased), and Git rewrites only the files that merge changes. To rewrite the rest, in Git Bash, at the checkout's root:
 
 1. Commit or stash, until `git status --untracked-files=no` lists nothing. The next step discards uncommitted changes to tracked files.
-2. `git ls-files -z | xargs -0 rm -- && git checkout -- .`
+2. `git ls-files -z | xargs -0 rm -f -- && git checkout -- .` (`-f` passes over files a sparse checkout leaves out, which would otherwise stop the command before the files are written back)
 
 A checkout of a branch without the rule still writes CRLF, so switching to one brings CRLF back in the files the switch rewrites. That stops once the branch has the rule.
 
@@ -31,3 +31,4 @@ Run by hand on Windows, `core.autocrlf` true, with scripts that aren't kept in t
 - The steps above, tried on a CRLF clone after pulling the rule: 211 files still CRLF or mixed after the pull, 0 after step 2, and an untracked file was left.
 - `bash tests/all.sh`: all 10 suites passed (`drift-check.test.sh` 611 passed, 0 failed, 0 skipped), in 1029 s, over the 300 s budget. `bash tests/page-check.sh` and the commit guard passed.
 - No other worktree was changed.
+- After the review: a PDF with CRLF and no NUL byte, which `text=auto` alone converts, was committed and checked out byte for byte once `*.pdf binary` was added. Step 2, with `rm -f`, completed in a sparse checkout and left a clean status. Other non-text files are left to Git's detection. `bash tests/all.sh` passed again (611 `drift-check.test.sh` cases).

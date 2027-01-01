@@ -12,7 +12,8 @@ failed=0
 
 fail() { echo "FAIL - $1"; failed=1; }
 ok() { echo "ok   - $1"; }
-# The templates may be CRLF in a Windows checkout; match without the carriage return.
+# The templates may be CRLF in a checkout made before the LF rule in
+# .gitattributes; match without the carriage return.
 lines() { tr -d '\r' < "$1"; }
 
 section="$T/claude-md-section.md"
